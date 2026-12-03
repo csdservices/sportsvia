@@ -149,8 +149,8 @@ test('Sam accepts: role appears; not cleared until GSA approves', async () => {
   assert.equal(me.organisations[0].overall, 'not_cleared');
   const blocking = me.organisations[0].roles[0].blocking;
   assert.deepEqual(blocking.map((b) => [b.qualTypeId, b.pendingWith]).sort(), [['cpr', 'organisation'], ['swim_teacher', 'organisation'], ['wwcc_paid', 'organisation']]);
-  // GSA-only qualification is now available to Sam
-  assert.ok((await get('/api/qualification-types', sam)).find((t) => t.id === 'gcc_annual_update'));
+  // GSA's own training is recorded by GSA, so it's never offered for upload
+  assert.ok(!(await get('/api/qualification-types', sam)).find((t) => t.id === 'gcc_annual_update'));
 });
 
 test('the organisation only sees what its roles require or desire', async () => {
@@ -209,15 +209,30 @@ test('when the organisation says "not approved", staff see why instead of "missi
 });
 
 test('org approval alone is not enough: a new upload waits for SportsVIA too', async () => {
-  const r = await submit(sam, { qualTypeId: 'gcc_annual_update', issueDate: '2026-11-25' });
+  const r = await submit(sam, { qualTypeId: 'first_aid', issueDate: '2026-11-25' });
   const id = (await r.json()).id;
   await post(`/api/org/gsa/records/${id}/approval`, approver, { decision: 'approved' });
   let me = await get('/api/me', sam);
-  const gcc = me.organisations[0].roles[0].requirements.find((q) => q.qualTypeId === 'gcc_annual_update');
-  assert.equal(gcc.pendingWith, 'sportsvia');
+  let fa = me.organisations[0].roles[0].requirements.find((q) => q.qualTypeId === 'first_aid');
+  assert.equal(fa.result, 'pending');
+  assert.equal(fa.pendingWith, 'sportsvia');
   await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' });
   me = await get('/api/me', sam);
+  fa = me.organisations[0].roles[0].requirements.find((q) => q.qualTypeId === 'first_aid');
+  assert.equal(fa.result, 'met');
+});
+
+test('GSA records its own GCC Annual Compliance Update as staff training', async () => {
+  const t = (await get('/api/org/gsa/training', owner)).find((x) => x.id === 'gcc_annual_update');
+  assert.equal(t.validYears, 1);
+  assert.ok(t.usedBy.length > 0, 'already in GSA roles');
+  const samMem = (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'sam@example.com').membershipId;
+  assert.equal((await post('/api/org/gsa/training/gcc_annual_update/completions', owner, { date: '2026-11-25', membershipIds: [samMem] })).status, 201);
+  const me = await get('/api/me', sam);
   assert.equal(me.organisations[0].overall, 'cleared');
+  const gcc = me.records.find((r) => r.qualTypeId === 'gcc_annual_update');
+  assert.equal(gcc.kind, 'training');
+  assert.equal(gcc.expires, '2027-11-24');
 });
 
 test('if SportsVIA later rejects something GSA approved, Sam is no longer cleared', async () => {

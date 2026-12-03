@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.4.1 – 3 December 2026
+- **GCC Annual Compliance Update** is now GSA staff training instead of a formal
+  qualification. GSA records completions on the Training page (current for 1
+  year, as before). Staff no longer upload it and SportsVIA no longer checks it.
+  Any uploads still waiting for a check were withdrawn. Records already checked
+  and approved still count.
+
 ## v0.4 – 3 December 2026
 Three kinds of requirement: qualifications, staff training and desirable items.
 - **Qualifications** stay formal industry qualifications on the SportsVIA list,
