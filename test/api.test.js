@@ -1110,3 +1110,21 @@ test('staff can download all their data, and close their account', async () => {
   const again = await signIn('leaver@example.com');
   assert.equal((await get('/api/me', again)).records.length, 0);
 });
+
+test('nobody can lock themselves out by changing their own organisation access', async () => {
+  const units = await get('/api/org/gsa/units', owner);
+  const club = units.units.find((u) => u.kind === 'club') || units.units[0];
+  const r = await post('/api/org/gsa/team', owner, { email: 'owner@gsa.example', role: 'admin', unitId: club.id });
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /can’t change your own access/);
+  const me = env.DB._raw.prepare("SELECT u.role, u.unit_id FROM org_users u JOIN people p ON p.id = u.person_id WHERE u.org_id = 'gsa' AND p.email = 'owner@gsa.example'").get();
+  assert.equal(me.role, 'owner');
+  assert.equal(me.unit_id, null, 'still looks after the whole organisation');
+  // Can't remove yourself either
+  const ownerId = env.DB._raw.prepare("SELECT id FROM people WHERE email = 'owner@gsa.example'").get().id;
+  assert.equal((await call(`/api/org/gsa/team/${ownerId}`, { cookie: owner, method: 'DELETE' })).status, 403);
+  // The page knows which row is you
+  assert.equal(units.me, ownerId);
+  // SportsVIA can still restore someone's access (how a locked-out owner gets back in)
+  assert.equal((await post('/api/admin/org-users', admin, { email: 'owner@gsa.example', orgId: 'gsa', role: 'owner' })).status, 200);
+});

@@ -1397,7 +1397,7 @@ function compChip(u) {
 function teamList(team, manage) {
   if (!team.length) return '<div class="meta">No admins here yet</div>';
   return team.map((t) => `<div class="team-row"><span class="tag">${esc(ROLE_NAME[t.role].toUpperCase())}</span><span class="grow">${esc(t.name || t.email)}${t.name ? `<span class="meta"> · ${esc(t.email)}</span>` : ''}</span>
-    ${manage && t.role !== 'owner' ? `<button class="link" data-rmteam="${esc(t.personId)}" data-name="${esc(t.name || t.email)}">Remove</button>` : ''}</div>`).join('');
+    ${t.personId === cache.units?.me ? '<span class="meta">You</span>' : manage && t.role !== 'owner' ? `<button class="link" data-rmteam="${esc(t.personId)}" data-name="${esc(t.name || t.email)}">Remove</button>` : ''}</div>`).join('');
 }
 function drawStructure(tree) {
   const manage = canManage();

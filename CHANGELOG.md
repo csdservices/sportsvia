@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.12.1 – 4 December 2026
+- **You can't change or remove your own organisation access any more.** An
+  owner could make themselves admin of one club and lose access to the rest
+  of the organisation. Another owner or admin now has to make the change. Your
+  own row on the Structure page shows "You". Owners can't be moved to one part
+  of the organisation by anyone.
+- SportsVIA can still restore access (Verification queue › Give someone access
+  to an organisation account), which also resets them to the whole organisation.
+
 ## v0.12 – 4 December 2026
 - **Qualification list editor** (SportsVIA admins, Verification queue ›
   Qualification list): add, edit, retire and bring back qualifications without

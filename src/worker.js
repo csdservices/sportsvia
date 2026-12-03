@@ -1064,6 +1064,7 @@ async function orgApi(request, env, person, orgId, p) {
     const visible = units.filter((u) => orgLevel || scope.has(u.id));
     return json({
       orgLevel, myUnitId: link.unit_id || null, canManage,
+      me: person.id,
       whole: orgLevel ? { ...stats(null), team: team.filter((t) => !t.unit_id).map(teamOut) } : null,
       units: visible.map((u) => ({ id: u.id, parentId: u.parent_id, kind: u.kind, name: u.name, archived: !!u.archived_at, path: unitPath(units, u.id),
         ...stats(subtree(units, u.id)), team: team.filter((t) => t.unit_id === u.id).map(teamOut) })),
@@ -1128,9 +1129,12 @@ async function orgApi(request, env, person, orgId, p) {
       await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", pid, await uniquePublicId(db), email);
       target = { id: pid };
     }
+    // Nobody can change their own access: it's too easy to lock yourself out (e.g. an owner
+    // making themselves admin of one club). Another owner or admin has to do it.
+    if (target.id === person.id) throw new HttpError(403, 'You can’t change your own access. Ask another owner or admin of the organisation to do it.');
     const existing = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, target.id);
     if (existing && !unitInScope(scope, existing.unit_id)) throw new HttpError(409, 'This person already looks after another part of the organisation');
-    if (existing?.role === 'owner' && target.id !== person.id) throw new HttpError(409, 'This person is an owner');
+    if (existing?.role === 'owner') throw new HttpError(409, 'This person is an owner. Owners look after the whole organisation.');
     await run(db, 'INSERT INTO org_users (org_id, person_id, role, unit_id) VALUES (?, ?, ?, ?) ON CONFLICT(org_id, person_id) DO UPDATE SET role = excluded.role, unit_id = excluded.unit_id',
       orgId, target.id, body.role, unitId);
     await audit(db, person.id, 'team_set', 'organisation', orgId, { email, role: body.role, unitId });
@@ -1139,7 +1143,8 @@ async function orgApi(request, env, person, orgId, p) {
   if ((match = p.match(/^\/team\/([^/]+)$/)) && m === 'DELETE') {
     needManage();
     const t = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, match[1]);
-    if (!t || !unitInScope(scope, t.unit_id) || (!orgLevel && t.unit_id === link.unit_id && match[1] === person.id)) throw new HttpError(404, 'Not found');
+    if (!t || !unitInScope(scope, t.unit_id)) throw new HttpError(404, 'Not found');
+    if (match[1] === person.id) throw new HttpError(403, 'You can’t remove your own access. Ask another owner or admin of the organisation to do it.');
     if (t.role === 'owner') {
       if (link.role !== 'owner') throw new HttpError(403, 'Only an owner can remove an owner');
       const owners = await first(db, "SELECT count(*) AS n FROM org_users WHERE org_id = ? AND role = 'owner'", orgId);
