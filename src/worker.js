@@ -4,6 +4,7 @@
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords } from './data.js';
 import { reportOptions, buildReport } from './report.js';
+import { evaluatePerson } from './engine.js';
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
@@ -55,7 +56,7 @@ async function api(request, env, url) {
 
   // Public endpoints
   if (p === '/auth/request' && m === 'POST') return requestLogin(request, env, url);
-  if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev', version: VERSION, appName: APP_NAME });
+  if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
 
   // Everything below needs a signed-in person
   const person = await currentPerson(request, env);
@@ -110,7 +111,7 @@ async function api(request, env, url) {
       id: t.id, name: t.name, category: t.category, unitCode: t.unit_code, evidence: t.evidence,
       evidenceDocuments: t.evidence_documents, approvedProviders: t.approved_providers,
       needsMembership: t.needs_membership, allowsProvisional: !!t.allows_provisional, note: t.note,
-      expiryType: t.expiry_rule.type, expiryYears: t.expiry_rule.years || null,
+      expiryType: t.expiry_rule.type, expiryYears: t.expiry_rule.years || null, parentName: t.expiry_rule.parent ? cat[t.expiry_rule.parent]?.name || null : null,
     })).sort((a, b) => a.name.localeCompare(b.name)));
   }
 
@@ -261,18 +262,27 @@ async function createRecord(request, env, person) {
 }
 
 // ------------------------------------------------------------------ auth
+// AUTH_MODE: "email" sends the link by email (needs Resend). "pilot" shows the link
+// on screen, but only to addresses in PILOT_EMAILS or ADMIN_EMAILS. "dev" shows it
+// to anyone and is for local testing only.
+const emailList = (v) => String(v || '').split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+const pilotEmails = (env) => new Set([...emailList(env.PILOT_EMAILS), ...emailList(env.ADMIN_EMAILS)]);
 const isSecure = (url) => url.protocol === 'https:' || url.hostname === 'localhost';
 
 async function requestLogin(request, env, url) {
   const body = await request.json().catch(() => ({}));
   const email = String(body.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw new HttpError(400, 'Please enter a valid email address');
+  // Pilot: the link is shown on screen, so only people on the list may sign in
+  if (env.AUTH_MODE === 'pilot' && !pilotEmails(env).has(email)) {
+    throw new HttpError(403, 'SportsVIA is in a private pilot. If you’ve been invited to test it, use the email address you gave us.');
+  }
   const token = randomToken();
   const expires = new Date(Date.now() + LOGIN_TOKEN_MINUTES * 60e3).toISOString();
   await run(env.DB, 'INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (?, ?, ?)', await sha256(token), email, expires);
   const link = `${url.origin}/auth/verify?token=${encodeURIComponent(token)}`;
 
-  if (env.AUTH_MODE === 'dev') return json({ ok: true, devLink: link });
+  if (env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot') return json({ ok: true, devLink: link });
 
   if (!env.RESEND_API_KEY || !env.MAIL_FROM) throw new HttpError(500, 'Email sign-in is not set up yet');
   const res = await fetch('https://api.resend.com/emails', {
@@ -523,6 +533,48 @@ async function orgApi(request, env, person, orgId, p) {
     await endMembership(db, mem, person.id);
     await audit(db, person.id, 'membership_ended', 'membership', mem.id, { orgId });
     return json({ ok: true });
+  }
+
+  // Qualifications waiting for this organisation's approval, plus recent decisions.
+  // Only the newest record of each type per person, and only types the person's roles here need.
+  if (p === '/approvals' && m === 'GET') {
+    const mems = await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email, pe.public_id
+      FROM memberships m JOIN people pe ON pe.id = m.person_id WHERE m.org_id = ? AND m.status = 'active'`, orgId);
+    const catalogue = await loadCatalogue(db);
+    const today = todayBrisbane();
+    const waiting = [], decided = [];
+    for (const mem of mems) {
+      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
+      const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
+      const newest = {};
+      for (const r of records) if (['submitted', 'verified', 'provisional'].includes(r.status) && (!newest[r.qual_type_id] || r.created_at > newest[r.qual_type_id].created_at)) newest[r.qual_type_id] = r;
+      // Dates come from the qualification itself, not from this organisation's decision
+      const own = evaluatePerson({ catalogue, records, appointments: [], today });
+      const stateOf = Object.fromEntries(own.allRecords.map((e) => [e.record.id, e]));
+      for (const r of Object.values(newest)) {
+        if (!ev.visible.has(r.qual_type_id)) continue;
+        const qt = catalogue[r.qual_type_id];
+        const neededBy = ev.roles.filter((role) => role.requirements.some((q) => q.qualTypeId === r.qual_type_id || q.options?.some((o) => o.qualTypeId === r.qual_type_id))).map((role) => role.positionName);
+        const latest = ev.latest[r.id];
+        const item = {
+          recordId: r.id, membershipId: mem.membership_id, person: { name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id },
+          qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, unitCode: qt?.unit_code, evidence: qt?.evidence,
+          provider: r.provider, licenceNumber: r.licence_number, issueDate: r.issue_date, expiryDate: r.expiry_date,
+          lastUpdateDate: r.last_update_date, membershipExpiry: r.membership_expiry,
+          sportsviaStatus: r.status, state: stateOf[r.id]?.state || null, expires: stateOf[r.id]?.expires || null,
+          neededBy, submittedAt: r.created_at, documentCount: r.document_count,
+          decision: latest ? { decision: latest.decision, note: latest.note, at: latest.decided_at } : null,
+        };
+        (latest ? decided : waiting).push(item);
+      }
+    }
+    waiting.sort((a, b) => a.submittedAt.localeCompare(b.submittedAt));
+    decided.sort((a, b) => b.decision.at.localeCompare(a.decision.at));
+    const ids = [...waiting, ...decided.slice(0, 50)].map((x) => x.recordId);
+    const docs = ids.length ? await all(db, `SELECT id, record_id, filename, content_type FROM documents WHERE record_id IN (${ids.map(() => '?').join(',')})`, ...ids) : [];
+    const withDocs = (x) => ({ ...x, documents: docs.filter((d) => d.record_id === x.recordId).map((d) => ({ id: d.id, filename: d.filename, contentType: d.content_type })) });
+    return json({ waiting: waiting.map(withDocs), decided: decided.slice(0, 50).map(withDocs) });
   }
 
   if ((match = p.match(/^\/records\/([^/]+)\/approval$/)) && m === 'POST') {

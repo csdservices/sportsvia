@@ -164,6 +164,19 @@ test('the organisation only sees what its roles require or desire', async () => 
   assert.equal((await call('/api/documents/' + marineDocs.documents[0].id, { cookie: owner })).status, 404);
 });
 
+test('approvals queue lists what the organisation can see and has not decided', async () => {
+  const q = await get('/api/org/gsa/approvals', approver);
+  const types = q.waiting.map((w) => w.qualTypeId).sort();
+  assert.ok(types.includes('cpr') && types.includes('wwcc_paid'));
+  assert.ok(!types.includes('marine_licence'), 'not needed by any GSA role');
+  const cpr = q.waiting.find((w) => w.qualTypeId === 'cpr');
+  assert.equal(cpr.person.name, 'Sam Taylor');
+  assert.ok(cpr.neededBy.length >= 1);
+  assert.ok(cpr.documents.length >= 1 && cpr.documents[0].contentType);
+  assert.equal(q.decided.length, 0);
+  assert.equal((await call('/api/org/gsa/approvals', { cookie: sam })).status, 403, 'staff cannot see the queue');
+});
+
 test('organisation approves -> Sam is cleared for GSA', async () => {
   assert.equal((await post(`/api/org/gsa/records/${rec.marine_licence}/approval`, approver, { decision: 'approved' })).status, 404, 'cannot approve what it cannot see');
   assert.equal((await post(`/api/org/gsa/records/${rec.cpr}/approval`, approver, { decision: 'rejected' })).status, 400, 'reason required');
@@ -178,6 +191,9 @@ test('organisation approves -> Sam is cleared for GSA', async () => {
   assert.deepEqual(cpr.approvals.map((a) => [a.orgName, a.decision]), [['Genesis Sport & Aquatics (GSA)', 'approved']]);
   const marine = me.records.find((r) => r.qualTypeId === 'marine_licence');
   assert.deepEqual(marine.approvals, [], 'GSA cannot see the marine licence');
+  const q = await get('/api/org/gsa/approvals', approver);
+  assert.ok(q.decided.some((d) => d.qualTypeId === 'cpr' && d.decision.decision === 'approved'));
+  assert.ok(!q.waiting.some((d) => d.qualTypeId === 'cpr'));
 });
 
 test('org approval alone is not enough: a new upload waits for SportsVIA too', async () => {
@@ -323,4 +339,14 @@ test('nothing is stored or shared until the person agrees to the data notice', a
   assert.equal((await post('/api/data-notice', kit, {})).status, 200);
   me = await get('/api/me', kit);
   assert.ok(me.person.dataNoticeAt);
+});
+
+// ---------------------------------------------------------------- pilot sign-in
+test('pilot mode: only listed emails get an on-screen sign-in link', async () => {
+  const pilotEnv = { ...env, AUTH_MODE: 'pilot', PILOT_EMAILS: 'tester@example.com, Second@Example.com' };
+  const ask = (email) => worker.fetch(new Request('http://localhost/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) }), pilotEnv);
+  assert.equal((await ask('stranger@example.com')).status, 403);
+  assert.ok((await (await ask('tester@example.com')).json()).devLink);
+  assert.ok((await (await ask('second@example.com')).json()).devLink, 'case-insensitive');
+  assert.ok((await (await ask('admin@example.com')).json()).devLink, 'admins are always allowed');
 });

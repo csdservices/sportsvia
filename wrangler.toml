@@ -19,10 +19,14 @@ binding = "DOCS"
 bucket_name = "sportsvia-documents"
 
 [vars]
-# "dev" shows the sign-in link on screen instead of emailing it.
-# Change to "email" once Resend is set up (needs RESEND_API_KEY secret and MAIL_FROM).
-AUTH_MODE = "dev"
+# Sign-in:
+#   "pilot" – the sign-in link appears on screen, but only for PILOT_EMAILS and ADMIN_EMAILS.
+#   "email" – the link is emailed to anyone (needs the RESEND_API_KEY secret and MAIL_FROM).
+#   "dev"   – anyone gets an on-screen link. Local testing only; never use online.
+AUTH_MODE = "pilot"
 ADMIN_EMAILS = "csdhello@gmail.com"
+# Testers allowed in pilot mode, separated by commas.
+PILOT_EMAILS = ""
 # MAIL_FROM = "SportsVIA <signin@yourdomain.com.au>"
 
 # Secrets (set in the Cloudflare dashboard, never in this file):

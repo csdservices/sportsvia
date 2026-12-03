@@ -51,7 +51,7 @@ Needs Node.js 22 or newer.
 npm run dev     # http://localhost:8787 – sign in as admin@example.com to see the verifier queue
 npm test
 ```
-Sign-in links appear on screen while `AUTH_MODE` is `dev`.
+Sign-in links appear on screen while `AUTH_MODE` is `pilot` (only for addresses in `PILOT_EMAILS` or `ADMIN_EMAILS`) or `dev` (anyone; local only).
 
 ## Put it online (Cloudflare)
 1. **Database**: Cloudflare dashboard → Storage & Databases → D1 → Create, named `sportsvia`. Copy its Database ID into `wrangler.toml`.

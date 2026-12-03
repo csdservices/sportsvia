@@ -281,7 +281,7 @@ function viewLogin(params) {
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
       <div id="out"></div>
     </form>
-    <p class="center muted small">No password needed. We’ll email you a link that signs you in.</p>
+    <p class="center muted small">${config.pilot ? 'Private pilot: sign-in is open to invited testers.' : 'No password needed. We’ll email you a link that signs you in.'}</p>
     <p class="center small"><a href="/privacy.html" style="color:var(--muted)">Privacy Policy</a></p>
     <p class="center small" style="color:var(--faint);margin-top:28px">v${esc(config.version || '')}</p>`, { nav: false });
   const f = document.getElementById('f');
@@ -611,7 +611,7 @@ async function viewAdd(typeId) {
     : `<label class="field">Training provider <span class="hint">optional</span><input name="provider" maxlength="120"></label>`;
   const expiryText = { years_from_issue: `Valid for ${t.expiryYears} year${t.expiryYears === 1 ? '' : 's'} from issue.`, annual_update: 'Needs an annual update.',
     calendar_annual: 'A new edition is released each December.', membership_annual: `Stays current while your ${t.needsMembership} membership is current.`,
-    while_parent_current: 'Valid while your Swim Teacher Licence is current.', org_managed_annual: 'Renewed each year.', none: 'Does not expire.' }[t.expiryType] || '';
+    while_parent_current: `Valid while your ${t.parentName || 'main licence'} is current.`, org_managed_annual: 'Renewed each year.', none: 'Does not expire.' }[t.expiryType] || '';
   show(`
     ${topbar('Add a qualification', '#/add')}
     <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${esc(t.name)}</div>

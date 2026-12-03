@@ -4,6 +4,22 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.2 – 3 December 2026
+Organisation app is usable end to end.
+- **Overview:** counts of cleared, not cleared, waiting for approval and
+  pending invitations, plus who isn't cleared and why, and what's due soon.
+- **Members:** search and filter; invite by email with roles (searchable by
+  department); open a person to see each role's requirements, the
+  qualifications shared with you, add or end roles, cancel invitations or
+  remove someone (records kept for 7 years).
+- **Approvals:** a queue of qualifications waiting for your approval, with the
+  details, the evidence photos and SportsVIA's status. Approve, or mark as not
+  approved with a note the person sees. A Decided tab lets you change a decision.
+- **Pilot sign-in:** `AUTH_MODE = "pilot"` shows the sign-in link on screen only
+  for addresses in `PILOT_EMAILS` or `ADMIN_EMAILS`. Everyone else is told the
+  pilot is invite-only. The live app now runs in pilot mode.
+- Endorsement wording no longer names a specific licence.
+
 ## v0.1.2 – 3 December 2026
 - **Simpler bottom bar:** Home, the + button, and Me (was five buttons).
 - **Home** has a Status / Digital ID switch at the top, and a "My
