@@ -17,10 +17,16 @@ const fmt = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', {
 const initials = (p) => esc((((p.givenName || '?')[0] || '') + ((p.familyName || '')[0] || '')).toUpperCase());
 const mask = (n) => (n ? '•••• ' + esc(String(n).replace(/\s+/g, '').slice(-4)) : '');
 
+let offlineSince = null; // set when showing a saved copy because there's no signal
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+window.addEventListener('online', () => { if (offlineSince !== null) { me = null; render(); } });
+const offlineNote = () => offlineSince === null ? '' : `<div class="offline-note">${icon('clock', 15)} <span>No signal. Showing your passport as it was ${offlineSince ? `at ${esc(new Date(offlineSince).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}` : 'when you were last online'}.</span></div>`;
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts,
     headers: opts.body && !(opts.body instanceof FormData) ? { 'content-type': 'application/json', ...(opts.headers || {}) } : opts.headers });
   if (res.status === 401) { me = null; go('#/login'); throw new Error('Please sign in'); }
+  // Offline: the service worker gave us the last saved copy of your passport
+  if (path === '/me') offlineSince = res.headers.get('x-sv-offline') ? res.headers.get('x-sv-synced') || '' : null;
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
   if (!res.ok) throw new Error(data?.error || 'Something went wrong');
   return data;
@@ -160,6 +166,7 @@ async function render() {
       case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
       case 'admin': return viewAdmin();
+      case 'catalogue': return viewCatalogue(params);
       case 'notifications': return viewNotifications();
       default: return go('#/');
     }
@@ -410,6 +417,7 @@ function viewHome() {
   const nPending = s.records.filter((r) => r.state === 'pending').length;
   show(`
     ${homeHeader('status')}
+    ${offlineNote()}
     ${s.invitations.map(invitationCard).join('')}
     <div class="tone-${o.tone}">
       <div class="orb-wrap"><div class="orb-ring"><div class="orb" role="status">
@@ -483,6 +491,7 @@ function viewId() {
   const held = current.filter((r) => r.kind !== 'training'), training = current.filter((r) => r.kind === 'training');
   show(`
     ${homeHeader('id')}
+    ${offlineNote()}
     <article class="glass pass">
       <div class="pass-head">
         <span class="avatar">${initials(s.person)}</span>
@@ -558,7 +567,15 @@ async function loadIdCode() {
       cd.textContent = `Live · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     };
     clearInterval(idTimer); tick(); idTimer = setInterval(tick, 1000);
-  } catch (e) { box.innerHTML = `<div class="over">Couldn’t load code. Check your connection.</div>`; }
+  } catch (e) {
+    // No signal: a live code can't be made offline (it's signed by SportsVIA), so say so plainly
+    box.innerHTML = `<div class="over">No signal</div>`;
+    const cd = document.getElementById('countdown');
+    if (cd) { cd.textContent = 'Not live'; cd.parentElement.classList.add('off'); }
+    const hint = box.parentElement.querySelector('.small.muted');
+    if (hint) hint.textContent = 'A live code needs signal. The details above are your last saved copy, not a live check. Move somewhere with signal to show a live code.';
+    setTimeout(() => { if (document.getElementById('qr') && navigator.onLine) loadIdCode(); }, 15000);
+  }
 }
 
 // ------------------------------------------------------------ qualifications list
@@ -964,7 +981,9 @@ function viewProfile() {
     <section class="glass card"><h2>Your data</h2>
       <p class="small muted" style="margin:0 0 6px">Your passport is stored by you. Organisations you link to see only what their roles need, and keep copies of what they review for 7 years after you leave.</p>
       <ul class="list"><li><button class="row link-row" id="readnotice"><div class="grow"><div class="title">How your information is stored and shared</div><div class="meta">${me.person.dataNoticeAt ? `Agreed ${esc(fmt(me.person.dataNoticeAt.slice(0, 10)))}` : 'Not agreed yet'}</div></div>${icon('chev', 18)}</button></li>
-        <li><a class="row" href="/privacy.html"><div class="grow"><div class="title">Privacy Policy</div><div class="meta">Version 1 · 3 December 2026</div></div>${icon('chev', 18)}</a></li></ul>
+        <li><a class="row" href="/privacy.html"><div class="grow"><div class="title">Privacy Policy</div><div class="meta">Version 1 · 3 December 2026</div></div>${icon('chev', 18)}</a></li>
+        <li><a class="row" href="/api/me/export" download><div class="grow"><div class="title">Download my data</div><div class="meta">A zip file with your details, qualifications, organisations and uploaded documents</div></div>${icon('chev', 18)}</a></li>
+        <li><button class="row link-row" id="closeacct"><div class="grow"><div class="title" style="color:#ff9b90">Close my account</div><div class="meta">Deletes your passport. Organisations keep what they’ve reviewed.</div></div>${icon('chev', 18)}</button></li></ul>
     </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
@@ -973,6 +992,25 @@ function viewProfile() {
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
   document.getElementById('readnotice').onclick = () => dataNoticeSheet();
+  document.getElementById('closeacct').onclick = () => {
+    show(`${topbar('Close my account', '#/me')}
+      <section class="glass card">
+        <p style="margin-top:0"><b>This can’t be undone.</b> Closing your account:</p>
+        <ul class="small" style="padding-left:18px;line-height:1.6">
+          <li>deletes your passport, and the qualifications and documents no organisation has reviewed</li>
+          <li>ends your links with ${esc(me.organisations.map((o) => o.orgName).join(', ') || 'any organisations')} and declines any invitations</li>
+          <li>signs you out everywhere</li>
+        </ul>
+        <p class="small muted">Organisations keep copies of what they reviewed for up to 7 years, as the Privacy Policy explains. You might like to <a href="/api/me/export" download>download your data</a> first.</p>
+        <form id="cf"><label class="field">Type your email address to confirm<input name="e" type="email" autocomplete="off" required placeholder="${esc(me.person.email)}"></label>
+          <button class="btn danger block">Close my account</button><div id="co"></div></form>
+      </section>`);
+    document.getElementById('cf').onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api('/me/close', { method: 'POST', body: JSON.stringify({ confirm: e.target.e.value }) }); try { await caches.delete('sv-data'); } catch {} me = null; location.hash = '#/login'; location.reload(); }
+      catch (x) { document.getElementById('co').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+    };
+  };
   document.getElementById('remsw').onchange = async (e) => {
     try { await api('/profile', { method: 'POST', body: JSON.stringify({ emailReminders: e.target.checked }) }); me.person.emailReminders = e.target.checked; toast(e.target.checked ? 'Reminders on' : 'Reminders off', 'none'); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message, 'bad'); }
@@ -995,10 +1033,87 @@ function viewProfile() {
     }
     const el = document.getElementById('myroles'); if (el) el.innerHTML = myRoleBadges(o);
   }).catch(() => {});
-  document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); me = null; types = null; go('#/login'); };
+  document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); try { await caches.delete('sv-data'); } catch {} me = null; types = null; go('#/login'); };
 }
 
 // ------------------------------------------------------------ verifier queue
+// ------------------------------------------------------------ qualification list (SportsVIA admins)
+const EXPIRY_TEXT = (e) => ({ none: 'Doesn’t expire', years_from_issue: `${e.years} year${e.years === 1 ? '' : 's'} from issue`, annual_update: 'Annual update', calendar_annual: 'New edition each year',
+  membership_annual: 'While membership is current', while_parent_current: 'While the main licence is current', org_managed_annual: 'Renewed each year' }[e.type] || e.type);
+async function viewCatalogue(params) {
+  if (me.person.adminStep) return viewTwoStep();
+  if (!me.person.isAdmin) return go('#/');
+  const [list, requests] = await Promise.all([api('/admin/qual-types'), params.get('req') ? api('/admin/qualification-requests') : []]);
+  const editId = params.get('edit'), isNew = params.has('new');
+  if (editId || isNew) return catalogueEditor(list, editId ? list.find((t) => t.id === editId) : null, requests.find((q) => q.id === params.get('req')));
+  const cats = [...new Set(list.map((t) => t.category))].sort();
+  show(`
+    ${topbar('Qualification list', '#/admin')}
+    <a class="btn block" href="#/catalogue?new=1" style="margin-bottom:12px">Add a qualification</a>
+    <label class="field"><span class="sr">Search</span><input class="search" id="cq" type="search" placeholder="Search ${list.length} qualifications"></label>
+    <label class="check" style="margin:0 0 10px"><input type="checkbox" id="cret"> Show retired</label>
+    <div id="clist">${cats.map((c) => `<div class="ccat"><div class="label group-title">${esc(c)}</div>${list.filter((t) => t.category === c).map((t) => `
+      <a class="pick ${t.active ? '' : 'retired'}" href="#/catalogue?edit=${encodeURIComponent(t.id)}" data-name="${esc((t.name + ' ' + (t.unitCode || '')).toLowerCase())}" ${t.active ? '' : 'hidden'}>
+        <div class="grow"><div class="title">${esc(t.name)}${t.active ? '' : ' <span class="meta">(retired)</span>'}</div>
+        <div class="meta">${esc([EXPIRY_TEXT(t.expiry), t.wwccState ? `WWCC · ${t.wwccState}` : null, t.usedBy.length ? `${t.usedBy.length} role${t.usedBy.length === 1 ? '' : 's'}` : 'No roles yet', t.records ? `${t.records} uploaded` : null].filter(Boolean).join(' · '))}</div></div>${icon('chev', 18)}</a>`).join('')}</div>`).join('')}</div>`);
+  const q = document.getElementById('cq'), ret = document.getElementById('cret');
+  const apply = () => {
+    const v = q.value.trim().toLowerCase();
+    for (const a of document.querySelectorAll('#clist .pick')) a.hidden = (!ret.checked && a.classList.contains('retired')) || (!!v && !a.dataset.name.includes(v));
+    for (const c of document.querySelectorAll('#clist .ccat')) c.hidden = ![...c.querySelectorAll('.pick')].some((a) => !a.hidden);
+  };
+  q.oninput = apply; ret.onchange = apply; apply();
+}
+function catalogueEditor(list, t, req) {
+  const cats = [...new Set(list.map((x) => x.category))].sort();
+  const simple = !t || ['none', 'years_from_issue', 'annual_update'].includes(t.expiry.type);
+  const type = t ? (simple ? t.expiry.type : 'keep') : 'years_from_issue';
+  show(`
+    ${topbar(t ? 'Edit qualification' : 'Add a qualification', req ? '#/admin' : '#/catalogue')}
+    ${req ? `<div class="glass card"><div class="label">Request from ${esc(req.org_name)}</div><div class="title" style="font-weight:800;margin-top:4px">${esc(req.name)}</div>${req.details ? `<div class="small muted">${esc(req.details)}</div>` : ''}
+      <p class="small muted" style="margin:6px 0 0">Saving adds it to the list, marks the request as added and tells ${esc(req.requested_by_name || 'them')}.</p></div>` : ''}
+    <form class="glass card" id="cf">
+      <label class="field">Name<input name="name" required maxlength="120" value="${esc(t?.name || req?.name || '')}"></label>
+      <div class="two"><label class="field">Category<input name="category" list="cats" required maxlength="40" value="${esc(t?.category || '')}"></label>
+        <label class="field">Unit code <span class="hint">optional</span><input name="unitCode" maxlength="40" value="${esc(t?.unitCode || '')}"></label></div>
+      <datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      <label class="field">How it expires<select name="expiryType">
+        ${!simple ? `<option value="keep" selected>Keep current rule: ${esc(EXPIRY_TEXT(t.expiry))}</option>` : ''}
+        <option value="years_from_issue" ${type === 'years_from_issue' ? 'selected' : ''}>A number of years after it’s issued</option>
+        <option value="annual_update" ${type === 'annual_update' ? 'selected' : ''}>Needs an update every year</option>
+        <option value="none" ${type === 'none' ? 'selected' : ''}>Doesn’t expire</option></select></label>
+      <label class="field" id="yrs">Years<input name="expiryYears" type="number" min="1" max="10" value="${esc(t?.expiry.years || 1)}"></label>
+      <label class="field">What people need to upload<textarea name="evidence" rows="3" required maxlength="500">${esc(t?.evidence || '')}</textarea></label>
+      <div class="two"><label class="field">Documents needed<select name="evidenceDocuments">${[1, 2, 3].map((n) => `<option ${(t?.evidenceDocuments || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="field">Working with Children Check?<select name="wwccState"><option value="">No</option>${STATES.map(([c, n]) => `<option value="${c}" ${t?.wwccState === c ? 'selected' : ''}>Yes: ${esc(n)}</option>`).join('')}</select></label></div>
+      <label class="field">Approved providers <span class="hint">optional, one per line: people choose from these</span><textarea name="approvedProviders" rows="3">${esc((t?.approvedProviders || []).join('\n'))}</textarea></label>
+      <label class="check"><input type="checkbox" name="allowsProvisional" ${t?.allowsProvisional ? 'checked' : ''}> Can be accepted provisionally (e.g. an approval email before the card arrives)</label>
+      <label class="field">Note for reviewers <span class="hint">optional</span><input name="note" maxlength="300" value="${esc(t?.note || req?.details || '')}"></label>
+      ${t ? `<p class="small muted">${t.usedBy.length ? `Needed by: ${esc(t.usedBy.join(', '))}` : 'No roles use it yet.'} ${t.records ? `${t.records} uploaded.` : ''} Changes apply straight away to everyone.</p>` : ''}
+      <button class="btn block" style="margin-top:12px">${t ? 'Save changes' : req ? 'Add to the list and tell them' : 'Add to the list'}</button>
+      ${t ? `<button type="button" class="btn ghost block" id="cretire" style="margin-top:8px">${t.active ? 'Retire' : 'Bring back'}</button>` : ''}
+      <div id="cout"></div>
+    </form>`);
+  const f = document.getElementById('cf');
+  const yrs = () => { document.getElementById('yrs').hidden = f.expiryType.value !== 'years_from_issue'; };
+  f.expiryType.onchange = yrs; yrs();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { name: f.name.value, category: f.category.value, unitCode: f.unitCode.value, expiryType: f.expiryType.value, expiryYears: Number(f.expiryYears.value),
+      evidence: f.evidence.value, evidenceDocuments: Number(f.evidenceDocuments.value), wwccState: f.wwccState.value || null,
+      approvedProviders: f.approvedProviders.value.split('\n').map((x) => x.trim()).filter(Boolean), allowsProvisional: f.allowsProvisional.checked, note: f.note.value, requestId: req?.id };
+    try {
+      await api(t ? `/admin/qual-types/${encodeURIComponent(t.id)}` : '/admin/qual-types', { method: t ? 'PUT' : 'POST', body: JSON.stringify(body) });
+      types = null; toast(t ? 'Saved' : req ? 'Added, and the organisation has been told' : 'Added to the list'); go(req ? '#/admin' : '#/catalogue');
+    } catch (x) { document.getElementById('cout').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+  };
+  document.getElementById('cretire')?.addEventListener('click', async () => {
+    if (t.active && !(await confirmSheet({ title: `Retire ${t.name}?`, text: 'People won’t be able to add it any more. What’s already been uploaded stays.', ok: 'Retire', danger: true }))) return;
+    try { await api(`/admin/qual-types/${encodeURIComponent(t.id)}/${t.active ? 'retire' : 'restore'}`, { method: 'POST', body: '{}' }); types = null; toast(t.active ? 'Retired' : 'Brought back'); go('#/catalogue'); }
+    catch (x) { document.getElementById('cout').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+  });
+}
+
 // ------------------------------------------------------------ notifications (the bell)
 const ago = (iso) => {
   const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z'), mins = Math.round((Date.now() - d) / 60000);
@@ -1105,8 +1220,13 @@ async function viewAdmin() {
           <button class="btn danger" value="rejected">Not accepted</button>
         </div><div class="out"></div>
       </form>`).join('') || '<div class="glass card center muted">All caught up.</div>'}
+    <section class="glass card"><ul class="list">
+      <li><a class="row" href="#/catalogue"><div class="grow"><div class="title">Qualification list</div><div class="meta">Add, edit or retire the qualifications everyone can use</div></div>${icon('chev', 18)}</a></li>
+      <li><div class="row" style="display:block"><div class="title">Demo organisation</div><div class="meta">Sunny Days Swim School: 15 made-up people in every situation. Never emailed.</div>
+        <div class="two" style="margin-top:10px"><button class="btn ghost" id="demoreset">Reset demo</button><a class="btn" href="/org/?org=demo#/overview" id="demoopen">Open</a></div></div></li>
+    </ul></section>
     <section class="glass card"><h2>Qualification requests${openReqs.length ? ` (${openReqs.length} open)` : ''}</h2>
-      <p class="small muted">Organisations can only use qualifications on the SportsVIA list. Add the qualification to the list first (for now, with a code update), then mark the request as added.</p>
+      <p class="small muted">Organisations can only use qualifications on the SportsVIA list. “Add to the list” creates it and tells them.</p>
       <ul class="list">${requests.slice(0, 30).map((q) => `<li class="row" style="display:block" data-req="${esc(q.id)}">
         <div style="display:flex;gap:10px;align-items:flex-start"><div class="grow"><div class="title">${esc(q.name)}</div>
           <div class="meta">${esc(q.org_name)} · ${esc(q.requested_by_name)} (${esc(q.requested_by_email)}) · ${esc(fmt(q.created_at.slice(0, 10)))}</div>
@@ -1114,7 +1234,8 @@ async function viewAdmin() {
           ${q.response ? `<div class="small muted" style="margin-top:4px">Reply: ${esc(q.response)}</div>` : ''}</div>
           ${pill({ open: 'info', added: 'ok', declined: 'bad' }[q.status], { open: 'Open', added: 'Added', declined: 'Declined' }[q.status])}</div>
         ${q.status === 'open' ? `<label class="field" style="margin-top:8px">Reply to the organisation <span class="hint">required to decline</span><input class="reqreply" maxlength="300"></label>
-          <div class="two" style="margin-top:8px"><button class="btn ghost" data-rs="declined">Decline</button><button class="btn" data-rs="added">Mark as added</button></div>` : ''}
+          <div class="two" style="margin-top:8px"><button class="btn ghost" data-rs="declined">Decline</button><a class="btn" href="#/catalogue?new=1&req=${encodeURIComponent(q.id)}">Add to the list</a></div>
+          <button class="link small" data-rs="added" style="margin-top:6px">It’s already on the list: mark as added</button>` : ''}
       </li>`).join('') || '<li class="row muted small">No requests yet.</li>'}</ul>
     </section>
     <section class="glass card" id="orgs"><h2>Organisations</h2>
@@ -1194,6 +1315,13 @@ async function viewAdmin() {
     try { await api('/admin/org-users', { method: 'POST', body: JSON.stringify({ orgId: ou.org.value, email: ou.email.value, role: ou.role.value }) });
       out.innerHTML = `<div class="notice">Done. They can now open the organisation app at <a href="/org/">/org</a>.</div>`; ou.email.value = ''; }
     catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+  document.getElementById('demoreset').onclick = async (e) => {
+    const b = e.currentTarget;
+    if (!(await confirmSheet({ title: 'Reset the demo?', text: 'This wipes Sunny Days Swim School and rebuilds it with the same 15 made-up people. You become its owner. Real organisations aren’t touched.', ok: 'Reset demo' }))) return;
+    b.disabled = true; b.textContent = 'Resetting…';
+    try { const r = await api('/admin/demo/reset', { method: 'POST', body: '{}' }); toast(`Demo reset: ${r.people} people, ${r.invited} invited`); } catch (x) { toast(x.message, 'bad'); }
+    b.disabled = false; b.textContent = 'Reset demo';
   };
   for (const b of document.querySelectorAll('[data-cancelrec]')) b.onclick = async () => {
     if (!(await confirmSheet({ title: 'Mark this Blue Card not accepted?', text: 'Do this once you’ve confirmed on the validity checker that it’s cancelled. Every organisation using it will see it as not valid.', ok: 'Mark not accepted', danger: true }))) return;

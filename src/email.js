@@ -14,6 +14,8 @@ export const appUrl = (env) => (env.APP_URL || 'https://sportsvia.csdhello.worke
 // Returns the same list with status filled in.
 export async function sendEmails(env, msgs) {
   if (!msgs.length) return [];
+  // Made-up addresses (the demo organisation) are never emailed
+  msgs = msgs.map((m) => (/\.invalid$/i.test(m.to || '') ? { ...m, emailOff: true } : m));
   const out = msgs.map((m) => ({ ...m, id: newId(), status: m.emailOff ? 'in_app' : 'not_sent', error: m.emailOff ? 'Email reminders turned off: shown in the app only' : emailReady(env) ? null : 'Email isn’t set up yet' }));
   const toSend = out.filter((m) => !m.emailOff);
   if (emailReady(env)) {

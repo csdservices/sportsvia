@@ -35,7 +35,7 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
   // ---------------------------------------------------------------- staff
   if (!only || only === 'staff') {
     // People who turned email reminders off still get them in the app
-    const people = await all(db, `SELECT p.id, p.email, p.given_name, p.email_reminders FROM people p WHERE p.email != ''
+    const people = await all(db, `SELECT p.id, p.email, p.given_name, p.email_reminders FROM people p WHERE p.email != '' AND p.is_demo = 0
       AND EXISTS (SELECT 1 FROM qualification_records r WHERE r.person_id = p.id AND r.status IN ('verified','provisional'))`);
     const bulk = await loadPeopleBulk(db, people.map((p) => p.id), today, { approvals: false });
     const marks = new Set((await all(db, "SELECT record_id || '|' || mark AS k FROM reminder_marks WHERE sent_on >= date(?, '-40 days')", today)).map((r) => r.k));
@@ -99,7 +99,7 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
   // ---------------------------------------------------------------- organisation admins
   if (!only || only === 'organisations') {
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
-    const orgs = (await all(db, "SELECT * FROM organisations WHERE notify_frequency != 'off'"))
+    const orgs = (await all(db, "SELECT * FROM organisations WHERE notify_frequency != 'off' AND is_demo = 0"))
       .filter((o) => o.notify_frequency === 'daily' || (o.notify_frequency === 'weekly' && o.notify_weekday === weekday));
     const msgs = [];
     if (orgs.length) {

@@ -4,6 +4,40 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.12 – 4 December 2026
+- **Qualification list editor** (SportsVIA admins, Verification queue ›
+  Qualification list): add, edit, retire and bring back qualifications without
+  a code change: name, category, unit code, how it expires, what to upload,
+  approved providers, provisional acceptance, and whether it's a Working with
+  Children Check for a state (new states appear under "Choose your state"
+  straight away). Retiring is blocked while a role still needs it.
+  Organisation requests: "Add to the list" creates the qualification, marks
+  the request added and tells the organisation in its Notifications.
+- **Demo organisation** (Sunny Days Swim School): 15 made-up people covering
+  compliant, due soon, expired, Blue Card not linked, Blue Card suspended,
+  waiting on SportsVIA, waiting for approval, missing, volunteer, provisional
+  and invited. "Reset demo" rebuilds it; you become its owner. Demo people
+  can't sign in and are never emailed (no email is ever sent to a .invalid
+  address), and the demo is left out of daily reminders.
+- **Install as an app, works without signal:** the passport opens offline
+  with a "No signal" note and the time it was last updated. The Digital ID
+  says plainly it isn't a live check until there's signal again (a live code
+  has to come from SportsVIA). Signing out clears the saved copy.
+- **Expiry outlook** (organisation portal › Expiring): already expired, next
+  30 days, 31–60, 61–90, with export.
+- **Export to a spreadsheet** (Members › Export): one row per person, role
+  and requirement, with status and expiry. Opens in Excel or Google Sheets.
+- **Approve several at once** (Approvals): tick cards or Select all, then
+  Approve selected. Warns if Blue Cards aren't ticked as linked.
+- **More role templates:** swimming club, tennis club, gym or fitness
+  centre, and school holiday program.
+- **Download my data / Close my account** (Me › Your data): a zip with your
+  details, qualifications, organisations, roles, notifications, activity and
+  uploaded documents. Closing deletes your passport and anything no
+  organisation has reviewed, ends your organisation links and signs you out;
+  organisations keep what they reviewed. The only owner of an organisation
+  can't close their account until someone else is an owner.
+
 ## v0.11 – 4 December 2026
 - **Notifications (the bell).** Staff app: a bell on Home with a count. It
   shows expiry reminders, invitations, SportsVIA's decisions, the

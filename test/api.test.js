@@ -1023,3 +1023,90 @@ test('Role check: an organisation scanning a Digital ID sees compliance for its 
   assert.equal((await get('/api/notifications', cara)).unread, 0);
   assert.match(await (await call('/v/' + code, { cookie: owner })).text(), /COMPLIANT/);
 });
+
+// ---------------------------------------------------------------- qualification list and demo
+test('SportsVIA admins edit the qualification list and answer requests in one step', async () => {
+  const viewer = await signIn('quallist@example.com', 'Quin', 'List');
+  const req = await (await post('/api/org/gsa/qualification-requests', owner, { name: 'Bronze Medallion (BM test)', details: 'RLSSA, renewed yearly' })).json();
+  assert.equal((await post('/api/admin/qual-types', owner, { name: 'Nope' })).status, 403);
+  assert.equal((await post('/api/admin/qual-types', admin, { name: 'Bronze Medallion', category: 'Aquatics', evidence: 'Certificate', expiryType: 'years_from_issue', expiryYears: 0 })).status, 400);
+  const r = await post('/api/admin/qual-types', admin, { name: 'Bronze Medallion', category: 'Aquatics', evidence: 'Photo of your certificate', expiryType: 'years_from_issue', expiryYears: 1, requestId: req.id, approvedProviders: ['Royal Life Saving'] });
+  assert.equal(r.status, 201);
+  const { id } = await r.json();
+  assert.equal(id, 'bronze_medallion');
+  // Staff can now add it; the requester is told
+  assert.ok((await get('/api/qualification-types', viewer)).some((t) => t.id === id && t.expiryYears === 1));
+  const bell = await get('/api/org/gsa/inbox', owner);
+  assert.ok(bell.items.some((n) => /SportsVIA added “Bronze Medallion \(BM test\)”/.test(n.title)));
+  assert.equal((await get('/api/admin/qualification-requests', admin)).find((q) => q.id === req.id).status, 'added');
+  // A new state's WWCC appears under "choose your state"
+  await post('/api/admin/qual-types', admin, { name: 'Working with Children Check – NSW', category: 'Child safety', evidence: 'Your WWC number and clearance', expiryType: 'years_from_issue', expiryYears: 5, wwccState: 'NSW' });
+  assert.ok((await get('/api/qualification-types', viewer)).some((t) => t.wwccState === 'NSW'));
+  // Edit, then retire: blocked while a role needs it
+  assert.equal((await call(`/api/admin/qual-types/${id}`, { cookie: admin, method: 'PUT', json: { name: 'Bronze Medallion', category: 'Aquatics', evidence: 'Photo of your certificate', expiryType: 'none' } })).status, 200);
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'BM role', requirements: [{ level: 'mandatory', rule: id }] })).json();
+  assert.equal((await post(`/api/admin/qual-types/${id}/retire`, admin, {})).status, 409);
+  await post(`/api/org/gsa/roles/${role.id}/archive`, owner, {});
+  assert.equal((await post(`/api/admin/qual-types/${id}/retire`, admin, {})).status, 200);
+  assert.ok(!(await get('/api/qualification-types', viewer)).some((t) => t.id === id), 'retired ones aren’t offered');
+  assert.equal((await get('/api/admin/qual-types', admin)).find((t) => t.id === id).active, false);
+});
+
+test('the demo organisation resets to a known state and never emails anyone', async () => {
+  env.DB._queries.n = 0;
+  const r = await (await post('/api/admin/demo/reset', admin, {})).json();
+  assert.ok(env.DB._queries.n < 50, `used ${env.DB._queries.n} queries`);
+  assert.equal(r.people, 14);
+  const members = await get('/api/org/demo/members', admin);
+  const by = (first) => members.find((m) => (m.name || '').startsWith(first));
+  assert.equal(by('Ava').overall, 'cleared');
+  assert.equal(by('Ben').overall, 'cleared_due_soon');
+  assert.equal(by('Daniel').overall, 'not_cleared');
+  assert.equal(by('Finn').roles[0].blocking[0].pendingWith, 'link');
+  assert.equal(by('Grace').roles[0].blocking[0].pendingWith, 'sportsvia');
+  assert.equal(by('Isla').roles[0].blocking[0].blueCard.notice.kind, 'suspended');
+  assert.equal(by('Noah').status, 'invited');
+  assert.equal((await get('/api/org/demo/approvals', admin)).waiting.length, 1, 'Harry is waiting for approval');
+  // Reset again: same picture, nothing left over
+  await post('/api/admin/demo/reset', admin, {});
+  assert.equal((await get('/api/org/demo/members', admin)).length, 15);
+  // Reminders go to the app only, never by email; demo people can't sign in
+  const s = await (await post('/api/org/demo/remind', admin, {})).json();
+  assert.ok(env.DB._raw.prepare("SELECT count(*) AS n FROM email_log WHERE to_email LIKE '%.invalid' AND status != 'in_app'").get().n === 0);
+  assert.equal((await post('/api/auth/request', null, { email: 'ava.nguyen@demo.sportsvia.invalid' })).status, 400);
+  assert.ok(s);
+});
+
+test('staff can download all their data, and close their account', async () => {
+  const p = await signIn('leaver@example.com', 'Lee', 'Leaver');
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'Leaver role', requirements: [{ level: 'mandatory', rule: 'cpr' }] })).json();
+  await post('/api/org/gsa/invitations', owner, { email: 'leaver@example.com', positionIds: [role.id] });
+  await post(`/api/memberships/${(await get('/api/me', p)).invitations[0].id}/accept`, p, {});
+  const kept = (await (await submit(p, { qualTypeId: 'cpr', issueDate: '2026-06-01' })).json()).id;
+  const gone = (await (await submit(p, { qualTypeId: 'first_aid', issueDate: '2026-06-01' })).json()).id;
+  await post(`/api/org/gsa/records/${kept}/approval`, owner, { decision: 'approved' });
+  // Download: a zip with the data file and the documents
+  const z = await call('/api/me/export', { cookie: p });
+  assert.equal(z.status, 200);
+  assert.equal(z.headers.get('content-type'), 'application/zip');
+  const bytes = new Uint8Array(await z.arrayBuffer());
+  assert.equal(String.fromCharCode(bytes[0], bytes[1]), 'PK');
+  const text = new TextDecoder().decode(bytes);
+  assert.match(text, /my-sportsvia-data\.json/);
+  assert.match(text, /"qualification": "CPR Certificate"/);
+  assert.match(text, /documents\//);
+  // Close: needs the email typed; the sole owner of an organisation can't
+  assert.equal((await post('/api/me/close', p, { confirm: 'wrong' })).status, 400);
+  assert.equal((await post('/api/me/close', owner, { confirm: 'owner@gsa.example' })).status, 409);
+  const c = await (await post('/api/me/close', p, { confirm: 'Leaver@example.com' })).json();
+  assert.equal(c.deleted, 1);
+  assert.equal(c.keptForOrganisations, 1);
+  assert.equal((await call('/api/me', { cookie: p })).status, 401, 'signed out');
+  assert.equal(env.DB._raw.prepare('SELECT count(*) AS n FROM qualification_records WHERE id = ?').get(gone).n, 0);
+  assert.equal(env.DB._raw.prepare('SELECT count(*) AS n FROM qualification_records WHERE id = ?').get(kept).n, 1, 'GSA keeps what it reviewed');
+  const m = (await get('/api/org/gsa/members', owner)).find((x) => x.name === 'Lee Leaver');
+  assert.ok(!m || m.status !== 'active', 'no longer an active member');
+  // Signing in again with the same email starts a fresh, empty passport
+  const again = await signIn('leaver@example.com');
+  assert.equal((await get('/api/me', again)).records.length, 0);
+});

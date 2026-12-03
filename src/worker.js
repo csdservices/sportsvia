@@ -14,6 +14,8 @@ import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
 import { notify, listNotifications, markRead } from './notify.js';
+import { resetDemo, DEMO_ORG } from './demo.js';
+import { zip } from './zip.js';
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents } from './security.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -92,6 +94,73 @@ async function api(request, env, url) {
     const unread = await first(db, "SELECT count(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL AND audience IN ('staff','sportsvia')", person.id);
     return json({ ...(await personSummary(db, person)), unread: unread.n });
   }
+  // ---- your data: download everything, or close your account ----
+  if (p === '/me/export' && m === 'GET') {
+    await limit(db, `export:${person.id}`, 5, 60, 'You’ve downloaded your data a few times in the last hour. Please try again later.');
+    const [records, docs, memberships, appointments, approvals, notes, activity] = await Promise.all([
+      all(db, `SELECT r.id, t.name AS qualification, r.licence_number, r.provider, r.issue_date, r.expiry_date, r.last_update_date, r.membership_expiry, r.status, r.review_note, r.source, r.created_at
+        FROM qualification_records r JOIN qualification_types t ON t.id = r.qual_type_id WHERE r.person_id = ? ORDER BY r.created_at`, person.id),
+      all(db, 'SELECT d.id, d.record_id, d.filename, d.content_type, d.storage_key FROM documents d JOIN qualification_records r ON r.id = d.record_id WHERE r.person_id = ?', person.id),
+      all(db, 'SELECT o.name AS organisation, m.status, m.invited_at, m.responded_at, m.ended_at FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.person_id = ?', person.id),
+      all(db, 'SELECT o.name AS organisation, p.name AS role, a.start_date, a.end_date FROM appointments a JOIN positions p ON p.id = a.position_id JOIN organisations o ON o.id = a.org_id WHERE a.person_id = ?', person.id),
+      all(db, 'SELECT a.record_id, o.name AS organisation, a.decision, a.note, a.decided_at FROM record_approvals a JOIN organisations o ON o.id = a.org_id JOIN qualification_records r ON r.id = a.record_id WHERE r.person_id = ?', person.id),
+      all(db, 'SELECT title, body, created_at FROM notifications WHERE person_id = ? ORDER BY created_at', person.id),
+      all(db, "SELECT action, entity, at FROM audit_log WHERE actor_id = ? OR (entity = 'person' AND entity_id = ?) ORDER BY id DESC LIMIT 1000", person.id, person.id),
+    ]);
+    const files = [];
+    const used = new Set();
+    for (const d of docs) {
+      const obj = await env.DOCS.get(d.storage_key);
+      if (!obj) continue;
+      let name = `documents/${d.record_id.slice(0, 8)}-${d.filename.replace(/[^\w.-]+/g, '_')}`;
+      while (used.has(name)) name = name.replace(/(\.[^.]+)?$/, '_2$1');
+      used.add(name);
+      files.push({ name, data: new Uint8Array(await obj.arrayBuffer()) });
+    }
+    const data = {
+      exported_at: new Date().toISOString(), note: 'Everything SportsVIA holds about you, as at this time. Documents are in the documents folder.',
+      you: { name: `${person.given_name} ${person.family_name}`.trim(), email: person.email, phone: person.phone || null, sportsvia_id: person.public_id, created_at: person.created_at, data_notice_agreed: person.data_notice_at },
+      qualifications: records.map((r) => ({ ...r, decisions_by_organisations: approvals.filter((a) => a.record_id === r.id).map(({ record_id, ...x }) => x) })),
+      organisations: memberships, roles: appointments, notifications: notes, activity,
+    };
+    files.unshift({ name: 'my-sportsvia-data.json', data: JSON.stringify(data, null, 2) }, { name: 'README.txt', data: 'Your SportsVIA Passport data.\n\nmy-sportsvia-data.json has your details, qualifications, organisations, roles and activity.\nThe documents folder has the files you uploaded.\n' });
+    await audit(db, person.id, 'data_exported', 'person', person.id, { documents: files.length - 2 });
+    return new Response(zip(files), { headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="SportsVIA data ${person.public_id}.zip"`, 'cache-control': 'no-store' } });
+  }
+  if (p === '/me/close' && m === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    if (String(body.confirm || '').trim().toLowerCase() !== person.email.toLowerCase()) throw new HttpError(400, 'Type your email address to confirm');
+    const soleOwner = await first(db, `SELECT o.name FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ? AND u.role = 'owner'
+      AND NOT EXISTS (SELECT 1 FROM org_users x WHERE x.org_id = u.org_id AND x.role = 'owner' AND x.person_id != u.person_id)`, person.id);
+    if (soleOwner) throw new HttpError(409, `You’re the only owner of ${soleOwner.name}. Make someone else an owner first, or contact SportsVIA.`);
+    // Organisations keep what they reviewed (see the Privacy Policy). Everything else of yours is deleted.
+    const mems = await all(db, "SELECT * FROM memberships WHERE person_id = ? AND status IN ('active','invited')", person.id);
+    for (const mem of mems) {
+      if (mem.status === 'active') await endMembership(db, mem, person.id);
+      else await run(db, "UPDATE memberships SET status = 'declined', responded_at = datetime('now') WHERE id = ?", mem.id);
+    }
+    const mine = await all(db, `SELECT r.id, (SELECT count(*) FROM record_approvals a WHERE a.record_id = r.id) AS reviewed FROM qualification_records r WHERE r.person_id = ?`, person.id);
+    const drop = mine.filter((r) => !r.reviewed).map((r) => r.id);
+    let removedFiles = 0;
+    for (let i = 0; i < drop.length; i += 90) {
+      const c = drop.slice(i, i + 90), ph = c.map(() => '?').join(',');
+      const docs = await all(db, `SELECT storage_key, original_key FROM documents WHERE record_id IN (${ph})`, ...c);
+      for (const d of docs) { await env.DOCS.delete(d.storage_key); if (d.original_key) await env.DOCS.delete(d.original_key); removedFiles++; }
+      await db.batch([`DELETE FROM documents WHERE record_id IN (${ph})`, `DELETE FROM reminder_marks WHERE record_id IN (${ph})`, `DELETE FROM qualification_records WHERE id IN (${ph})`].map((sql) => db.prepare(sql).bind(...c)));
+    }
+    const closedEmail = `closed-${person.id}@closed.sportsvia.invalid`;
+    await db.batch([
+      db.prepare(`UPDATE people SET email = ?, phone = NULL, totp_secret = NULL, totp_enabled_at = NULL, recovery_codes = NULL, email_reminders = 0, is_platform_admin = 0, closed_at = datetime('now') WHERE id = ?`).bind(closedEmail, person.id),
+      db.prepare('DELETE FROM notifications WHERE person_id = ?').bind(person.id),
+      db.prepare('DELETE FROM ai_reads WHERE person_id = ?').bind(person.id),
+      db.prepare('DELETE FROM org_users WHERE person_id = ?').bind(person.id),
+      db.prepare('DELETE FROM login_tokens WHERE email = ?').bind(person.email),
+      db.prepare('DELETE FROM sessions WHERE person_id = ?').bind(person.id),
+    ]);
+    await audit(db, person.id, 'account_closed', 'person', person.id, { recordsDeleted: drop.length, recordsKeptForOrganisations: mine.length - drop.length, files: removedFiles });
+    return json({ ok: true, deleted: drop.length, keptForOrganisations: mine.length - drop.length }, 200, { 'set-cookie': cookie(SESSION_COOKIE, '', { maxAge: 0, secure: isSecure(url) }) });
+  }
+
   // The bell (passport side). Organisation-portal notifications are under /org/:id/inbox
   if (p === '/notifications' && m === 'GET') return json(await listNotifications(db, person.id));
   if (p === '/notifications/read' && m === 'POST') { await markRead(db, person.id); return json({ ok: true }); }
@@ -288,8 +357,14 @@ async function api(request, env, url) {
   // ---- SportsVIA verifier (platform admin) ----
   if (p.startsWith('/admin/')) {
     if (!person.is_platform_admin) throw new HttpError(403, 'Not allowed');
+    // Demo organisation: wipe and rebuild (you become its owner)
+    if (p === '/admin/demo/reset' && m === 'POST') {
+      const r = await resetDemo(db, { ownerId: person.id, today: todayBrisbane() });
+      await audit(db, person.id, 'demo_reset', 'organisation', DEMO_ORG, { people: r.people });
+      return json(r);
+    }
     if (p === '/admin/organisations' && m === 'GET') {
-      return json(await all(db, `SELECT o.id, o.name, o.created_at AS createdAt,
+      return json(await all(db, `SELECT o.id, o.name, o.created_at AS createdAt, o.is_demo AS isDemo,
           (SELECT count(*) FROM memberships ms WHERE ms.org_id = o.id AND ms.status = 'active') AS members,
           (SELECT count(*) FROM positions ps WHERE ps.org_id = o.id AND ps.active = 1) AS roles,
           (SELECT group_concat(pe.email, ', ') FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = o.id AND u.role = 'owner') AS owners
@@ -348,15 +423,68 @@ async function api(request, env, url) {
         FROM qualification_requests q JOIN organisations o ON o.id = q.org_id JOIN people pe ON pe.id = q.requested_by
         ORDER BY q.status = 'open' DESC, q.created_at DESC LIMIT 200`));
     }
+    // Answer an organisation's qualification request, and tell whoever asked
+    async function resolveRequest(id, status, response, qualTypeId) {
+      const q = await first(db, 'SELECT * FROM qualification_requests WHERE id = ?', id);
+      if (!q) throw new HttpError(404, 'Not found');
+      await run(db, "UPDATE qualification_requests SET status = ?, response = ?, qual_type_id = coalesce(?, qual_type_id), resolved_at = CASE WHEN ? = 'open' THEN NULL ELSE datetime('now') END, resolved_by = ? WHERE id = ?",
+        status, response, qualTypeId, status, person.id, id);
+      await audit(db, person.id, 'qualification_request_' + status, 'qualification_request', id, { response, qualTypeId });
+      if (status !== 'open') await notify(db, [{ personId: q.requested_by, audience: 'org', orgId: q.org_id, kind: 'qual_request', link: '/org/#/roles', tone: status === 'added' ? 'ok' : null,
+        title: status === 'added' ? `SportsVIA added “${q.name}”` : `SportsVIA answered your request for “${q.name}”`, body: response }]);
+    }
+    // ---- the qualification list (SportsVIA-controlled) ----
+    if (p === '/admin/qual-types' && m === 'GET') {
+      const types = await all(db, 'SELECT * FROM qualification_types WHERE org_id IS NULL ORDER BY category, name');
+      const reqs = await all(db, `SELECT pr.rule, p.name, o.name AS org_name FROM position_requirements pr JOIN positions p ON p.id = pr.position_id JOIN organisations o ON o.id = p.org_id WHERE p.active = 1`);
+      const recs = Object.fromEntries((await all(db, "SELECT qual_type_id, count(*) AS n FROM qualification_records WHERE status != 'withdrawn' GROUP BY qual_type_id")).map((r) => [r.qual_type_id, r.n]));
+      return json(types.map((t) => ({
+        id: t.id, name: t.name, category: t.category, unitCode: t.unit_code, expiry: parseJSON(t.expiry_rule, { type: 'none' }), evidence: t.evidence,
+        evidenceDocuments: t.evidence_documents, approvedProviders: parseJSON(t.approved_providers, null), needsMembership: t.needs_membership,
+        allowsProvisional: !!t.allows_provisional, note: t.note, wwccState: t.wwcc_state || null, active: !!t.active,
+        usedBy: reqs.filter((r) => r.rule.includes(`"${t.id}"`)).map((r) => `${r.name} (${r.org_name})`), records: recs[t.id] || 0,
+      })));
+    }
+    if (p === '/admin/qual-types' && m === 'POST') {
+      const body = await request.json();
+      const t = cleanQualType(body, null);
+      let id = (t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'qual').slice(0, 40), n = 1;
+      while (await first(db, 'SELECT 1 AS x FROM qualification_types WHERE id = ?', id)) id = `${id.replace(/_\d+$/, '')}_${++n}`;
+      await run(db, `INSERT INTO qualification_types (id, org_id, name, category, unit_code, expiry_rule, evidence, evidence_documents, approved_providers, allows_provisional, note, wwcc_state, kind, created_by)
+        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'qualification', ?)`, id, t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments,
+        t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState, person.id);
+      await audit(db, person.id, 'qual_type_created', 'qualification_type', id, { name: t.name });
+      // Answering an organisation's request at the same time
+      if (body.requestId) await resolveRequest(body.requestId, 'added', body.response || `Added to the SportsVIA list as “${t.name}”. You can now add it to your roles.`, id);
+      return json({ id }, 201);
+    }
+    if ((match = p.match(/^\/admin\/qual-types\/([^/]+)$/)) && m === 'PUT') {
+      const old = await first(db, 'SELECT * FROM qualification_types WHERE id = ? AND org_id IS NULL', match[1]);
+      if (!old) throw new HttpError(404, 'Not found');
+      const t = cleanQualType(await request.json(), parseJSON(old.expiry_rule, { type: 'none' }));
+      await run(db, `UPDATE qualification_types SET name = ?, category = ?, unit_code = ?, expiry_rule = ?, evidence = ?, evidence_documents = ?, approved_providers = ?, allows_provisional = ?, note = ?, wwcc_state = ? WHERE id = ?`,
+        t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments, t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState, old.id);
+      await audit(db, person.id, 'qual_type_updated', 'qualification_type', old.id, { before: { name: old.name, expiry: old.expiry_rule }, after: { name: t.name, expiry: t.expiry } });
+      return json({ ok: true });
+    }
+    if ((match = p.match(/^\/admin\/qual-types\/([^/]+)\/(retire|restore)$/)) && m === 'POST') {
+      const old = await first(db, 'SELECT * FROM qualification_types WHERE id = ? AND org_id IS NULL', match[1]);
+      if (!old) throw new HttpError(404, 'Not found');
+      if (match[2] === 'retire') {
+        const used = await all(db, `SELECT p.name, o.name AS org_name FROM position_requirements pr JOIN positions p ON p.id = pr.position_id JOIN organisations o ON o.id = p.org_id
+          WHERE p.active = 1 AND pr.rule LIKE ?`, `%"${old.id}"%`);
+        if (used.length) throw new HttpError(409, `Still needed by ${used.length} role${used.length === 1 ? '' : 's'}: ${used.slice(0, 5).map((u) => `${u.name} (${u.org_name})`).join(', ')}${used.length > 5 ? '…' : ''}. Those organisations need to take it off their roles first.`);
+      }
+      await run(db, 'UPDATE qualification_types SET active = ? WHERE id = ?', match[2] === 'retire' ? 0 : 1, old.id);
+      await audit(db, person.id, `qual_type_${match[2]}d`, 'qualification_type', old.id);
+      return json({ ok: true });
+    }
     if ((match = p.match(/^\/admin\/qualification-requests\/([^/]+)$/)) && m === 'POST') {
       const body = await request.json();
       if (!['added', 'declined', 'open'].includes(body.status)) throw new HttpError(400, 'Unknown status');
       const response = String(body.response || '').trim().slice(0, 1000) || null;
       if (body.status === 'declined' && !response) throw new HttpError(400, 'Please say why, so the organisation knows');
-      const r = await run(db, "UPDATE qualification_requests SET status = ?, response = ?, resolved_at = CASE WHEN ? = 'open' THEN NULL ELSE datetime('now') END, resolved_by = ? WHERE id = ?",
-        body.status, response, body.status, person.id, match[1]);
-      if (!r.meta.changes) throw new HttpError(404, 'Not found');
-      await audit(db, person.id, 'qualification_request_' + body.status, 'qualification_request', match[1], { response });
+      await resolveRequest(match[1], body.status, response, body.qualTypeId || null);
       return json({ ok: true });
     }
     if (p === '/admin/org-users' && m === 'POST') {
@@ -502,6 +630,7 @@ async function requestLogin(request, env, url) {
   const body = await request.json().catch(() => ({}));
   const email = String(body.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw new HttpError(400, 'Please enter a valid email address');
+  if (email.endsWith('@demo.sportsvia.invalid')) throw new HttpError(400, 'That’s a made-up demo person, so they can’t sign in');
   // Limits: 5 links per email address per 15 minutes, 30 per network per hour
   const ip = request.headers.get('cf-connecting-ip');
   if (ip) await limit(env.DB, `signin-ip:${ip}`, 30, 60, 'Too many sign-in requests from this network. Please try again in an hour.');
@@ -1531,6 +1660,33 @@ async function orgApi(request, env, person, orgId, p) {
   }
 
   throw new HttpError(404, 'Not found');
+}
+
+// A qualification on the SportsVIA list, as edited by a SportsVIA admin.
+// Expiry rules the editor can't express (e.g. endorsements tied to a licence) are kept as they are.
+const WWCC_STATES = ['QLD', 'NSW', 'VIC', 'SA', 'WA', 'TAS', 'ACT', 'NT'];
+function cleanQualType(b, oldExpiry) {
+  const str = (v, n) => String(v ?? '').trim().slice(0, n);
+  const name = str(b.name, 120), category = str(b.category, 40), evidence = str(b.evidence, 500);
+  if (name.length < 3) throw new HttpError(400, 'Give it a name');
+  if (!category) throw new HttpError(400, 'Choose a category');
+  if (!evidence) throw new HttpError(400, 'Say what people need to upload');
+  let expiry;
+  const type = b.expiryType;
+  if (type === 'keep' && oldExpiry) expiry = oldExpiry;
+  else if (type === 'none') expiry = { type: 'none' };
+  else if (type === 'annual_update') expiry = { type: 'annual_update' };
+  else if (type === 'years_from_issue') {
+    const y = Number(b.expiryYears);
+    if (!Number.isInteger(y) || y < 1 || y > 10) throw new HttpError(400, 'Years must be between 1 and 10');
+    expiry = { type: 'years_from_issue', years: y };
+  } else throw new HttpError(400, 'Choose how it expires');
+  const wwccState = b.wwccState ? String(b.wwccState).toUpperCase() : null;
+  if (wwccState && !WWCC_STATES.includes(wwccState)) throw new HttpError(400, 'Unknown state');
+  const providers = Array.isArray(b.approvedProviders) ? b.approvedProviders.map((x) => str(x, 120)).filter(Boolean).slice(0, 30) : [];
+  const docs = Number(b.evidenceDocuments) || 1;
+  return { name, category, unitCode: str(b.unitCode, 40) || null, expiry, evidence, evidenceDocuments: Math.min(3, Math.max(1, docs)),
+    approvedProviders: providers.length ? providers : null, allowsProvisional: !!b.allowsProvisional, note: str(b.note, 300) || null, wwccState };
 }
 
 // Phone numbers: blank -> null; Australian mobiles tidied to "0412 345 678";

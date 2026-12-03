@@ -26,6 +26,9 @@ async function start() {
       <a class="btn" href="/">Go to my passport</a></div>`;
     return;
   }
+  // /org/?org=demo opens a particular organisation (e.g. the demo)
+  const asked = new URLSearchParams(location.search).get('org');
+  if (asked && orgs.some((o) => o.id === asked)) localStorage.setItem('sv_org', asked);
   orgId = localStorage.getItem('sv_org') && orgs.some((o) => o.id === localStorage.getItem('sv_org')) ? localStorage.getItem('sv_org') : orgs[0].id;
   window.addEventListener('hashchange', render);
   applyBrand();
@@ -58,7 +61,7 @@ function applyBrand(accent = currentOrg()?.accent) {
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 
 function shell(content, active) {
-  const nav = [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['structure', 'Structure'], ['members', 'Members'], ['approvals', 'Approvals'], ['bluecard', 'Blue Cards'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
+  const nav = [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['structure', 'Structure'], ['members', 'Members'], ['expiring', 'Expiring'], ['approvals', 'Approvals'], ['bluecard', 'Blue Cards'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
   const o = currentOrg();
   const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
@@ -112,7 +115,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'check', 'inbox', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'check', 'inbox', 'expiring', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   shell('<div class="spinner"></div>', page);
   try {
     if (page === 'reports') {
@@ -141,6 +144,7 @@ async function render() {
     }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
+    if (page === 'expiring') drawOutlook(members);
     if (page === 'check') { await load('units').catch(() => {}); drawRoleCheck(members); }
     if (page === 'members') { await Promise.all([load('positions'), load('units')]); drawMembers(members); }
     if (page === 'structure') drawStructure(await load('units'));
@@ -293,6 +297,64 @@ function drawOverview(members, approvals) {
       <div class="small muted">A qualification only counts towards compliance once SportsVIA has verified it and you have approved it.</div></div><span class="btn">Review now</span></a>` : ''}`;
   bindMemberButtons(members);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
+}
+
+// ------------------------------------------------------------ spreadsheets (CSV, opens in Excel / Google Sheets)
+function downloadCsv(name, rows) {
+  const q = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' }));
+  a.download = `${name} ${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const REQ_STATUS = (q) => ({ met: 'Current', expiring: 'Expiring soon', grace: 'Renew now', provisional: 'Provisional', pending: 'Being checked', missing: 'Missing', expired: 'Expired',
+  incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by you' }[q.result] || q.result);
+function exportMembers(members) {
+  const rows = [['Name', 'SportsVIA ID', 'Email', 'Phone', 'Compliance', 'Role', 'Place', 'Role status', 'Requirement', 'Required or desirable', 'Status', 'Detail', 'Expires']];
+  for (const m of members) {
+    const base = [m.name || '', m.publicId || '', m.email, m.phone || ''];
+    if (m.status === 'invited') { rows.push([...base, 'Invited', (m.invitedTo || []).map((x) => x.positionName).join('; '), '', '', '', '', '', '', '']); continue; }
+    for (const r of m.roles.filter((x) => !x.ended)) for (const q of r.requirements) {
+      rows.push([...base, memberPill(m)[1], r.positionName, r.place || '', roleTone(r)[1], q.label, q.level === 'mandatory' ? 'Required' : 'Desirable', REQ_STATUS(q), reqText(q), q.expires ? dmy(q.expires) : '']);
+    }
+    if (!m.roles.some((x) => !x.ended)) rows.push([...base, memberPill(m)[1], '', '', '', '', '', '', '', '']);
+  }
+  downloadCsv(`${currentOrg().name} compliance`, rows);
+}
+
+// ------------------------------------------------------------ expiry outlook
+let outlookDays = 90;
+function expiryItems(members) {
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  const map = new Map();
+  for (const m of members.filter((x) => x.status === 'active')) for (const r of m.roles.filter((x) => !x.ended)) for (const q of r.requirements) {
+    if (q.level !== 'mandatory' || !q.expires || !['met', 'expiring', 'grace', 'expired', 'provisional'].includes(q.result)) continue;
+    const key = `${m.membershipId}|${q.label}`;
+    const days = Math.round((Date.parse(q.expires) - Date.parse(today)) / 86400e3);
+    if (!map.has(key)) map.set(key, { m, label: q.label, expires: q.expires, days, roles: [] });
+    map.get(key).roles.push(r.positionName + (r.place ? ` (${r.place})` : ''));
+  }
+  return [...map.values()].sort((a, b) => a.expires.localeCompare(b.expires));
+}
+function drawOutlook(members) {
+  const all = expiryItems(members);
+  const expired = all.filter((x) => x.days < 0), soon = all.filter((x) => x.days >= 0 && x.days <= outlookDays);
+  const bands = [[30, 'Next 30 days'], [60, '31 to 60 days'], [90, '61 to 90 days']].filter(([d]) => d <= outlookDays);
+  const row = (x) => `<li><button class="orow" data-m="${esc(x.m.membershipId)}"><div class="xdate ${x.days < 0 ? 'bad' : x.days <= 30 ? 'warn' : ''}"><b>${dmy(x.expires)}</b><span>${x.days < 0 ? `${-x.days} days ago` : x.days === 0 ? 'today' : `in ${x.days} days`}</span></div>
+    <div class="grow"><div class="title">${esc(x.m.name)}</div><div class="meta">${esc(x.label)} · ${esc([...new Set(x.roles)].join(', '))}</div></div></button></li>`;
+  document.querySelector('main').innerHTML = `
+    <div class="page-head"><h1>Expiry outlook</h1><div class="head-btns"><select id="odays" aria-label="How far ahead">${[30, 60, 90].map((d) => `<option value="${d}" ${d === outlookDays ? 'selected' : ''}>Next ${d} days</option>`).join('')}</select>
+      <button class="btn ghost" id="oexp">Export</button></div></div>
+    <div class="tiles">
+      <div class="glass tile ${expired.length ? 'bad' : 'none'}"><div class="n">${expired.length}</div><div class="l">Already expired</div></div>
+      ${bands.map(([d, l], i) => { const lo = i ? bands[i - 1][0] : -1; const n = soon.filter((x) => x.days > lo && x.days <= d).length; return `<div class="glass tile ${n ? (d === 30 ? 'warn' : 'none') : 'none'}"><div class="n">${n}</div><div class="l">${l}</div></div>`; }).join('')}
+    </div>
+    ${expired.length ? `<section class="glass panel" style="margin-top:16px"><h2>Already expired</h2><ul class="olist">${expired.map(row).join('')}</ul></section>` : ''}
+    ${bands.map(([d, l], i) => { const lo = i ? bands[i - 1][0] : -1; const xs = soon.filter((x) => x.days > lo && x.days <= d); return xs.length ? `<section class="glass panel" style="margin-top:16px"><h2>${l}</h2><ul class="olist">${xs.map(row).join('')}</ul></section>` : ''; }).join('')}
+    ${!expired.length && !soon.length ? `<section class="glass panel" style="margin-top:16px"><p class="muted small">Nothing expires in the next ${outlookDays} days.</p></section>` : ''}`;
+  document.getElementById('odays').onchange = (e) => { outlookDays = Number(e.target.value); drawOutlook(members); };
+  document.getElementById('oexp').onclick = () => downloadCsv(`${currentOrg().name} expiring`, [['Expires', 'Days', 'Name', 'SportsVIA ID', 'Email', 'Qualification', 'Roles'],
+    ...[...expired, ...soon].map((x) => [x.expires, x.days, x.m.name, x.m.publicId || '', x.m.email, x.label, [...new Set(x.roles)].join('; ')])]);
+  bindMemberButtons(members);
 }
 
 // ------------------------------------------------------------ notifications
@@ -469,7 +531,7 @@ function drawMembers(members) {
     && (!mfilter.place || (() => { const ids = subtreeIds(mfilter.place); return (m.roles || []).some((r) => ids.has(r.unitId)) || (m.invitedTo || []).some((x) => ids.has(x.unitId)); })()));
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head"><h1>Members</h1>${canManage() ? '<div class="head-btns"><button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button></div>' : ''}</div>
+    <div class="page-head"><h1>Members</h1><div class="head-btns"><button class="btn ghost" id="mexport">Export</button>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
@@ -493,6 +555,7 @@ function drawMembers(members) {
   const mp = document.getElementById('mplace'); if (mp) mp.onchange = (e) => { mfilter.place = e.target.value; drawMembers(members); };
   document.getElementById('invite')?.addEventListener('click', inviteForm);
   document.getElementById('bulkinv')?.addEventListener('click', bulkInviteForm);
+  document.getElementById('mexport').onclick = () => exportMembers(members);
   for (const tr of main.querySelectorAll('tr[data-m]')) {
     const open = () => memberDrawer(members.find((m) => m.membershipId === tr.dataset.m));
     tr.onclick = open; tr.onkeydown = (e) => { if (e.key === 'Enter') open(); };
@@ -754,9 +817,32 @@ function drawApprovals(ap) {
       <button role="tab" class="${atab === 'waiting' ? 'on' : ''}" data-tab="waiting">Waiting <span class="badge-n">${ap.waiting.length}</span></button>
       <button role="tab" class="${atab === 'decided' ? 'on' : ''}" data-tab="decided">Decided</button>
     </div>
+    ${atab === 'waiting' && list.length > 1 ? `<div class="bulkbar glass"><label class="check" style="margin:0"><input type="checkbox" id="selall"> Select all</label>
+      <span class="grow"></span><button class="btn" id="bulkok" disabled>Approve selected</button></div>` : ''}
     ${list.map(approvalCard).join('') || `<div class="glass soon-card">${atab === 'waiting' ? '<h2 style="margin-top:0">All caught up</h2><p class="muted">Nothing is waiting for your approval.</p>' : '<p class="muted">No decisions yet.</p>'}</div>`}`;
   for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { atab = b.dataset.tab; drawApprovals(ap); };
   for (const card of document.querySelectorAll('.acard')) bindApproval(card, ap);
+  // Approve several at once (e.g. after an induction day)
+  const sel = () => [...document.querySelectorAll('.asel:checked')];
+  const btn = document.getElementById('bulkok');
+  const sync = () => { if (btn) { const n = sel().length; btn.disabled = !n; btn.textContent = n ? `Approve ${n} selected` : 'Approve selected'; } };
+  for (const c of document.querySelectorAll('.asel')) c.onchange = sync;
+  const all = document.getElementById('selall');
+  if (all) all.onchange = () => { for (const c of document.querySelectorAll('.asel')) c.checked = all.checked; sync(); };
+  if (btn) btn.onclick = async () => {
+    const picked = sel();
+    const unlinked = picked.filter((c) => { const b = c.closest('.acard').querySelector('.bc-linked'); return b && !b.checked; }).length;
+    if (!(await confirmBox(`Approve ${picked.length} qualification${picked.length === 1 ? '' : 's'}?`, 'Check you’ve looked at each document.' + (unlinked ? ` ${unlinked} Blue Card${unlinked === 1 ? ' isn’t' : 's aren’t'} ticked as linked, so ${unlinked === 1 ? 'it' : 'they'} won’t count until you link ${unlinked === 1 ? 'it' : 'them'}.` : ''), 'Approve'))) return;
+    btn.disabled = true;
+    let done = 0, failed = 0;
+    for (const c of picked) {
+      const card = c.closest('.acard');
+      btn.textContent = `Approving ${done + 1} of ${picked.length}…`;
+      try { await api(`/org/${encodeURIComponent(orgId)}/records/${encodeURIComponent(card.dataset.r)}/approval`, { method: 'POST', body: JSON.stringify({ decision: 'approved', blueCardLinked: !!card.querySelector('.bc-linked')?.checked }) }); done++; }
+      catch { failed++; }
+    }
+    fresh(); flash(failed ? `${done} approved, ${failed} couldn’t be approved` : `${done} approved`, failed ? 'bad' : 'ok'); render();
+  };
 }
 function approvalCard(a) {
   const sv = { submitted: ['info', 'SportsVIA is still checking'], verified: ['ok', 'Verified by SportsVIA'], provisional: ['warn', 'Provisionally accepted by SportsVIA'] }[a.sportsviaStatus] || ['none', a.sportsviaStatus];
@@ -765,7 +851,7 @@ function approvalCard(a) {
     ['Expires', a.expires ? dmy(a.expires) : a.expiryDate ? dmy(a.expiryDate) : 'Does not expire'], ['Last annual update', a.lastUpdateDate && dmy(a.lastUpdateDate)],
     ['Membership expires', a.membershipExpiry && dmy(a.membershipExpiry)]].filter(([, v]) => v);
   return `<article class="glass acard" data-r="${esc(a.recordId)}">
-    <div class="ahead"><div class="grow"><div class="meta">${esc(a.person.name)} · ${esc(a.person.publicId || a.person.email)}</div>
+    <div class="ahead">${!a.decision ? `<input type="checkbox" class="asel" aria-label="Select ${esc(a.person.name)}’s ${esc(a.name)}">` : ''}<div class="grow"><div class="meta">${esc(a.person.name)} · ${esc(a.person.publicId || a.person.email)}</div>
       <h2>${esc(a.name)}</h2><div class="meta">${a.unitCode ? esc(a.unitCode) + ' · ' : ''}Needed for ${esc(a.neededBy.join(', ') || 'a role')}</div></div>
       <div class="stack">${pill(sv[0], sv[1])}${expired ? pill('bad', 'Expired') : ''}${a.decision ? pill(a.decision.decision === 'approved' ? 'ok' : 'bad', `You ${a.decision.decision === 'approved' ? 'approved' : 'did not approve'} · ${dmy(a.decision.at)}`) : ''}</div></div>
     <div class="abody">

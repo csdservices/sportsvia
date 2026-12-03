@@ -397,3 +397,9 @@ nav.tabbar[hidden] { display: none; }
 .notes .note.unread .title { font-weight: 800; }
 .notes .note.unread { background: rgba(255, 255, 255, 0.05); border-radius: 12px; }
 .notes .when { margin-top: 2px; font-size: 11px; }
+
+.pick.retired { opacity: 0.55; }
+
+/* Offline */
+.offline-note { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; font-size: 13px; background: rgba(255, 194, 77, 0.14); border: 1px solid rgba(255, 194, 77, 0.45); color: #ffe2a8; }
+.live.off i { background: #ff9b90; animation: none; }

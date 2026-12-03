@@ -1,0 +1,44 @@
+// SportsVIA Passport offline support. Always tries the network first, so updates show
+// straight away; if there's no signal, uses the last copy of the app and your passport.
+// The live Digital ID code is never cached: it needs signal to be a real check.
+const SHELL = 'sv-shell';
+const DATA = 'sv-data';
+const SHELL_FILES = ['/', '/index.html', '/app.js', '/app.css', '/qr.js', '/viewer.js', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
+async function networkFirst(req, cacheName, mark) {
+  try {
+    const res = await fetch(req);
+    if (res.ok) {
+      const copy = res.clone();
+      const headers = new Headers(copy.headers);
+      headers.set('x-sv-synced', new Date().toISOString());
+      const body = await copy.blob();
+      (await caches.open(cacheName)).put(req, new Response(body, { status: copy.status, headers }));
+    }
+    return res;
+  } catch (err) {
+    const hit = await caches.match(req, { cacheName });
+    if (!hit) throw err;
+    if (!mark) return hit;
+    const headers = new Headers(hit.headers);
+    headers.set('x-sv-offline', '1');
+    return new Response(await hit.blob(), { status: hit.status, headers });
+  }
+}
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+  if (url.pathname === '/api/me') return e.respondWith(networkFirst(req, DATA, true));
+  if (url.pathname === '/api/config') return e.respondWith(networkFirst(req, DATA));
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/v/') || url.pathname.startsWith('/org')) return;
+  if (req.mode === 'navigate') return e.respondWith(networkFirst(new Request('/'), SHELL).catch(() => caches.match('/')));
+  if (SHELL_FILES.includes(url.pathname) || url.pathname.startsWith('/icons/')) e.respondWith(networkFirst(req, SHELL));
+});
