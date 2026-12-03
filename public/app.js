@@ -152,13 +152,13 @@ function show(html, { nav = true, tone = null } = {}) {
   tabbar.hidden = !nav;
   if (nav) {
     const h = location.hash || '#/';
-    const on = (p) => (p === '#/' ? h === '#/' || h === '#' : h.startsWith(p)) ? 'on' : '';
+    const homeOn = h === '#/' || h === '#' || h === '' || /^#\/(id|quals?)(\/|$|\?)/.test(h);
+    const meOn = /^#\/(me|orgs|admin)/.test(h);
     tabbar.innerHTML = `
-      <a href="#/" class="${on('#/')}" aria-label="Home">${icon('home', 22, 1.9)}</a>
-      <a href="#/id" class="${on('#/id')}" aria-label="Digital ID">${icon('id', 22, 1.9)}</a>
-      <a href="#/add" class="add" aria-label="Add a qualification">${icon('plus', 24, 2.4)}</a>
-      <a href="#/quals" class="${on('#/qual')}" aria-label="My qualifications">${icon('shield', 22, 1.9)}</a>
-      <a href="#/me" class="${on('#/me')}" aria-label="Profile">${icon('user', 22, 1.9)}</a>`;
+      <a href="#/" class="tab ${homeOn ? 'on' : ''}" aria-label="Home">${icon('home', 22, 1.9)}<span>Home</span></a>
+      <button type="button" class="add" id="plusbtn" aria-label="Add">${icon('plus', 24, 2.4)}</button>
+      <a href="#/me" class="tab ${meOn ? 'on' : ''}" aria-label="Me">${icon('user', 22, 1.9)}<span>Me</span></a>`;
+    document.getElementById('plusbtn').onclick = plusSheet;
   }
   window.scrollTo(0, 0);
 }
@@ -236,6 +236,35 @@ async function ensureDataNotice() {
   noticeOpen = false;
 }
 
+// The + button: one place for everything you can add or start. More actions will join this list.
+const PLUS_ACTIONS = [
+  { href: '#/add', icon: 'shield', title: 'Add a qualification', meta: 'Upload a card or certificate to your passport' },
+];
+function plusSheet() {
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-backdrop';
+  wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="plus-t">
+    <h2 id="plus-t">Add</h2>
+    <ul class="list">${PLUS_ACTIONS.map((a) => `<li><a class="row" href="${a.href}"><span class="dn-ic">${icon(a.icon, 18)}</span><div class="grow"><div class="title">${esc(a.title)}</div><div class="meta">${esc(a.meta)}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul>
+  </div>`;
+  const done = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
+  wrap.onclick = (e) => { if (e.target === wrap || e.target.closest('a')) done(); };
+  document.body.appendChild(wrap);
+  wrap.querySelector('a')?.focus();
+}
+// Top of the Home tab: greeting plus the Status / Digital ID switch
+function homeHeader(active) {
+  const s = me;
+  return `<div class="topbar">
+      <span class="avatar">${initials(s.person)}</span>
+      <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
+      ${s.person.isAdmin ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
+    </div>
+    <nav class="seg" aria-label="Home views">
+      <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>Status</a>
+      <a href="#/id" class="${active === 'id' ? 'on' : ''}" ${active === 'id' ? 'aria-current="page"' : ''}>${icon('qr', 15, 2.2)} Digital ID</a>
+    </nav>`;
+}
 const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a><h1>${esc(title)}</h1><span class="spacer"></span></div>`;
 async function refresh() { me = await api('/me'); }
 
@@ -336,21 +365,19 @@ function viewHome() {
   const items = attentionItems(s);
   const upcoming = s.records.filter((r) => r.expires && ['current', 'expiring', 'grace', 'provisional'].includes(r.state))
     .sort((a, b) => a.expires.localeCompare(b.expires)).slice(0, 4);
+  const nVerified = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state)).length;
+  const nPending = s.records.filter((r) => r.state === 'pending').length;
   show(`
-    <div class="topbar">
-      <span class="avatar">${initials(s.person)}</span>
-      <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
-      ${s.person.isAdmin ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
-    </div>
+    ${homeHeader('status')}
     ${s.invitations.map(invitationCard).join('')}
     <div class="tone-${o.tone}">
       <div class="orb-wrap"><div class="orb-ring"><div class="orb" role="status">
         ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div></div></div></div>
     </div>
     <p class="orb-caption">${caption}</p>
-    <a class="glass card row" href="#/id" style="padding:16px;margin-top:20px">
-      <span class="avatar" style="background:#fff;color:#0b1a10;border-radius:16px;width:52px;height:52px">${icon('qr', 28)}</span>
-      <div class="grow"><div class="title" style="font-size:16px">Digital Sport ID</div><div class="meta">Show your qualifications to a coordinator</div></div>${icon('chev')}
+    <a class="glass card row" href="#/quals" style="padding:16px;margin-top:20px">
+      <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('shield', 24)}</span>
+      <div class="grow"><div class="title" style="font-size:16px">My qualifications</div><div class="meta">${s.records.length ? `${nVerified} current${nPending ? ` · ${nPending} being checked` : ''}` : 'Nothing added yet'}</div></div>${icon('chev')}
     </a>
     ${s.organisations.length ? `<section class="glass card"><h2>Your organisations</h2>${s.organisations.map(orgBlock).join('')}</section>` : ''}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
@@ -410,7 +437,7 @@ function viewId() {
   const bannerTone = o.tone === 'none' ? 'none' : o.tone;
   const held = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
   show(`
-    ${topbar('Digital Sport ID')}
+    ${homeHeader('id')}
     <article class="glass pass">
       <div class="pass-head">
         <span class="avatar">${initials(s.person)}</span>
@@ -724,7 +751,7 @@ function viewOrgs() {
 function viewProfile() {
   const p = me.person;
   show(`
-    ${topbar('Profile')}
+    <div class="topbar"><h1 style="text-align:left;font-size:24px;font-weight:800">Me</h1></div>
     <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
       <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div></section>
     <section class="glass card" id="details">

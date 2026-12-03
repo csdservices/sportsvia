@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.1.2 – 3 December 2026
+- **Simpler bottom bar:** Home, the + button, and Me (was five buttons).
+- **Home** has a Status / Digital ID switch at the top, and a "My
+  qualifications" card that opens the full list.
+- **The + button** opens an "Add" menu. It holds "Add a qualification" for now,
+  and new actions go in `PLUS_ACTIONS` in `public/app.js`.
+- Profile is now called **Me**.
+
 ## v0.1.1 – 3 December 2026
 - **Data notice:** a one-time popup, "Your passport, your data", that everyone
   must agree to before uploading or accepting an invitation. The agreement and
