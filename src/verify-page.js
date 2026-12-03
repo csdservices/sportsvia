@@ -27,13 +27,18 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
   } else if (kind === 'invalid') {
     body = message('bad', 'Not a valid SportsVIA ID', 'This code could not be verified. It may have been altered. Ask the person to open their Digital ID again.');
   } else {
-    const s = summary, o = OVERALL[s.overall];
+    const s = summary;
     const held = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
-    const roles = s.roles.filter((r) => !r.ended).map((r) => {
+    // With organisations: their compliance ticks decide the banner. Without: the personal passport.
+    const o = s.overall ? OVERALL[s.overall] : s.passport.tone === 'bad'
+      ? { word: 'CHECK DETAILS', sub: `${s.passport.label} – see below`, tone: 'warn' }
+      : held.length ? { word: 'VERIFIED', sub: `${held.length} qualification${held.length === 1 ? '' : 's'} verified by SportsVIA`, tone: 'ok' }
+      : { word: 'NOTHING VERIFIED', sub: 'No qualifications have been verified yet', tone: 'warn' };
+    const roles = s.organisations.map((org) => `<li class="org"><div class="orgname">${e(org.orgName)}</div>${org.roles.filter((r) => !r.ended).map((r) => {
       const [label, tone] = ROLE[r.status];
-      const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
-      return `<li class="role"><div><strong>${e(r.positionName)}</strong><span>${e(r.orgName || '')}</span>${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></li>`;
-    }).join('');
+      const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${b.result === 'pending' ? 'awaiting approval' : REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
+      return `<div class="role"><div><strong>${e(r.positionName)}</strong>${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></div>`;
+    }).join('') || '<div class="muted">No roles assigned</div>'}</li>`).join('');
     const quals = held.map((q) => `<li><span>${e(q.name)}${q.state === 'provisional' ? ' <em>(provisional)</em>' : ''}</span><span>${fmtDate(q.graceUntil && q.state === 'grace' ? q.graceUntil : q.expires)}</span></li>`).join('');
     const time = checkedAt.toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short', year: 'numeric' });
     body = `
@@ -45,8 +50,8 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
         <span class="avatar">${e((s.person.givenName[0] || '') + (s.person.familyName[0] || ''))}</span>
         <div><div class="name">${e(s.person.givenName)} ${e(s.person.familyName)}</div><div class="muted">ID ${e(s.person.publicId)}</div></div>
       </section>
-      <section class="card"><h2>Roles</h2><ul class="roles">${roles || '<li class="muted">No roles</li>'}</ul></section>
-      <section class="card"><h2>Qualifications held</h2><ul class="quals">${quals || '<li class="muted">None verified yet</li>'}</ul></section>
+      ${roles ? `<section class="card"><h2>Organisations and roles</h2><ul class="roles">${roles}</ul></section>` : ''}
+      <section class="card"><h2>Verified by SportsVIA</h2><ul class="quals">${quals || '<li class="muted">None verified yet</li>'}</ul></section>
       <p class="foot">Live check at ${e(time)} (Brisbane time). Verified by SportsVIA.</p>`;
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

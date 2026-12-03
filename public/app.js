@@ -60,7 +60,7 @@ function reqLabel(q) {
     case 'expiring': return ['warn', `Expires in ${q.daysLeft} days`];
     case 'grace': return ['warn', 'Renew now'];
     case 'provisional': return ['warn', 'Provisional'];
-    case 'pending': return ['info', 'Awaiting verification'];
+    case 'pending': return ['info', q.pendingWith === 'organisation' ? `Awaiting ${q.orgName || 'organisation'} approval` : q.pendingWith === 'sportsvia' ? 'Awaiting SportsVIA check' : 'Awaiting checks'];
     case 'missing': return ['bad', 'Missing'];
     case 'expired': return ['bad', 'Expired'];
     case 'incomplete': return ['bad', 'Details needed'];
@@ -69,8 +69,20 @@ function reqLabel(q) {
     default: return ['none', q.result];
   }
 }
+const allRoles = (s) => s.organisations.flatMap((o) => o.roles.filter((r) => !r.ended).map((r) => ({ ...r, orgName: o.orgName })));
 function overallInfo(s) {
-  const active = s.roles.filter((r) => !r.ended);
+  if (s.overall === null) {
+    // Personal passport (not linked to any organisation): no compliance verdict
+    const p = s.passport;
+    return {
+      ok: { tone: 'ok', word: 'All current', sub: `${p.held} verified`, icon: 'check' },
+      warn: { tone: 'warn', word: 'Renew soon', sub: p.label, icon: 'bang' },
+      bad: { tone: 'bad', word: 'Expired', sub: p.label, icon: 'x' },
+      info: { tone: 'info', word: 'Being checked', sub: p.label, icon: 'clock' },
+      none: { tone: 'none', word: 'Get started', sub: 'Add your first qualification', icon: 'plus' },
+    }[p.tone];
+  }
+  const active = allRoles(s);
   const blocking = active.flatMap((r) => r.blocking);
   const allPending = blocking.length > 0 && blocking.every((b) => b.result === 'pending');
   const dueSoon = active.flatMap((r) => r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result)));
@@ -81,10 +93,10 @@ function overallInfo(s) {
     case 'partly_cleared': return { tone: 'warn', word: 'Partly cleared', sub: 'Not cleared for every role', icon: 'bang' };
     case 'not_cleared': {
       const n = uniq(blocking).length;
-      return allPending ? { tone: 'bad', word: 'Not cleared yet', sub: `${n} awaiting verification`, icon: 'clock' }
+      return allPending ? { tone: 'bad', word: 'Not cleared yet', sub: `${n} awaiting approval`, icon: 'clock' }
         : { tone: 'bad', word: 'Not cleared', sub: `${n} thing${n === 1 ? '' : 's'} to fix`, icon: 'x' };
     }
-    default: return { tone: 'none', word: 'Add your role', sub: 'So we know what you need', icon: 'dots' };
+    default: return { tone: 'none', word: 'No roles yet', sub: 'Your organisation will assign one', icon: 'dots' };
   }
 }
 const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>`).join(' and ');
@@ -105,14 +117,13 @@ async function render() {
       try { me = await api('/me'); } catch { return; }
     }
     if (me.person.needsProfile) return viewWelcome();
-    if (!me.roles.length && parts[0] !== 'roles') return go('#/roles?first=1');
     switch (parts[0]) {
       case undefined: return viewHome();
       case 'id': return viewId();
       case 'quals': return viewQuals();
       case 'qual': return viewRecord(parts[1]);
       case 'add': return viewAdd(params.get('type'));
-      case 'roles': return viewRoles(params.get('first'));
+      case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
       case 'admin': return viewAdmin();
       default: return go('#/');
@@ -187,7 +198,7 @@ function viewWelcome() {
     ev.preventDefault();
     try {
       await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: f.g.value, familyName: f.f.value }) });
-      await refresh(); go('#/roles?first=1');
+      await refresh(); go('#/');
     } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
 }
@@ -195,11 +206,19 @@ function viewWelcome() {
 // ------------------------------------------------------------ home
 function attentionItems(s) {
   const map = new Map();
-  for (const r of s.roles.filter((x) => !x.ended)) {
+  for (const r of allRoles(s)) {
     for (const q of r.requirements.filter((q) => q.level === 'mandatory' && !['met', 'manual_check'].includes(q.result))) {
       const key = q.qualTypeId || q.label;
-      if (!map.has(key)) map.set(key, { ...q, roles: [] });
+      if (!map.has(key)) map.set(key, { ...q, orgName: r.orgName, roles: [] });
       map.get(key).roles.push(r.positionName);
+    }
+  }
+  // Personal passport: anything of yours that has expired or needs renewing
+  for (const rec of s.records) {
+    if (map.has(rec.qualTypeId)) continue;
+    const result = { expired: 'expired', expiring: 'expiring', grace: 'grace', incomplete: 'incomplete', rejected: 'missing' }[rec.state];
+    if (result && !s.records.some((o) => o.qualTypeId === rec.qualTypeId && o.id !== rec.id && ['current', 'pending', 'provisional'].includes(o.state))) {
+      map.set(rec.qualTypeId, { kind: 'qual', qualTypeId: rec.qualTypeId, label: rec.name, result, daysLeft: rec.daysLeft, recordId: rec.id, roles: [] });
     }
   }
   const order = { missing: 0, expired: 0, incomplete: 1, due_after_start: 2, grace: 2, expiring: 3, pending: 4, provisional: 5 };
@@ -212,14 +231,15 @@ function attentionRow(q) {
   const action = needsAction ? `<a class="pill ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : 'Add'}</a>`
     : q.recordId ? `<a class="pill none" href="#/qual/${q.recordId}">View</a>` : '';
   return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
-    <div class="meta">${esc(label)} · needed for ${esc(q.roles.join(', '))}</div></div>${action}</li>`;
+    <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${action}</li>`;
 }
 
 function viewHome() {
   const s = me, o = overallInfo(s);
-  const active = s.roles.filter((r) => !r.ended);
+  const active = allRoles(s);
   const ok = active.filter((r) => r.status !== 'not_cleared'), notOk = active.filter((r) => r.status === 'not_cleared');
-  const caption = s.overall === 'no_roles' ? 'Add your role to see what you need.'
+  const caption = s.overall === null ? 'Your qualification passport. It’s yours: organisations you link with only see what your role needs.'
+    : !active.length ? 'You’re linked, but no role has been assigned yet.'
     : notOk.length === 0 ? `You can work as ${roleNames(ok)}.`
     : ok.length === 0 ? `You can’t work as ${roleNames(notOk)} until this is fixed.`
     : `You can work as ${roleNames(ok)}, but not as ${roleNames(notOk)}.`;
@@ -232,6 +252,7 @@ function viewHome() {
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
       ${s.person.isAdmin ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
     </div>
+    ${s.invitations.map(invitationCard).join('')}
     <div class="tone-${o.tone}">
       <div class="orb-wrap"><div class="orb-ring"><div class="orb" role="status">
         ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div></div></div></div>
@@ -241,9 +262,34 @@ function viewHome() {
       <span class="avatar" style="background:#fff;color:#0b1a10;border-radius:16px;width:52px;height:52px">${icon('qr', 28)}</span>
       <div class="grow"><div class="title" style="font-size:16px">Digital Sport ID</div><div class="meta">Show your qualifications to a coordinator</div></div>${icon('chev')}
     </a>
+    ${s.organisations.length ? `<section class="glass card"><h2>Your organisations</h2>${s.organisations.map(orgBlock).join('')}</section>` : ''}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
     ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>` : ''}
+    ${!s.records.length ? `<a class="btn block" style="margin-top:16px" href="#/add">Add your first qualification</a>` : ''}
   `, { tone: o.tone });
+  bindInvitations();
+}
+const ROLE_PILL = { cleared: ['ok', 'Cleared'], cleared_due_soon: ['ok', 'Cleared'], not_cleared: ['bad', 'Not cleared'] };
+function orgBlock(org) {
+  const roles = org.roles.filter((r) => !r.ended);
+  return `<div style="padding:8px 0"><div class="label">${esc(org.orgName)}</div>
+    ${roles.map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:8px 0"><div class="grow title">${esc(r.positionName)}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}</div>`;
+}
+function invitationCard(inv) {
+  return `<section class="glass card" style="border-color:rgba(200,245,90,.6)">
+    <div class="label">Invitation</div>
+    <div style="font-size:17px;font-weight:800;margin-top:4px">${esc(inv.orgName)} wants to link with you</div>
+    ${inv.positions.length ? `<div class="small muted" style="margin-top:4px">Role${inv.positions.length > 1 ? 's' : ''}: <strong style="color:var(--text)">${esc(inv.positions.join(', '))}</strong></div>` : ''}
+    <div class="notice"><strong>They’ll be able to see:</strong> ${inv.willSee.length ? esc(inv.willSee.join(', ')) : 'nothing until a role is assigned'}.<br>Nothing else in your passport is shared.</div>
+    <div class="two" style="margin-top:12px"><button class="btn ghost" data-inv="${esc(inv.id)}" data-act="decline">Decline</button><button class="btn" data-inv="${esc(inv.id)}" data-act="accept">Accept</button></div>
+  </section>`;
+}
+function bindInvitations() {
+  for (const b of document.querySelectorAll('[data-inv]')) b.onclick = async () => {
+    b.disabled = true;
+    try { await api(`/memberships/${b.dataset.inv}/${b.dataset.act}`, { method: 'POST' }); await refresh(); types = null; render(); }
+    catch (e) { b.disabled = false; alert(e.message); }
+  };
 }
 function renewalBar(r) {
   const [tone, label] = recordLabel(r);
@@ -265,7 +311,6 @@ function viewId() {
   const s = me, o = overallInfo(s);
   const bannerTone = o.tone === 'none' ? 'none' : o.tone;
   const held = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
-  const roles = s.roles.filter((r) => !r.ended);
   show(`
     ${topbar('Digital Sport ID')}
     <article class="glass pass">
@@ -278,11 +323,11 @@ function viewId() {
         <span class="badge">${icon(o.icon, 28, 3)}</span>
         <div><div class="word">${esc(o.word.toUpperCase())}</div><div class="sub">${esc(o.sub)}</div></div>
       </div>
-      <div class="pass-section"><div class="roles-grid">
-        ${roles.map((r) => `<div class="role"><div class="label">Role</div><strong style="${r.status === 'not_cleared' ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}${r.status === 'not_cleared' ? ' · paused' : ''}</strong><span>${esc(r.orgName || '')}</span></div>`).join('')}
-      </div></div>
+      ${s.organisations.map((org) => `<div class="pass-section"><div class="label">${esc(org.orgName)}</div>
+        ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:6px 0"><div class="grow title" style="${r.status === 'not_cleared' ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
+      </div>`).join('')}
       <div class="pass-section">
-        <div class="label" style="margin-bottom:4px">Qualifications held</div>
+        <div class="label" style="margin-bottom:4px">Verified by SportsVIA</div>
         <ul class="list">${held.length ? held.map((r) => {
           const [tone] = recordLabel(r);
           return `<li class="row">${dot(tone)}<div class="grow"><div class="title" style="font-size:13px">${esc(r.name)}</div>
@@ -302,6 +347,7 @@ function viewId() {
       </div>
     </article>
     ${o.tone === 'bad' ? `<a class="btn light block" style="margin-top:14px" href="#/">See what to fix</a>` : ''}
+    ${s.overall === null ? `<p class="small muted center" style="margin-top:14px">When an organisation links with you, your role and a Cleared tick for it will appear here.</p>` : ''}
   `, { tone: o.tone });
   loadIdCode();
 }
@@ -354,7 +400,9 @@ async function viewRecord(id) {
   const start = r.lastUpdateDate || r.issueDate;
   let pct = null;
   if (start && r.expires) pct = Math.max(0, Math.min(100, Math.round(((Date.parse(r.expires) - Date.parse(me.today)) / ((Date.parse(r.expires) - Date.parse(start)) || 1)) * 100)));
-  const trailWords = { submitted: 'Submitted by you', verified: 'Verified by SportsVIA', provisional: 'Accepted provisionally', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
+  const trailWords = { submitted: 'Submitted by you', verified: 'Verified by SportsVIA', provisional: 'Accepted provisionally by SportsVIA', rejected: 'Not accepted by SportsVIA', withdrawn: 'Withdrawn', org_approved: 'Approved', org_rejected: 'Not approved' };
+  const svPill = { submitted: ['info', 'Checking'], verified: ['ok', 'Verified'], provisional: ['warn', 'Provisional'], rejected: ['bad', 'Not accepted'] }[r.status] || ['none', r.status];
+  const orgPill = { approved: ['ok', 'Approved'], rejected: ['bad', 'Not approved'], pending: ['info', 'Waiting'] };
   show(`
     ${topbar(r.name, '#/quals')}
     <div class="banner ${tone}" role="status"><span class="badge">${icon(toneIcon[tone], 26, 3)}</span>
@@ -363,6 +411,10 @@ async function viewRecord(id) {
     ${pct !== null && r.state !== 'pending' ? `<div class="glass card"><div style="display:flex;justify-content:space-between;font-size:13px"><strong>Validity</strong><span class="muted">${r.daysLeft != null && r.daysLeft >= 0 ? r.daysLeft + ' days left' : ''}</span></div>
       <div class="bar ${tone === 'ok' ? '' : tone === 'bad' ? 'bad' : 'warn'}"><span style="width:${pct}%"></span></div>
       <div style="display:flex;justify-content:space-between" class="small muted"><span>${fmt(start)}</span><span>${fmt(r.expires)}</span></div></div>` : ''}
+    <section class="glass card"><h2>Checks</h2><ul class="list">
+      <li class="row"><div class="grow"><div class="title">SportsVIA</div><div class="meta">Checks the document is genuine and the details are right</div></div>${pill(...svPill)}</li>
+      ${r.approvals.map((a) => `<li class="row"><div class="grow"><div class="title">${esc(a.orgName)}</div><div class="meta">${a.note ? esc(a.note) : 'Approves it for your role there'}</div></div>${pill(...orgPill[a.decision])}</li>`).join('')}
+    </ul></section>
     <section class="glass card"><h2>Details</h2><ul class="list">
       ${[['Qualification', r.name + (r.unitCode ? ` (${r.unitCode})` : '')], ['Card / certificate number', r.licenceNumber], ['Provider', r.provider],
         ['Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
@@ -372,7 +424,7 @@ async function viewRecord(id) {
       ${extra.documents.map((d) => `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('') || '<p class="muted small">No files</p>'}
     </section>
     <section class="glass card"><h2>History</h2><ul class="list">
-      ${extra.trail.map((t) => `<li class="row">${dot(t.action === 'rejected' ? 'bad' : t.action === 'submitted' ? 'info' : 'ok')}<div class="grow"><div class="title">${esc(trailWords[t.action] || t.action)}</div>
+      ${extra.trail.filter((t) => t.action !== 'sportsvia_overturned').map((t) => `<li class="row">${dot(['rejected', 'org_rejected'].includes(t.action) ? 'bad' : t.action === 'submitted' ? 'info' : 'ok')}<div class="grow"><div class="title">${esc((trailWords[t.action] || t.action) + (t.orgName ? ' by ' + t.orgName : ''))}</div>
         <div class="meta">${esc(new Date(t.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }))}${t.detail?.note ? ' · ' + esc(t.detail.note) : ''}</div></div></li>`).join('')}
     </ul></section>
     ${r.status === 'submitted' ? `<button class="btn ghost block" id="withdraw" style="margin-top:14px">Withdraw this submission</button>` : ''}
@@ -463,43 +515,23 @@ function viewPicker() {
   };
 }
 
-// ------------------------------------------------------------ roles
-async function viewRoles(first) {
-  const orgs = await api('/organisations');
+// ------------------------------------------------------------ organisations
+function viewOrgs() {
   const s = me;
   show(`
-    ${first ? `<div class="login-hero" style="margin-top:20px"><h1>What’s your role?</h1><p class="muted">We’ll work out which qualifications you need.</p></div>` : topbar('My roles', '#/me')}
-    ${s.roles.length ? `<section class="glass card"><h2>Your roles</h2><ul class="list">${s.roles.map((r) => `
-      <li class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.orgName || '')} · ${esc(r.department)} · since ${fmt(r.startDate)}</div></div>
-      <button class="link-btn" data-remove="${r.appointmentId}">Remove</button></li>`).join('')}</ul></section>` : ''}
-    <form class="glass card" id="f"><h2>${s.roles.length ? 'Add another role' : 'Add your role'}</h2>
-      <label class="field">Organisation<select name="org" required>${orgs.length > 1 ? '<option value="">Choose…</option>' : ''}${orgs.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></label>
-      <label class="field">Position<select name="position" required><option value="">Choose…</option></select></label>
-      <label class="field">Start date<input type="date" name="start" value="${me.today}" required></label>
-      <button class="btn block" style="margin-top:16px">Add role</button><div id="out"></div>
-    </form>
-    ${s.roles.length && first ? `<a class="btn ghost block" style="margin-top:14px" href="#/">Done</a>` : ''}
-    <p class="small muted center">Your organisation will confirm your role once their dashboard is live.</p>`, { nav: !first });
-  const f = document.getElementById('f');
-  const loadPositions = async () => {
-    if (!f.org.value) return;
-    const pos = await api(`/organisations/${encodeURIComponent(f.org.value)}/positions`);
-    const groups = {};
-    for (const p of pos) (groups[p.department] ||= []).push(p);
-    f.position.innerHTML = '<option value="">Choose…</option>' + Object.entries(groups).map(([d, list]) =>
-      `<optgroup label="${esc(d)}">${list.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('');
-  };
-  f.org.onchange = loadPositions; loadPositions();
-  f.onsubmit = async (ev) => {
-    ev.preventDefault();
-    try {
-      await api('/appointments', { method: 'POST', body: JSON.stringify({ positionId: f.position.value, startDate: f.start.value }) });
-      await refresh(); types = null; render();
-    } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
-  };
-  for (const b of document.querySelectorAll('[data-remove]')) b.onclick = async () => {
-    if (!confirm('Remove this role?')) return;
-    await api('/appointments/' + b.dataset.remove, { method: 'DELETE' }); await refresh(); render();
+    ${topbar('My organisations', '#/me')}
+    ${s.invitations.map(invitationCard).join('')}
+    ${s.organisations.map((org) => `<section class="glass card">
+      <h2>${esc(org.orgName)}</h2>
+      ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.department)} · since ${fmt(r.startDate)}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
+      <p class="small muted">They can see: ${esc(org.visibleQualTypes.map((id) => s.records.find((x) => x.qualTypeId === id)?.name).filter(Boolean).join(', ') || 'nothing yet')}.</p>
+      <button class="link-btn" data-leave="${esc(org.membershipId)}">Unlink from ${esc(org.orgName)}</button>
+    </section>`).join('')}
+    ${!s.organisations.length && !s.invitations.length ? `<div class="glass card center"><p>You’re not linked to any organisation.</p><p class="small muted">When a club, school or employer invites your email address, the invitation appears here. You choose whether to accept.</p></div>` : ''}`);
+  bindInvitations();
+  for (const b of document.querySelectorAll('[data-leave]')) b.onclick = async () => {
+    if (!confirm('Unlink from this organisation? They will no longer see your qualifications, and your roles there will end.')) return;
+    await api(`/memberships/${b.dataset.leave}/leave`, { method: 'POST' }); await refresh(); types = null; render();
   };
 }
 
@@ -511,7 +543,7 @@ function viewProfile() {
     <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
       <div><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">${esc(p.email)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div></section>
     <section class="glass card"><ul class="list">
-      <li><a class="row" href="#/roles"><div class="grow"><div class="title">My roles</div><div class="meta">${esc(me.roles.map((r) => r.positionName).join(', '))}</div></div>${icon('chev', 18)}</a></li>
+      <li><a class="row" href="#/orgs"><div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
       ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>`);

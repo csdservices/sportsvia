@@ -8,7 +8,7 @@ import { d1, r2, assets } from './shims.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const env = {
-  DB: d1(join(root, '.local/dev.sqlite'), { schema: join(root, 'migrations/0001_schema.sql'), seed: join(root, 'migrations/0002_seed_gsa.sql') }),
+  DB: d1(join(root, '.local/dev.sqlite'), { migrations: join(root, 'migrations') }),
   DOCS: r2(join(root, '.local/docs')),
   ASSETS: assets(join(root, 'public')),
   AUTH_MODE: 'dev',

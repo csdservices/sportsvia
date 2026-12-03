@@ -2,7 +2,7 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, personSummary } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary } from './data.js';
 import { renderVerifyPage } from './verify-page.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -74,35 +74,18 @@ async function api(request, env, url) {
     return json({ ok: true });
   }
 
-  if (p === '/organisations' && m === 'GET') return json(await all(db, 'SELECT id, name FROM organisations ORDER BY name'));
-
   let match;
-  if ((match = p.match(/^\/organisations\/([^/]+)\/positions$/)) && m === 'GET') {
-    return json(await all(db, 'SELECT id, department, name FROM positions WHERE org_id = ? AND active = 1 ORDER BY department, name', match[1]));
+  // ---- organisation invitations and memberships (staff side) ----
+  if ((match = p.match(/^\/memberships\/([^/]+)\/(accept|decline|leave)$/)) && m === 'POST') {
+    return respondToMembership(env, person, match[1], match[2]);
   }
 
-  if (p === '/appointments' && m === 'POST') {
-    const body = await request.json();
-    const pos = await first(db, 'SELECT id, org_id FROM positions WHERE id = ? AND active = 1', body.positionId);
-    if (!pos) throw new HttpError(400, 'Unknown position');
-    const start = isDate(body.startDate) ? body.startDate : todayBrisbane();
-    const dup = await first(db, 'SELECT id FROM appointments WHERE person_id = ? AND position_id = ? AND end_date IS NULL', person.id, pos.id);
-    if (dup) return json({ id: dup.id });
-    const id = newId();
-    await run(db, 'INSERT INTO appointments (id, person_id, org_id, position_id, start_date) VALUES (?, ?, ?, ?, ?)', id, person.id, pos.org_id, pos.id, start);
-    await audit(db, person.id, 'role_added', 'appointment', id, { positionId: pos.id });
-    return json({ id }, 201);
-  }
-  if ((match = p.match(/^\/appointments\/([^/]+)$/)) && m === 'DELETE') {
-    const r = await run(db, 'DELETE FROM appointments WHERE id = ? AND person_id = ?', match[1], person.id);
-    if (!r.meta.changes) throw new HttpError(404, 'Not found');
-    await audit(db, person.id, 'role_removed', 'appointment', match[1]);
-    return json({ ok: true });
-  }
+  // ---- organisation side (used by the organisation app) ----
+  if ((match = p.match(/^\/org\/([^/]+)(\/.*)$/))) return orgApi(request, env, person, match[1], match[2]);
 
   if (p === '/qualification-types' && m === 'GET') {
     const cat = await loadCatalogue(db);
-    const orgs = (await all(db, 'SELECT DISTINCT org_id FROM appointments WHERE person_id = ?', person.id)).map((r) => r.org_id);
+    const orgs = (await all(db, "SELECT DISTINCT org_id FROM memberships WHERE person_id = ? AND status = 'active'", person.id)).map((r) => r.org_id);
     const visible = Object.values(cat).filter((t) => !t.org_id || orgs.includes(t.org_id));
     return json(visible.map((t) => ({
       id: t.id, name: t.name, category: t.category, unitCode: t.unit_code, evidence: t.evidence,
@@ -116,14 +99,15 @@ async function api(request, env, url) {
 
   if ((match = p.match(/^\/records\/([^/]+)$/))) {
     const rec = await first(db, 'SELECT * FROM qualification_records WHERE id = ?', match[1]);
-    if (!rec || (rec.person_id !== person.id && !person.is_platform_admin)) throw new HttpError(404, 'Not found');
+    if (!rec || !(await canViewRecord(db, person, rec))) throw new HttpError(404, 'Not found');
     if (m === 'GET') {
       const docs = await all(db, 'SELECT id, filename, content_type, size_bytes, uploaded_at FROM documents WHERE record_id = ?', rec.id);
       const trail = await all(db, `SELECT action, at, detail FROM audit_log WHERE entity = 'record' AND entity_id = ? ORDER BY id`, rec.id);
-      return json({ documents: docs, trail: trail.map((t) => ({ ...t, detail: parseJSON(t.detail) })) });
+      const orgNames = Object.fromEntries((await all(db, 'SELECT id, name FROM organisations')).map((o) => [o.id, o.name]));
+      return json({ documents: docs, trail: trail.map((t) => { const d = parseJSON(t.detail); return { action: t.action, at: t.at, orgName: d?.orgId ? orgNames[d.orgId] : null, detail: d }; }) });
     }
     if (m === 'DELETE') {
-      if (rec.person_id !== person.id) throw new HttpError(403, 'Not allowed');
+      if (rec.person_id !== person.id) throw new HttpError(404, 'Not found');
       if (rec.status !== 'submitted') throw new HttpError(400, 'Only submissions still awaiting verification can be withdrawn');
       await run(db, "UPDATE qualification_records SET status = 'withdrawn', updated_at = datetime('now') WHERE id = ?", rec.id);
       await audit(db, person.id, 'withdrawn', 'record', rec.id);
@@ -132,8 +116,8 @@ async function api(request, env, url) {
   }
 
   if ((match = p.match(/^\/documents\/([^/]+)$/)) && m === 'GET') {
-    const doc = await first(db, `SELECT d.*, r.person_id FROM documents d JOIN qualification_records r ON r.id = d.record_id WHERE d.id = ?`, match[1]);
-    if (!doc || (doc.person_id !== person.id && !person.is_platform_admin)) throw new HttpError(404, 'Not found');
+    const doc = await first(db, `SELECT d.*, r.person_id, r.qual_type_id FROM documents d JOIN qualification_records r ON r.id = d.record_id WHERE d.id = ?`, match[1]);
+    if (!doc || !(await canViewRecord(db, person, { person_id: doc.person_id, qual_type_id: doc.qual_type_id }))) throw new HttpError(404, 'Not found');
     const obj = await env.DOCS.get(doc.storage_key);
     if (!obj) throw new HttpError(404, 'File missing');
     return new Response(obj.body, { headers: {
@@ -176,6 +160,12 @@ async function api(request, env, url) {
       await run(db, `UPDATE qualification_records SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')${sets.length ? ', ' + sets.join(', ') : ''} WHERE id = ?`,
         decision, body.note || null, person.id, ...Object.values(fix), rec.id);
       await audit(db, person.id, decision, 'record', rec.id, { note: body.note || null, corrections: fix });
+      if (decision === 'rejected') {
+        // Organisations that already approved it must be told (alerts come with the organisation app)
+        const approvedBy = await all(db, `SELECT DISTINCT org_id FROM record_approvals a WHERE record_id = ? AND decision = 'approved'
+          AND id = (SELECT max(id) FROM record_approvals b WHERE b.record_id = a.record_id AND b.org_id = a.org_id)`, rec.id);
+        for (const o of approvedBy) await audit(db, person.id, 'sportsvia_overturned', 'record', rec.id, { orgId: o.org_id, note: body.note });
+      }
       return json({ ok: true });
     }
   }
@@ -192,7 +182,7 @@ async function createRecord(request, env, person) {
   const type = typeId && await first(db, 'SELECT * FROM qualification_types WHERE id = ? AND active = 1', typeId);
   if (!type) throw new HttpError(400, 'Please choose a qualification');
   if (type.org_id) {
-    const member = await first(db, 'SELECT 1 AS ok FROM appointments WHERE person_id = ? AND org_id = ?', person.id, type.org_id);
+    const member = await first(db, "SELECT 1 AS ok FROM memberships WHERE person_id = ? AND org_id = ? AND status = 'active'", person.id, type.org_id);
     if (!member) throw new HttpError(400, 'This qualification belongs to another organisation');
   }
   const rule = parseJSON(type.expiry_rule, { type: 'none' });
@@ -282,6 +272,7 @@ async function verifyLogin(request, env, url) {
     person = await first(db, 'SELECT * FROM people WHERE id = ?', id);
     await audit(db, id, 'account_created', 'person', id);
   }
+  await run(db, 'UPDATE memberships SET person_id = ? WHERE person_id IS NULL AND email = ?', person.id, person.email);
   const admins = String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
   if (admins.includes(person.email.toLowerCase()) && !person.is_platform_admin) {
     await run(db, 'UPDATE people SET is_platform_admin = 1 WHERE id = ?', person.id);
@@ -325,4 +316,165 @@ async function verifyIdPage(env, url, code) {
   const s = await personSummary(env.DB, person);
   await audit(env.DB, null, 'id_scanned', 'person', person.id);
   return html(renderVerifyPage({ kind: 'ok', summary: s, checkedAt: new Date() }));
+}
+
+// ------------------------------------------------------------------ memberships (staff side)
+async function respondToMembership(env, person, id, action) {
+  const db = env.DB;
+  const mem = await first(db, 'SELECT * FROM memberships WHERE id = ? AND (person_id = ? OR (person_id IS NULL AND email = ?))', id, person.id, person.email);
+  if (!mem) throw new HttpError(404, 'Not found');
+  if (action === 'leave') {
+    if (mem.status !== 'active') throw new HttpError(400, 'You are not linked to this organisation');
+    await endMembership(db, mem, person.id);
+    await audit(db, person.id, 'membership_left', 'membership', id, { orgId: mem.org_id });
+    return json({ ok: true });
+  }
+  if (mem.status !== 'invited') throw new HttpError(400, 'This invitation has already been answered');
+  if (action === 'decline') {
+    await run(db, "UPDATE memberships SET status = 'declined', person_id = ?, responded_at = datetime('now') WHERE id = ?", person.id, id);
+    await audit(db, person.id, 'invitation_declined', 'membership', id, { orgId: mem.org_id });
+    return json({ ok: true });
+  }
+  await run(db, "UPDATE memberships SET status = 'active', person_id = ?, responded_at = datetime('now') WHERE id = ?", person.id, id);
+  for (const positionId of parseJSON(mem.proposed_positions, [])) {
+    await addAppointment(db, { membership: { ...mem, person_id: person.id }, positionId, startDate: todayBrisbane(), assignedBy: mem.invited_by });
+  }
+  await audit(db, person.id, 'invitation_accepted', 'membership', id, { orgId: mem.org_id });
+  return json({ ok: true });
+}
+
+async function endMembership(db, mem, actorId) {
+  await run(db, "UPDATE memberships SET status = 'ended', ended_at = datetime('now'), ended_by = ? WHERE id = ?", actorId, mem.id);
+  await run(db, 'UPDATE appointments SET end_date = ? WHERE membership_id = ? AND end_date IS NULL', todayBrisbane(), mem.id);
+}
+
+async function addAppointment(db, { membership, positionId, startDate, assignedBy }) {
+  const pos = await first(db, 'SELECT id FROM positions WHERE id = ? AND org_id = ? AND active = 1', positionId, membership.org_id);
+  if (!pos) throw new HttpError(400, 'Unknown position for this organisation');
+  const dup = await first(db, 'SELECT id FROM appointments WHERE membership_id = ? AND position_id = ? AND end_date IS NULL', membership.id, positionId);
+  if (dup) return dup.id;
+  const id = newId();
+  await run(db, 'INSERT INTO appointments (id, person_id, org_id, position_id, start_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, membership.person_id, membership.org_id, positionId, startDate, membership.id, assignedBy);
+  return id;
+}
+
+// Who may see a qualification record (and its documents)?
+// The owner, a SportsVIA verifier, or an organisation the person is actively
+// linked to, and only if one of their roles there requires or desires it.
+async function canViewRecord(db, viewer, rec) {
+  if (rec.person_id === viewer.id || viewer.is_platform_admin) return true;
+  const orgs = await all(db, `SELECT m.org_id FROM memberships m JOIN org_users u ON u.org_id = m.org_id AND u.person_id = ?
+    WHERE m.person_id = ? AND m.status = 'active'`, viewer.id, rec.person_id);
+  if (!orgs.length) return false;
+  const [catalogue, appts] = await Promise.all([loadCatalogue(db), loadAppointments(db, rec.person_id)]);
+  return orgs.some((o) => visibleQualTypes(appts.filter((a) => a.org_id === o.org_id).map((a) => a.position), catalogue).has(rec.qual_type_id));
+}
+
+// ------------------------------------------------------------------ organisation API
+// Used by the organisation app. Roles: owner and admin manage members and
+// roles; approver (and above) approves qualifications.
+async function orgApi(request, env, person, orgId, p) {
+  const db = env.DB;
+  const m = request.method;
+  const org = await first(db, 'SELECT * FROM organisations WHERE id = ?', orgId);
+  if (!org) throw new HttpError(404, 'Not found');
+  const link = await first(db, 'SELECT role FROM org_users WHERE org_id = ? AND person_id = ?', orgId, person.id);
+  if (!link) throw new HttpError(403, 'Not allowed');
+  const canManage = ['owner', 'admin'].includes(link.role);
+  const needManage = () => { if (!canManage) throw new HttpError(403, 'Only organisation admins can do this'); };
+  let match;
+
+  if (p === '/positions' && m === 'GET') {
+    const rows = await all(db, 'SELECT id FROM positions WHERE org_id = ? AND active = 1 ORDER BY department, name', orgId);
+    return json(Object.values(await loadPositions(db, rows.map((r) => r.id))));
+  }
+
+  if (p === '/invitations' && m === 'POST') {
+    needManage();
+    const body = await request.json();
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Please enter a valid email address');
+    const positionIds = Array.isArray(body.positionIds) ? body.positionIds : [];
+    const valid = await loadPositions(db, positionIds);
+    if (positionIds.some((id) => valid[id]?.orgId !== orgId)) throw new HttpError(400, 'Unknown position for this organisation');
+    const existing = await first(db, "SELECT id, status FROM memberships WHERE org_id = ? AND email = ? AND status IN ('invited','active')", orgId, email);
+    if (existing) throw new HttpError(409, existing.status === 'active' ? 'This person is already linked' : 'This person has already been invited');
+    const target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
+    const id = newId();
+    await run(db, "INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by) VALUES (?, ?, ?, ?, 'invited', ?, ?)",
+      id, orgId, target?.id || null, email, JSON.stringify(positionIds), person.id);
+    await audit(db, person.id, 'member_invited', 'membership', id, { orgId, email });
+    return json({ id }, 201);
+  }
+
+  if (p === '/members' && m === 'GET') {
+    const mems = await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status IN ('invited','active') ORDER BY pe.family_name, m.email`, orgId);
+    const catalogue = await loadCatalogue(db);
+    const today = todayBrisbane();
+    const out = [];
+    for (const mem of mems) {
+      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: mem.person_id ? `${mem.given_name} ${mem.family_name}`.trim() : null, publicId: mem.public_id };
+      if (mem.status !== 'active') { out.push(base); continue; }
+      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
+      const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
+      out.push({
+        ...base, overall: ev.overall, roles: ev.roles,
+        // Only what this organisation's roles require or desire
+        records: records.filter((r) => ev.visible.has(r.qual_type_id)).map((r) => ({
+          id: r.id, qualTypeId: r.qual_type_id, name: catalogue[r.qual_type_id]?.name, sportsviaStatus: r.status,
+          orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date,
+          provider: r.provider, licenceNumber: r.licence_number,
+        })),
+      });
+    }
+    return json(out);
+  }
+
+  if ((match = p.match(/^\/members\/([^/]+)\/roles$/)) && m === 'POST') {
+    needManage();
+    const mem = await first(db, "SELECT * FROM memberships WHERE id = ? AND org_id = ? AND status = 'active'", match[1], orgId);
+    if (!mem) throw new HttpError(404, 'Not found');
+    const body = await request.json();
+    const id = await addAppointment(db, { membership: mem, positionId: body.positionId, startDate: isDate(body.startDate) ? body.startDate : todayBrisbane(), assignedBy: person.id });
+    await audit(db, person.id, 'role_assigned', 'appointment', id, { orgId, positionId: body.positionId });
+    return json({ id }, 201);
+  }
+
+  if ((match = p.match(/^\/appointments\/([^/]+)\/end$/)) && m === 'POST') {
+    needManage();
+    const r = await run(db, 'UPDATE appointments SET end_date = ? WHERE id = ? AND org_id = ? AND end_date IS NULL', todayBrisbane(), match[1], orgId);
+    if (!r.meta.changes) throw new HttpError(404, 'Not found');
+    await audit(db, person.id, 'role_ended', 'appointment', match[1], { orgId });
+    return json({ ok: true });
+  }
+
+  if ((match = p.match(/^\/members\/([^/]+)\/end$/)) && m === 'POST') {
+    needManage();
+    const mem = await first(db, "SELECT * FROM memberships WHERE id = ? AND org_id = ? AND status IN ('invited','active')", match[1], orgId);
+    if (!mem) throw new HttpError(404, 'Not found');
+    await endMembership(db, mem, person.id);
+    await audit(db, person.id, 'membership_ended', 'membership', mem.id, { orgId });
+    return json({ ok: true });
+  }
+
+  if ((match = p.match(/^\/records\/([^/]+)\/approval$/)) && m === 'POST') {
+    const rec = await first(db, 'SELECT * FROM qualification_records WHERE id = ?', match[1]);
+    if (!rec || rec.status === 'withdrawn') throw new HttpError(404, 'Not found');
+    const mem = await first(db, "SELECT id FROM memberships WHERE org_id = ? AND person_id = ? AND status = 'active'", orgId, rec.person_id);
+    if (!mem) throw new HttpError(404, 'Not found');
+    const appts = (await loadAppointments(db, rec.person_id)).filter((a) => a.org_id === orgId);
+    if (!visibleQualTypes(appts.map((a) => a.position), await loadCatalogue(db)).has(rec.qual_type_id)) throw new HttpError(404, 'Not found');
+    const body = await request.json();
+    if (!['approved', 'rejected'].includes(body.decision)) throw new HttpError(400, 'Unknown decision');
+    if (body.decision === 'rejected' && !String(body.note || '').trim()) throw new HttpError(400, 'Please say why so the person can fix it');
+    await run(db, 'INSERT INTO record_approvals (record_id, org_id, decision, note, decided_by) VALUES (?, ?, ?, ?, ?)',
+      rec.id, orgId, body.decision, body.note || null, person.id);
+    await audit(db, person.id, 'org_' + body.decision, 'record', rec.id, { orgId, note: body.note || null });
+    return json({ ok: true });
+  }
+
+  throw new HttpError(404, 'Not found');
 }

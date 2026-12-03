@@ -1,16 +1,24 @@
 // Local stand-ins for Cloudflare's D1 database, R2 storage and static assets,
 // so the Worker can run and be tested on a laptop without any packages.
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { join, extname, dirname } from 'node:path';
 
 const clean = (args) => args.map((a) => (a === undefined ? null : typeof a === 'boolean' ? Number(a) : a));
 
-export function d1(file = ':memory:', { schema, seed } = {}) {
-  const fresh = file === ':memory:' || !existsSync(file);
+// Applies every file in migrations/ in order, once, like `wrangler d1 migrations apply`
+export function d1(file = ':memory:', { migrations } = {}) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  if (fresh) { if (schema) db.exec(readFileSync(schema, 'utf8')); if (seed) db.exec(readFileSync(seed, 'utf8')); }
+  if (migrations) {
+    db.exec('CREATE TABLE IF NOT EXISTS d1_migrations (name TEXT PRIMARY KEY)');
+    const done = new Set(db.prepare('SELECT name FROM d1_migrations').all().map((r) => r.name));
+    for (const f of readdirSync(migrations).filter((f) => f.endsWith('.sql')).sort()) {
+      if (done.has(f)) continue;
+      db.exec(readFileSync(join(migrations, f), 'utf8'));
+      db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(f);
+    }
+  }
   db.exec('PRAGMA foreign_keys = ON');
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, clean(a)),

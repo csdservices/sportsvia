@@ -11,10 +11,10 @@ Built to run on Cloudflare (Workers + D1 database + R2 file storage) with **no o
 | `src/worker.js` | The server: sign-in, the API the app uses, and the public page a QR scan opens |
 | `src/verify-page.js` | That public verification page |
 | `public/` | The staff app itself (HTML, CSS, JavaScript) and the QR code generator |
-| `migrations/` | Database structure (`0001`) and GSA positions and qualifications (`0002`) |
+| `migrations/` | Database structure (`0001`), GSA positions and qualifications (`0002`), organisations, memberships and approvals (`0003`) |
 | `data/gsa_requirements_seed.json` | GSA policy Part 1 as structured data; `npm run seed:sql` rebuilds migration `0002` from it |
 | `dev/` | Lets the app run on a computer without Cloudflare, for testing |
-| `test/` | 36 automated tests (`npm test`) |
+| `test/` | 40 automated tests (`npm test`) |
 
 ## Statuses
 - **Cleared**: every mandatory requirement for the role is met.
@@ -22,10 +22,18 @@ Built to run on Cloudflare (Workers + D1 database + R2 file storage) with **no o
 - **Not cleared**: a mandatory requirement is missing, expired, or still awaiting verification.
 - **Partly cleared**: cleared for some roles but not others.
 
-## How a qualification gets verified
-1. A staff member uploads a photo or PDF and enters the dates.
-2. It shows as **Awaiting verification** and does not count yet.
-3. A SportsVIA verifier (anyone listed in `ADMIN_EMAILS`) opens the queue from the shield icon, checks the document, and chooses **Verify**, **Accept provisionally** (Blue Card approval emails only) or **Not accepted** (with a reason the staff member sees).
+## How it works
+- **Staff app (free).** Anyone can sign up and keep a qualification passport. They choose qualifications from the SportsVIA list, and SportsVIA verifies each one. With no organisation there is no Cleared or Not cleared, just which qualifications are current.
+- **Organisations (paid per active member).** An organisation invites a person by email and offers a role. The person sees exactly which qualifications the organisation will be able to see and chooses to accept or decline. Once linked, the role's requirements become the person's to-do list, and each role gets its own Cleared tick.
+- **Two checks.** A qualification counts towards an organisation's tick only when **SportsVIA has verified it and that organisation has approved it**. If SportsVIA later rejects something an organisation approved, the tick is removed and the event is logged for the organisation.
+- **Privacy.** An organisation only ever sees the qualifications its roles require or desire, and loses access when the person unlinks or the membership ends.
+
+## How a qualification gets verified by SportsVIA
+1. A person uploads a photo or PDF and enters the dates.
+2. It shows as **Being checked** and does not count yet.
+3. A SportsVIA verifier (anyone listed in `ADMIN_EMAILS`) opens the queue from the shield icon, checks the document, and chooses **Verify**, **Accept provisionally** (Blue Card approval emails only) or **Not accepted** (with a reason the person sees).
+
+The organisation side (invite, assign roles, approve, end membership) is built in the server under `/api/org/<orgId>/…`; its screens come with the organisation app.
 
 ## Digital ID
 The QR code holds a signed code that changes every minute. Scanning it opens `/v/<code>`, which shows the person's live status, roles and qualifications held (never card numbers). Codes older than a minute show "Code expired", so screenshots don't work.

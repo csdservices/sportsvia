@@ -1,5 +1,5 @@
 // End-to-end tests: run the real Worker against in-memory stand-ins for
-// Cloudflare D1 and R2, walking through the whole staff journey.
+// Cloudflare D1 and R2, walking through the staff and organisation journeys.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { d1, r2 } from '../dev/shims.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const env = {
-  DB: d1(':memory:', { schema: join(root, 'migrations/0001_schema.sql'), seed: join(root, 'migrations/0002_seed_gsa.sql') }),
+  DB: d1(':memory:', { migrations: join(root, 'migrations') }),
   DOCS: r2(mkdtempSync(join(tmpdir(), 'sv-docs-'))),
   ASSETS: { fetch: async () => new Response('asset') },
   AUTH_MODE: 'dev', ID_SECRET: 'test-secret', ADMIN_EMAILS: 'admin@example.com',
@@ -21,146 +21,227 @@ const call = (path, { cookie, method = 'GET', json, form, headers = {} } = {}) =
   method, headers: { ...(cookie ? { cookie } : {}), ...(json ? { 'content-type': 'application/json' } : {}), ...headers },
   body: json ? JSON.stringify(json) : form, redirect: 'manual',
 }), env, {});
+const get = async (path, cookie) => (await call(path, { cookie })).json();
+const post = (path, cookie, json) => call(path, { cookie, method: 'POST', json });
 
-async function signIn(email) {
-  const r = await (await call('/api/auth/request', { method: 'POST', json: { email } })).json();
-  assert.ok(r.devLink, 'dev link returned');
-  const v = await call(new URL(r.devLink).pathname + new URL(r.devLink).search);
+async function signIn(email, given, family) {
+  const r = await (await post('/api/auth/request', null, { email })).json();
+  const u = new URL(r.devLink);
+  const v = await call(u.pathname + u.search);
   assert.equal(v.status, 302);
-  return v.headers.get('set-cookie').split(';')[0];
+  const cookie = v.headers.get('set-cookie').split(';')[0];
+  if (given) await post('/api/profile', cookie, { givenName: given, familyName: family });
+  return cookie;
 }
-const jpg = (name = 'card.jpg') => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], name, { type: 'image/jpeg' });
+const jpg = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], 'card.jpg', { type: 'image/jpeg' });
 async function submit(cookie, fields) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
   fd.append('files', jpg());
   return call('/api/records', { cookie, method: 'POST', form: fd });
 }
+const makeOrgUser = (email, role) => env.DB._raw.prepare(
+  "INSERT INTO org_users (org_id, person_id, role) SELECT 'gsa', id, ? FROM people WHERE email = ?").run(role, email);
 
-let sam, admin, samRecordIds = [];
+let sam, admin, owner, approver;
+const rec = {}; // qualTypeId -> record id for Sam
 
-test('sign-in link creates an account and a session', async () => {
-  sam = await signIn('Sam@Example.com');
-  const me = await (await call('/api/me', { cookie: sam })).json();
+// ---------------------------------------------------------------- sign-in
+test('sign-in link creates an account; a link only works once', async () => {
+  const r = await (await post('/api/auth/request', null, { email: 'Sam@Example.com' })).json();
+  const u = new URL(r.devLink);
+  const first = await call(u.pathname + u.search);
+  assert.equal(first.headers.get('location'), '/#/');
+  assert.match(decodeURIComponent((await call(u.pathname + u.search)).headers.get('location')), /already been used/);
+  sam = first.headers.get('set-cookie').split(';')[0];
+  const me = await get('/api/me', sam);
   assert.equal(me.person.email, 'sam@example.com');
   assert.match(me.person.publicId, /^SV-\d{4}-\d{4}$/);
   assert.equal(me.person.needsProfile, true);
-  assert.equal(me.overall, 'no_roles');
-});
-
-test('a sign-in link only works once', async () => {
-  const r = await (await call('/api/auth/request', { method: 'POST', json: { email: 'x@example.com' } })).json();
-  const path = new URL(r.devLink).pathname + new URL(r.devLink).search;
-  assert.equal((await call(path)).headers.get('location'), '/#/');
-  assert.match(decodeURIComponent((await call(path)).headers.get('location')), /already been used/);
 });
 
 test('no session -> 401', async () => {
   assert.equal((await call('/api/me')).status, 401);
 });
 
-test('profile and role set-up', async () => {
-  assert.equal((await call('/api/profile', { cookie: sam, method: 'POST', json: { givenName: 'Sam', familyName: 'Taylor' } })).status, 200);
-  const orgs = await (await call('/api/organisations', { cookie: sam })).json();
-  assert.equal(orgs[0].id, 'gsa');
-  const positions = await (await call('/api/organisations/gsa/positions', { cookie: sam })).json();
-  assert.equal(positions.length, 34);
-  const r = await call('/api/appointments', { cookie: sam, method: 'POST', json: { positionId: 'gsa_lts_instructor', startDate: '2026-01-05' } });
-  assert.equal(r.status, 201);
-  const me = await (await call('/api/me', { cookie: sam })).json();
-  assert.equal(me.overall, 'not_cleared');
-  assert.deepEqual(me.roles[0].blocking.map((b) => b.qualTypeId).sort(), ['cpr', 'gcc_annual_update', 'swim_teacher', 'wwcc_paid']);
+// ---------------------------------------------------------------- free passport
+test('a free user has a passport, no organisation and no compliance verdict', async () => {
+  await post('/api/profile', sam, { givenName: 'Sam', familyName: 'Taylor' });
+  const me = await get('/api/me', sam);
+  assert.equal(me.overall, null);
+  assert.deepEqual(me.organisations, []);
+  assert.equal(me.passport.tone, 'none');
 });
 
-test('qualification types include the org-specific ones once you have a GSA role', async () => {
-  const types = await (await call('/api/qualification-types', { cookie: sam })).json();
-  assert.ok(types.find((t) => t.id === 'gcc_annual_update'));
-  assert.ok(types.find((t) => t.id === 'swim_teacher').approvedProviders.length === 4);
+test('free users cannot give themselves roles', async () => {
+  assert.equal((await post('/api/appointments', sam, { positionId: 'gsa_lts_instructor' })).status, 404);
 });
 
-test('uploading validates input', async () => {
+test('uploading validates input; org-only qualifications need membership', async () => {
   const noFile = new FormData(); noFile.append('qualTypeId', 'cpr'); noFile.append('issueDate', '2026-06-01');
   assert.equal((await call('/api/records', { cookie: sam, method: 'POST', form: noFile })).status, 400);
   assert.equal((await submit(sam, { qualTypeId: 'cpr', issueDate: '2099-01-01' })).status, 400);
-  assert.equal((await submit(sam, { qualTypeId: 'nope', issueDate: '2026-06-01' })).status, 400);
+  assert.equal((await submit(sam, { qualTypeId: 'gcc_annual_update', issueDate: '2026-02-01' })).status, 400);
+  const types = await get('/api/qualification-types', sam);
+  assert.ok(!types.find((t) => t.id === 'gcc_annual_update'), 'org-specific type hidden from free users');
   const bad = new FormData(); bad.append('qualTypeId', 'cpr'); bad.append('issueDate', '2026-06-01');
   bad.append('files', new File(['<script>'], 'x.html', { type: 'text/html' }));
   assert.equal((await call('/api/records', { cookie: sam, method: 'POST', form: bad })).status, 400);
 });
 
-test('staff submit qualifications -> awaiting verification', async () => {
+test('free user uploads; SportsVIA verifies; passport shows current', async () => {
   for (const f of [
     { qualTypeId: 'wwcc_paid', issueDate: '2024-01-10', licenceNumber: '1234567/1' },
-    { qualTypeId: 'cpr', issueDate: '2026-06-01', provider: 'RLSS QLD' },
+    { qualTypeId: 'cpr', issueDate: '2026-06-01' },
     { qualTypeId: 'swim_teacher', issueDate: '2025-02-01', provider: 'AUSTSWIM – Teacher of Swimming & Water Safety (TSW)' },
-    { qualTypeId: 'gcc_annual_update', issueDate: '2026-02-01' },
+    { qualTypeId: 'marine_licence', issueDate: '2019-05-01' }, // not needed by an LTS Instructor
   ]) {
     const r = await submit(sam, f);
-    assert.equal(r.status, 201, JSON.stringify(await r.clone().json()));
-    samRecordIds.push((await r.json()).id);
+    assert.equal(r.status, 201);
+    rec[f.qualTypeId] = (await r.json()).id;
   }
-  const me = await (await call('/api/me', { cookie: sam })).json();
-  assert.equal(me.overall, 'not_cleared');
-  assert.ok(me.roles[0].blocking.every((b) => b.result === 'pending'));
-});
-
-test('staff cannot use the verifier queue', async () => {
+  assert.equal((await get('/api/me', sam)).passport.tone, 'info');
   assert.equal((await call('/api/admin/queue', { cookie: sam })).status, 403);
-});
 
-test('verifier reviews: reject needs a reason, then verify all', async () => {
-  admin = await signIn('admin@example.com');
-  const queue = await (await call('/api/admin/queue', { cookie: admin })).json();
+  admin = await signIn('admin@example.com', 'Cal', 'Admin');
+  const queue = await get('/api/admin/queue', admin);
   assert.equal(queue.length, 4);
-  assert.equal(queue[0].documents.length, 1);
-  const noReason = await call(`/api/admin/records/${samRecordIds[1]}/review`, { cookie: admin, method: 'POST', json: { decision: 'rejected' } });
-  assert.equal(noReason.status, 400);
-  const notProv = await call(`/api/admin/records/${samRecordIds[1]}/review`, { cookie: admin, method: 'POST', json: { decision: 'provisional' } });
-  assert.equal(notProv.status, 400, 'CPR cannot be provisional');
-  for (const id of samRecordIds) {
-    const r = await call(`/api/admin/records/${id}/review`, { cookie: admin, method: 'POST', json: { decision: 'verified' } });
-    assert.equal(r.status, 200);
+  assert.equal((await post(`/api/admin/records/${rec.cpr}/review`, admin, { decision: 'rejected' })).status, 400, 'reason required');
+  assert.equal((await post(`/api/admin/records/${rec.cpr}/review`, admin, { decision: 'provisional' })).status, 400, 'CPR cannot be provisional');
+  for (const id of Object.values(rec)) assert.equal((await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' })).status, 200);
+  const me = await get('/api/me', sam);
+  assert.equal(me.passport.tone, 'ok');
+  assert.equal(me.passport.held, 4);
+});
+
+// ---------------------------------------------------------------- organisation links
+test('only organisation users can use the organisation API', async () => {
+  assert.equal((await get('/api/org/gsa/members', sam)).error, 'Not allowed');
+  owner = await signIn('owner@gsa.example', 'Olivia', 'Owner');
+  approver = await signIn('approver@gsa.example', 'Alex', 'Approver');
+  makeOrgUser('owner@gsa.example', 'owner');
+  makeOrgUser('approver@gsa.example', 'approver');
+  assert.equal((await get('/api/org/gsa/positions', owner)).length, 34);
+});
+
+test('organisation invites Sam; Sam sees what they will be able to see', async () => {
+  assert.equal((await post('/api/org/gsa/invitations', approver, { email: 'sam@example.com', positionIds: [] })).status, 403, 'approvers cannot invite');
+  assert.equal((await post('/api/org/gsa/invitations', owner, { email: 'sam@example.com', positionIds: ['nope'] })).status, 400);
+  assert.equal((await post('/api/org/gsa/invitations', owner, { email: 'sam@example.com', positionIds: ['gsa_lts_instructor'] })).status, 201);
+  assert.equal((await post('/api/org/gsa/invitations', owner, { email: 'sam@example.com', positionIds: [] })).status, 409);
+  const me = await get('/api/me', sam);
+  assert.equal(me.invitations.length, 1);
+  assert.deepEqual(me.invitations[0].positions, ['LTS Instructor']);
+  assert.ok(me.invitations[0].willSee.includes('CPR Certificate'));
+  assert.ok(!me.invitations[0].willSee.includes('Marine Licence (QLD TMR)'));
+  // Before accepting, the organisation sees nothing of Sam's
+  assert.equal((await call('/api/records/' + rec.cpr, { cookie: owner })).status, 404);
+});
+
+test('Sam accepts: role appears; not cleared until GSA approves', async () => {
+  const me0 = await get('/api/me', sam);
+  assert.equal((await post(`/api/memberships/${me0.invitations[0].id}/accept`, sam)).status, 200);
+  const me = await get('/api/me', sam);
+  assert.equal(me.invitations.length, 0);
+  assert.equal(me.organisations[0].orgName, 'Genesis Sport & Aquatics (GSA)');
+  assert.equal(me.organisations[0].overall, 'not_cleared');
+  const blocking = me.organisations[0].roles[0].blocking;
+  assert.deepEqual(blocking.map((b) => [b.qualTypeId, b.pendingWith]).sort(), [['cpr', 'organisation'], ['swim_teacher', 'organisation'], ['wwcc_paid', 'organisation']]);
+  // GSA-only qualification is now available to Sam
+  assert.ok((await get('/api/qualification-types', sam)).find((t) => t.id === 'gcc_annual_update'));
+});
+
+test('the organisation only sees what its roles require or desire', async () => {
+  const members = await get('/api/org/gsa/members', owner);
+  const s = members.find((m) => m.email === 'sam@example.com');
+  assert.deepEqual(s.records.map((r) => r.qualTypeId).sort(), ['cpr', 'swim_teacher', 'wwcc_paid']);
+  assert.equal((await call('/api/records/' + rec.marine_licence, { cookie: owner })).status, 404);
+  const { documents } = await get('/api/records/' + rec.cpr, owner);
+  assert.equal((await call('/api/documents/' + documents[0].id, { cookie: owner })).status, 200);
+  const marineDocs = await get('/api/records/' + rec.marine_licence, sam);
+  assert.equal((await call('/api/documents/' + marineDocs.documents[0].id, { cookie: owner })).status, 404);
+});
+
+test('organisation approves -> Sam is cleared for GSA', async () => {
+  assert.equal((await post(`/api/org/gsa/records/${rec.marine_licence}/approval`, approver, { decision: 'approved' })).status, 404, 'cannot approve what it cannot see');
+  assert.equal((await post(`/api/org/gsa/records/${rec.cpr}/approval`, approver, { decision: 'rejected' })).status, 400, 'reason required');
+  for (const q of ['wwcc_paid', 'cpr', 'swim_teacher']) {
+    assert.equal((await post(`/api/org/gsa/records/${rec[q]}/approval`, approver, { decision: 'approved' })).status, 200);
   }
-  const me = await (await call('/api/me', { cookie: sam })).json();
-  assert.ok(['cleared', 'cleared_due_soon'].includes(me.overall), me.overall);
-  const trail = await (await call('/api/records/' + samRecordIds[0], { cookie: sam })).json();
-  assert.deepEqual(trail.trail.map((t) => t.action), ['submitted', 'verified']);
+  const me = await get('/api/me', sam);
+  // GCC update is "once employed": due within 30 days, so cleared but due soon
+  assert.equal(me.organisations[0].overall, 'cleared_due_soon');
+  assert.equal(me.overall, 'cleared_due_soon');
+  const cpr = me.records.find((r) => r.qualTypeId === 'cpr');
+  assert.deepEqual(cpr.approvals.map((a) => [a.orgName, a.decision]), [['Genesis Sport & Aquatics (GSA)', 'approved']]);
+  const marine = me.records.find((r) => r.qualTypeId === 'marine_licence');
+  assert.deepEqual(marine.approvals, [], 'GSA cannot see the marine licence');
 });
 
-test('documents are private to the owner and verifier', async () => {
-  const { documents } = await (await call('/api/records/' + samRecordIds[0], { cookie: sam })).json();
-  const url = '/api/documents/' + documents[0].id;
-  assert.equal((await call(url, { cookie: sam })).status, 200);
-  assert.equal((await call(url, { cookie: admin })).status, 200);
-  const other = await signIn('other@example.com');
-  assert.equal((await call(url, { cookie: other })).status, 404);
-  assert.equal((await call('/api/records/' + samRecordIds[0], { cookie: other })).status, 404);
+test('org approval alone is not enough: a new upload waits for SportsVIA too', async () => {
+  const r = await submit(sam, { qualTypeId: 'gcc_annual_update', issueDate: '2026-11-25' });
+  const id = (await r.json()).id;
+  await post(`/api/org/gsa/records/${id}/approval`, approver, { decision: 'approved' });
+  let me = await get('/api/me', sam);
+  const gcc = me.organisations[0].roles[0].requirements.find((q) => q.qualTypeId === 'gcc_annual_update');
+  assert.equal(gcc.pendingWith, 'sportsvia');
+  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' });
+  me = await get('/api/me', sam);
+  assert.equal(me.organisations[0].overall, 'cleared');
 });
 
-test('Digital ID: live code shows CLEARED; tampered code is rejected', async () => {
-  const { code, url } = await (await call('/api/id/code', { cookie: sam })).json();
-  assert.ok(url.endsWith('/v/' + code));
+test('if SportsVIA later rejects something GSA approved, Sam is no longer cleared', async () => {
+  await post(`/api/admin/records/${rec.cpr}/review`, admin, { decision: 'rejected', note: 'Certificate is for a different person' });
+  const me = await get('/api/me', sam);
+  assert.equal(me.organisations[0].overall, 'not_cleared');
+  const flag = env.DB._raw.prepare("SELECT count(*) n FROM audit_log WHERE action = 'sportsvia_overturned'").get();
+  assert.equal(flag.n, 1);
+  // Sam re-uploads, both check it, cleared again
+  const id = (await (await submit(sam, { qualTypeId: 'cpr', issueDate: '2026-07-01' })).json()).id;
+  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' });
+  await post(`/api/org/gsa/records/${id}/approval`, owner, { decision: 'approved' });
+  assert.equal((await get('/api/me', sam)).organisations[0].overall, 'cleared');
+});
+
+test('Digital ID: live code shows the organisation and role; tampered or old codes fail', async () => {
+  const { code } = await get('/api/id/code', sam);
   const page = await call('/v/' + code);
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /CLEARED/);
-  assert.match(html, /Sam/);
+  assert.match(html, /Genesis Sport &amp; Aquatics/);
+  assert.match(html, /LTS Instructor/);
   assert.doesNotMatch(html, /1234567/, 'card numbers never shown');
   const tampered = code.slice(0, -1) + (code.endsWith('a') ? 'b' : 'a');
   assert.equal((await call('/v/' + tampered)).status, 404);
-});
-
-test('Digital ID: an old code has expired', async () => {
   const realNow = Date.now;
-  const { code } = await (await call('/api/id/code', { cookie: sam })).json();
   Date.now = () => realNow() + 5 * 60_000;
   try { assert.equal((await call('/v/' + code)).status, 410); } finally { Date.now = realNow; }
 });
 
+test('an invitation to an email with no account appears when they sign up', async () => {
+  await post('/api/org/gsa/invitations', owner, { email: 'newcoach@example.com', positionIds: ['gsa_tennis_coach'] });
+  const nc = await signIn('newcoach@example.com', 'Nia', 'Coach');
+  const me = await get('/api/me', nc);
+  assert.equal(me.invitations[0].orgName, 'Genesis Sport & Aquatics (GSA)');
+  assert.equal((await post(`/api/memberships/${me.invitations[0].id}/decline`, nc)).status, 200);
+  assert.equal((await get('/api/me', nc)).invitations.length, 0);
+});
+
+test('when Sam leaves, GSA loses access', async () => {
+  const me = await get('/api/me', sam);
+  assert.equal((await post(`/api/memberships/${me.organisations[0].membershipId}/leave`, sam)).status, 200);
+  const after = await get('/api/me', sam);
+  assert.deepEqual(after.organisations, []);
+  assert.equal(after.overall, null);
+  assert.equal((await call('/api/records/' + rec.swim_teacher, { cookie: owner })).status, 404);
+  assert.ok(!(await get('/api/org/gsa/members', owner)).find((m) => m.email === 'sam@example.com'));
+});
+
+// ---------------------------------------------------------------- housekeeping
 test('withdrawing only works while awaiting verification', async () => {
-  assert.equal((await call('/api/records/' + samRecordIds[0], { cookie: sam, method: 'DELETE' })).status, 400);
-  const r = await submit(sam, { qualTypeId: 'first_aid', issueDate: '2025-06-01' });
-  const { id } = await r.json();
+  assert.equal((await call('/api/records/' + rec.swim_teacher, { cookie: sam, method: 'DELETE' })).status, 400);
+  const { id } = await (await submit(sam, { qualTypeId: 'first_aid', issueDate: '2025-06-01' })).json();
   assert.equal((await call('/api/records/' + id, { cookie: sam, method: 'DELETE' })).status, 200);
 });
 
@@ -170,6 +251,6 @@ test('cross-site POSTs are blocked', async () => {
 });
 
 test('sign out ends the session', async () => {
-  await call('/api/auth/logout', { cookie: sam, method: 'POST' });
+  await post('/api/auth/logout', sam);
   assert.equal((await call('/api/me', { cookie: sam })).status, 401);
 });

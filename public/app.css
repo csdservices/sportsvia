@@ -98,6 +98,10 @@ button { cursor: pointer; }
 .tone-ok .orb { background: radial-gradient(circle at 35% 28%, #f2ffc2 0, #c8f55a 38%, #86c421 100%); color: var(--ok-ink); }
 .tone-warn .orb { background: radial-gradient(circle at 35% 28%, #fff1c9 0, #ffc24d 40%, #e39a17 100%); color: var(--warn-ink); }
 .tone-bad .orb { background: radial-gradient(circle at 35% 28%, #ffd0ca 0, #ff6b5e 40%, #d9362b 100%); color: var(--bad-ink); }
+.tone-info .orb { background: radial-gradient(circle at 35% 28%, #f0efff 0, #b8b6f5 42%, #7d7ae0 100%); color: var(--info-ink); }
+.tone-info .orb-ring { --orb-glow: rgba(184, 182, 245, 0.3); }
+.banner.info { background: linear-gradient(135deg, #dcdbff, #a9a6f2); color: var(--info-ink); }
+.banner.info .badge { background: var(--info-ink); color: var(--info); }
 .tone-none .orb { background: radial-gradient(circle at 35% 28%, #ffffff 0, #d7e2da 45%, #9fb2a6 100%); color: var(--ok-ink); }
 .tone-warn .orb-ring { --orb-glow: rgba(255, 194, 77, 0.25); }
 .tone-bad .orb-ring { --orb-glow: rgba(255, 90, 78, 0.3); }

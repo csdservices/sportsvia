@@ -1,11 +1,11 @@
-// Database access. Everything goes through env.DB (Cloudflare D1).
-import { evaluatePerson } from './engine.js';
+// Database access and the views built on top of the compliance engine.
+import { evaluatePerson, recordState } from './engine.js';
 import { parseJSON, todayBrisbane } from './util.js';
 
-const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
-const first = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
+export const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
+export const first = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
 export const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
-export { all, first };
+const inList = (ids) => ids.map(() => '?').join(',');
 
 export async function audit(db, actorId, action, entity, entityId, detail) {
   await run(db, 'INSERT INTO audit_log (actor_id, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)',
@@ -21,54 +21,155 @@ export async function loadCatalogue(db) {
   }]));
 }
 
-export async function loadAppointments(db, personId) {
-  const appts = await all(db, `SELECT a.id, a.org_id, a.position_id, a.start_date, a.end_date,
-      p.name AS position_name, p.department, o.name AS org_name
-    FROM appointments a JOIN positions p ON p.id = a.position_id JOIN organisations o ON o.id = a.org_id
-    WHERE a.person_id = ? ORDER BY a.created_at`, personId);
-  if (!appts.length) return [];
-  const ids = [...new Set(appts.map((a) => a.position_id))];
-  const reqs = await all(db, `SELECT position_id, level, rule FROM position_requirements
-    WHERE position_id IN (${ids.map(() => '?').join(',')}) ORDER BY sort_order`, ...ids);
-  return appts.map((a) => ({
-    ...a,
-    position: {
-      id: a.position_id, name: a.position_name, department: a.department, orgName: a.org_name,
-      requirements: reqs.filter((r) => r.position_id === a.position_id).map((r) => ({ level: r.level, rule: parseJSON(r.rule) })),
-    },
-  }));
+export async function loadPositions(db, positionIds) {
+  if (!positionIds.length) return {};
+  const ids = [...new Set(positionIds)];
+  const pos = await all(db, `SELECT id, org_id, department, name FROM positions WHERE id IN (${inList(ids)})`, ...ids);
+  const reqs = await all(db, `SELECT position_id, level, rule FROM position_requirements WHERE position_id IN (${inList(ids)}) ORDER BY sort_order`, ...ids);
+  return Object.fromEntries(pos.map((p) => [p.id, {
+    id: p.id, orgId: p.org_id, name: p.name, department: p.department,
+    requirements: reqs.filter((r) => r.position_id === p.id).map((r) => ({ level: r.level, rule: parseJSON(r.rule) })),
+  }]));
+}
+
+// Active roles inside active memberships
+export async function loadAppointments(db, personId, today = todayBrisbane()) {
+  const rows = await all(db, `SELECT a.id, a.org_id, a.position_id, a.start_date, a.end_date, a.membership_id
+    FROM appointments a JOIN memberships m ON m.id = a.membership_id
+    WHERE a.person_id = ? AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)
+    ORDER BY a.created_at`, personId, today);
+  const positions = await loadPositions(db, rows.map((r) => r.position_id));
+  return rows.map((a) => ({ ...a, position: positions[a.position_id] }));
 }
 
 export const loadRecords = (db, personId) =>
   all(db, `SELECT r.*, (SELECT count(*) FROM documents d WHERE d.record_id = r.id) AS document_count
     FROM qualification_records r WHERE r.person_id = ? AND r.status != 'withdrawn' ORDER BY r.created_at DESC`, personId);
 
-// Everything the staff app needs to draw the home screen and Digital ID
+// Latest decision per (record, organisation)
+export async function loadLatestApprovals(db, recordIds) {
+  if (!recordIds.length) return [];
+  return all(db, `SELECT a.* FROM record_approvals a
+    WHERE a.record_id IN (${inList(recordIds)})
+      AND a.id = (SELECT max(b.id) FROM record_approvals b WHERE b.record_id = a.record_id AND b.org_id = a.org_id)`, ...recordIds);
+}
+
+// Which qualification types an organisation may see for a member: only what
+// the member's roles there require or desire (plus parents of endorsements).
+export function visibleQualTypes(positions, catalogue) {
+  const ids = new Set();
+  for (const p of positions) for (const { rule } of p.requirements) {
+    if (typeof rule === 'string') ids.add(rule);
+    else if (rule.any_of) rule.any_of.forEach((x) => ids.add(x));
+    else if (rule.qual) ids.add(rule.qual);
+  }
+  for (const id of [...ids]) {
+    const parent = catalogue[id]?.expiry_rule?.type === 'while_parent_current' ? catalogue[id].expiry_rule.parent : null;
+    if (parent) ids.add(parent);
+  }
+  return ids;
+}
+
+// How a record looks from one organisation's point of view. It counts only
+// when SportsVIA has verified it AND the organisation has approved it.
+export function effectiveForOrg(record, approval) {
+  const sv = record.status; // SportsVIA status
+  if (sv === 'rejected' || approval?.decision === 'rejected') return { ...record, status: 'rejected', pendingWith: null };
+  const svDone = sv === 'verified' || sv === 'provisional';
+  const orgDone = approval?.decision === 'approved';
+  if (svDone && orgDone) return { ...record, pendingWith: null };
+  return { ...record, status: 'submitted', pendingWith: !svDone && !orgDone ? 'both' : !svDone ? 'sportsvia' : 'organisation' };
+}
+
+export function combineOverall(roles) {
+  const active = roles.filter((r) => !r.ended);
+  if (!active.length) return 'no_roles';
+  if (active.every((r) => r.status === 'not_cleared')) return 'not_cleared';
+  if (active.some((r) => r.status === 'not_cleared')) return 'partly_cleared';
+  if (active.some((r) => r.status === 'cleared_due_soon')) return 'cleared_due_soon';
+  return 'cleared';
+}
+
+// Compliance for one organisation, using only what it can see and has approved
+export function evaluateForOrg({ orgId, catalogue, records, approvals, appointments, today }) {
+  const appts = appointments.filter((a) => a.org_id === orgId);
+  const visible = visibleQualTypes(appts.map((a) => a.position), catalogue);
+  const latest = Object.fromEntries(approvals.filter((a) => a.org_id === orgId).map((a) => [a.record_id, a]));
+  const eff = records.filter((r) => visible.has(r.qual_type_id)).map((r) => effectiveForOrg(r, latest[r.id]));
+  const pendingWith = Object.fromEntries(eff.map((r) => [r.id, r.pendingWith]));
+  const result = evaluatePerson({ catalogue, records: eff, appointments: appts, today });
+  for (const role of result.roles) {
+    for (const q of [...role.requirements, ...role.blocking]) if (q.result === 'pending' && q.recordId) q.pendingWith = pendingWith[q.recordId];
+  }
+  return { ...result, overall: combineOverall(result.roles), visible, latest };
+}
+
+function passportInfo(states) {
+  const count = (s) => states.filter((x) => s.includes(x)).length;
+  const bad = count(['expired', 'incomplete']), warn = count(['expiring', 'grace']), pending = count(['pending']), held = count(['current', 'expiring', 'grace', 'provisional']);
+  if (bad) return { tone: 'bad', label: `${bad} expired`, held, pending };
+  if (warn) return { tone: 'warn', label: `${warn} expiring soon`, held, pending };
+  if (held) return { tone: 'ok', label: 'All current', held, pending };
+  if (pending) return { tone: 'info', label: `${pending} awaiting verification`, held, pending };
+  return { tone: 'none', label: 'Add your first qualification', held, pending };
+}
+
+// Everything the staff app needs: the personal passport, each organisation's
+// view, and any invitations waiting for an answer.
 export async function personSummary(db, person, today = todayBrisbane()) {
-  const [catalogue, appointments, records] = await Promise.all([
-    loadCatalogue(db), loadAppointments(db, person.id), loadRecords(db, person.id),
+  const [catalogue, records, appointments, memberships] = await Promise.all([
+    loadCatalogue(db), loadRecords(db, person.id), loadAppointments(db, person.id, today),
+    all(db, `SELECT m.*, o.name AS org_name FROM memberships m JOIN organisations o ON o.id = m.org_id
+      WHERE (m.person_id = ? OR (m.person_id IS NULL AND m.email = ?)) AND m.status IN ('invited','active') ORDER BY m.invited_at`, person.id, person.email),
   ]);
-  const evaluation = evaluatePerson({ catalogue, records, appointments, today });
-  const byRecord = Object.fromEntries(evaluation.allRecords.map((e) => [e.record.id, e]));
+  const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+
+  // Personal passport: SportsVIA status only
+  const passport = evaluatePerson({ catalogue, records, appointments: [], today });
+  const stateOf = Object.fromEntries(passport.allRecords.map((e) => [e.record.id, e]));
+
+  const active = memberships.filter((m) => m.status === 'active');
+  const organisations = active.map((m) => {
+    const ev = evaluateForOrg({ orgId: m.org_id, catalogue, records, approvals, appointments, today });
+    return {
+      membershipId: m.id, orgId: m.org_id, orgName: m.org_name, since: m.responded_at, overall: ev.overall,
+      visibleQualTypes: [...ev.visible],
+      roles: ev.roles.map((r) => ({ ...r, startDate: appointments.find((a) => a.id === r.appointmentId)?.start_date })),
+    };
+  });
+
+  const proposed = await loadPositions(db, memberships.filter((m) => m.status === 'invited').flatMap((m) => parseJSON(m.proposed_positions, [])));
+  const invitations = memberships.filter((m) => m.status === 'invited').map((m) => {
+    const pos = parseJSON(m.proposed_positions, []).map((id) => proposed[id]).filter(Boolean);
+    return {
+      id: m.id, orgId: m.org_id, orgName: m.org_name, invitedAt: m.invited_at,
+      positions: pos.map((p) => p.name),
+      willSee: [...visibleQualTypes(pos, catalogue)].map((id) => catalogue[id]?.name || id).sort(),
+    };
+  });
+
+  const orgName = Object.fromEntries(active.map((m) => [m.org_id, m.org_name]));
   return {
     today,
     person: publicPerson(person),
-    overall: evaluation.overall,
-    roles: evaluation.roles.map((r) => ({
-      ...r,
-      orgName: appointments.find((a) => a.id === r.appointmentId)?.org_name,
-      startDate: appointments.find((a) => a.id === r.appointmentId)?.start_date,
-    })),
+    passport: passportInfo(records.map((r) => stateOf[r.id]?.state || 'incomplete')),
+    overall: organisations.length ? combineOverall(organisations.flatMap((o) => o.roles)) : null,
+    organisations,
+    invitations,
     records: records.map((r) => {
-      const e = byRecord[r.id];
+      const e = stateOf[r.id];
       const qt = catalogue[r.qual_type_id];
       return {
         id: r.id, qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, category: qt?.category,
         unitCode: qt?.unit_code, provider: r.provider, licenceNumber: r.licence_number,
         issueDate: r.issue_date, expiryDate: r.expiry_date, lastUpdateDate: r.last_update_date, membershipExpiry: r.membership_expiry,
-        status: r.status, reviewNote: r.review_note, reviewedAt: r.reviewed_at, createdAt: r.created_at,
-        documentCount: r.document_count,
+        status: r.status, reviewNote: r.review_note, reviewedAt: r.reviewed_at, createdAt: r.created_at, documentCount: r.document_count,
         state: e?.state || 'incomplete', expires: e?.expires || null, graceUntil: e?.graceUntil || null, daysLeft: e?.daysLeft ?? null,
+        // Only organisations that may see this record are listed
+        approvals: organisations.filter((o) => o.visibleQualTypes.includes(r.qual_type_id)).map((o) => {
+          const a = approvals.find((x) => x.record_id === r.id && x.org_id === o.orgId);
+          return { orgId: o.orgId, orgName: orgName[o.orgId], decision: a?.decision || 'pending', note: a?.note || null, decidedAt: a?.decided_at || null };
+        }),
       };
     }),
   };
@@ -79,5 +180,4 @@ export const publicPerson = (p) => ({
   isAdmin: !!p.is_platform_admin, needsProfile: !p.given_name || !p.family_name,
 });
 
-// Masks a card number for display: "12345678" -> "•••• 5678"
-export const maskNumber = (n) => (n ? '•••• ' + String(n).replace(/\s+/g, '').slice(-4) : null);
+export { recordState };
