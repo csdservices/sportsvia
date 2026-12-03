@@ -14,7 +14,7 @@ const env = {
   DB: d1(':memory:'),
   DOCS: r2(mkdtempSync(join(tmpdir(), 'sv-docs-'))),
   ASSETS: { fetch: async () => new Response('asset') },
-  AUTH_MODE: 'dev', ID_SECRET: 'test-secret', ADMIN_EMAILS: 'admin@example.com',
+  AUTH_MODE: 'dev', ID_SECRET: 'test-secret-long-enough-for-signing', ADMIN_EMAILS: 'admin@example.com',
 };
 const BASE = 'https://app.test';
 const call = (path, { cookie, method = 'GET', json, form, headers = {} } = {}) => worker.fetch(new Request(BASE + path, {

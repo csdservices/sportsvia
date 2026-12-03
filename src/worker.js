@@ -323,6 +323,8 @@ async function currentPerson(request, env) {
 // The QR holds  <publicId>.<minute>.<signature>. It is only accepted for the
 // current and previous minute, so a screenshot stops working quickly.
 async function idCode(env, publicId, window) {
+  // Never sign with a missing or short secret: codes would be guessable
+  if (!env.ID_SECRET || String(env.ID_SECRET).length < 20) throw new HttpError(500, 'The Digital ID isn’t set up yet (ID_SECRET is missing).');
   const sig = (await hmacHex(env.ID_SECRET, `${publicId}.${window}`)).slice(0, 16);
   return `${publicId.replace(/-/g, '')}.${window.toString(36)}.${sig}`;
 }

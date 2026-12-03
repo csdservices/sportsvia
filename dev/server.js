@@ -12,7 +12,7 @@ const env = {
   DOCS: r2(join(root, '.local/docs')),
   ASSETS: assets(join(root, 'public')),
   AUTH_MODE: 'dev',
-  ID_SECRET: process.env.ID_SECRET || 'local-dev-secret',
+  ID_SECRET: process.env.ID_SECRET || 'local-dev-secret-not-for-production',
   ADMIN_EMAILS: process.env.ADMIN_EMAILS || 'admin@example.com',
 };
 const port = Number(process.env.PORT || 8787);
