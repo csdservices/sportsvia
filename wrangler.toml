@@ -22,7 +22,7 @@ bucket_name = "sportsvia-documents"
 # "dev" shows the sign-in link on screen instead of emailing it.
 # Change to "email" once Resend is set up (needs RESEND_API_KEY secret and MAIL_FROM).
 AUTH_MODE = "dev"
-ADMIN_EMAILS = "REPLACE_WITH_YOUR_EMAIL"
+ADMIN_EMAILS = "csdhello@gmail.com"
 # MAIL_FROM = "SportsVIA <signin@yourdomain.com.au>"
 
 # Secrets (set in the Cloudflare dashboard, never in this file):
