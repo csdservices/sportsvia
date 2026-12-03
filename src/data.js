@@ -38,7 +38,7 @@ export async function loadPositions(db, positionIds) {
 export async function loadAppointments(db, personId, today = todayBrisbane()) {
   const rows = await all(db, `SELECT a.id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
     FROM appointments a JOIN memberships m ON m.id = a.membership_id
-    WHERE a.person_id = ? AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)
+    WHERE a.person_id = ? AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)
     ORDER BY a.created_at`, personId, today);
   const positions = await loadPositions(db, rows.map((r) => r.position_id));
   return rows.map((a) => ({ ...a, position: positions[a.position_id] }));
@@ -63,7 +63,7 @@ export async function loadPeopleBulk(db, personIds, today = todayBrisbane(), { a
       FROM qualification_records r WHERE r.person_id IN (${inList(c)}) AND r.status != 'withdrawn' ORDER BY r.created_at DESC`, ...c));
     appts.push(...await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
       FROM appointments a JOIN memberships m ON m.id = a.membership_id
-      WHERE a.person_id IN (${inList(c)}) AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?) ORDER BY a.created_at`, ...c, today));
+      WHERE a.person_id IN (${inList(c)}) AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?) ORDER BY a.created_at`, ...c, today));
   }
   const positions = {};
   for (const c of chunks([...new Set(appts.map((a) => a.position_id))])) Object.assign(positions, await loadPositions(db, c));

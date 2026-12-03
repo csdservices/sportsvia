@@ -506,8 +506,10 @@ test('organisations build roles only from the SportsVIA qualification list', asy
   assert.equal((await post(`/api/org/gsa/members/${someone.membershipId}/roles`, owner, { positionId: id })).status, 201);
   assert.equal((await post(`/api/org/gsa/roles/${id}/archive`, owner, {})).status, 409);
   const appt = (await get('/api/org/gsa/members', owner)).find((x) => x.membershipId === someone.membershipId).roles.find((r) => r.positionId === id);
-  await post(`/api/org/gsa/appointments/${appt.appointmentId}/end`, owner, {});
-  env.DB._raw.prepare("UPDATE appointments SET end_date = '2000-01-01' WHERE id = ?").run(appt.appointmentId);
+  assert.equal((await post(`/api/org/gsa/appointments/${appt.appointmentId}/end`, owner, {})).status, 200);
+  // Ending a role takes effect straight away
+  const after = (await get('/api/org/gsa/members', owner)).find((x) => x.membershipId === someone.membershipId);
+  assert.ok(!after.roles.some((r) => r.positionId === id && !r.ended), 'ended role no longer shows');
   assert.equal((await post(`/api/org/gsa/roles/${id}/archive`, owner, {})).status, 200);
   assert.ok(!(await get('/api/org/gsa/positions', owner)).some((p) => p.id === id), 'archived roles are not offered');
   assert.equal((await post(`/api/org/gsa/roles/${id}/restore`, owner, {})).status, 200);

@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.8.1 – 4 December 2026
+- **Ending a role takes effect straight away.** Before, a role ended today
+  still showed (and still counted) until the next day.
+
 ## v0.8 – 4 December 2026
 Less typing for organisations and for SportsVIA.
 - **Invite from a spreadsheet** (organisation portal › Members): download the

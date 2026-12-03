@@ -576,7 +576,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (scopeSetCache) return scopeSetCache;
     const ids = new Set();
     const rows = await all(db, `SELECT a.membership_id, a.unit_id, a.end_date, ms.status FROM appointments a JOIN memberships ms ON ms.id = a.membership_id WHERE a.org_id = ?`, orgId);
-    for (const r of rows) if (unitInScope(scope, r.unit_id) && (r.status !== 'active' || !r.end_date || r.end_date >= today)) ids.add(r.membership_id);
+    for (const r of rows) if (unitInScope(scope, r.unit_id) && (r.status !== 'active' || !r.end_date || r.end_date > today)) ids.add(r.membership_id);
     for (const mem of await all(db, "SELECT id, proposed_positions FROM memberships WHERE org_id = ? AND status = 'invited'", orgId)) {
       if (proposals(mem).some((x) => unitInScope(scope, x.unitId))) ids.add(mem.id);
     }
@@ -838,7 +838,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (match[2] === 'archive') {
       const ids = [...subtree(units, u.id)];
       const held = await first(db, `SELECT count(*) AS n FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
-        WHERE a.unit_id IN (${ids.map(() => '?').join(',')}) AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)`, ...ids, today);
+        WHERE a.unit_id IN (${ids.map(() => '?').join(',')}) AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)`, ...ids, today);
       if (held.n) throw new HttpError(409, `${held.n} role${held.n === 1 ? ' is' : 's are'} still held here. End ${held.n === 1 ? 'it' : 'them'} or move people first.`);
       if (units.some((x) => x.parent_id === u.id && !x.archived_at)) throw new HttpError(409, 'Archive what’s inside it first');
     }
@@ -930,7 +930,7 @@ async function orgApi(request, env, person, orgId, p) {
   if (p === '/roles' && m === 'GET') {
     const rows = await all(db, `SELECT p.id, p.active, p.notes, p.updated_at,
         (SELECT count(*) FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
-          WHERE a.position_id = p.id AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)) AS holders
+          WHERE a.position_id = p.id AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)) AS holders
       FROM positions p WHERE p.org_id = ? ORDER BY p.department, p.name`, todayBrisbane(), orgId);
     const pos = await loadPositions(db, rows.map((r) => r.id));
     return json(rows.map((r) => ({ ...pos[r.id], active: !!r.active, holders: r.holders, notes: parseJSON(r.notes, [])?.join('\n') || '', updatedAt: r.updated_at })));
@@ -965,7 +965,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (!pos) throw new HttpError(404, 'Not found');
     if (match[2] === 'archive') {
       const held = await first(db, `SELECT count(*) AS n FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
-        WHERE a.position_id = ? AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)`, pos.id, todayBrisbane());
+        WHERE a.position_id = ? AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)`, pos.id, todayBrisbane());
       if (held.n) throw new HttpError(409, `${held.n} ${held.n === 1 ? 'person holds' : 'people hold'} this role. End it for them first.`);
     }
     await run(db, 'UPDATE positions SET active = ? WHERE id = ?', match[2] === 'archive' ? 0 : 1, pos.id);

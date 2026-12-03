@@ -126,7 +126,7 @@ export function evaluatePerson({ catalogue, records, appointments, today }) {
 }
 
 function evaluateRole(appt, best, catalogue, today) {
-  const ended = appt.end_date && appt.end_date < today;
+  const ended = appt.end_date && appt.end_date <= today;
   const items = [];
   for (const req of appt.position.requirements) {
     items.push({ level: req.level, ...evaluateRule(req.rule, best, catalogue, appt, today) });
