@@ -1,0 +1,1393 @@
+{
+  "source": "GSA Staff Position Qualifications & Classification Policy – DRAFT 3 (6 Nov 2026), Part 1",
+  "organisation": "Genesis Sport & Aquatics (GSA)",
+  "expiry_types": {
+    "years_from_issue": "Expires N years after the issue date",
+    "annual_update": "Initial certificate plus an annual update; expires 1 year after the latest update",
+    "calendar_annual": "Expires on a fixed date each year, with a grace period",
+    "membership_annual": "Qualification doesn't expire but needs a current membership; expiry = membership end date",
+    "while_parent_current": "Valid while the parent qualification is current",
+    "org_managed_annual": "Organisation sets and tracks the annual requirement",
+    "none": "Does not expire"
+  },
+  "requirement_forms": {
+    "\"qual_id\"": "must hold",
+    "{\"any_of\": [...]}": "must hold at least one",
+    "{\"qual\": id, \"when\": \"once_employed\"}": "not needed before starting; due after commencement",
+    "{\"free_text\": ...}": "shown to the admin, checked manually"
+  },
+  "qualifications": [
+    {
+      "id": "wwcc_paid",
+      "name": "Working with Children Check (Paid) – QLD Blue Card",
+      "category": "Child safety",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 5
+      },
+      "evidence": "Photo of a valid Paid Blue Card or evidence of a valid exemption. An approval email is accepted temporarily until the card arrives.",
+      "evidence_documents": 1,
+      "note": "Allows a provisional status while the card is pending."
+    },
+    {
+      "id": "wwcc_volunteer",
+      "name": "Working with Children Check (Volunteer) – QLD Blue Card",
+      "category": "Child safety",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 5
+      },
+      "evidence": "Photo of a valid Volunteer Blue Card or evidence of a valid exemption. An approval email is accepted temporarily until the card arrives.",
+      "evidence_documents": 1,
+      "note": "Allows a provisional status while the card is pending."
+    },
+    {
+      "id": "cpr",
+      "name": "CPR Certificate",
+      "category": "First aid & safety",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of certificate showing name, date of completion and training provider.",
+      "evidence_documents": 1,
+      "unit_code": "HLTAID009"
+    },
+    {
+      "id": "first_aid",
+      "name": "First Aid Certificate",
+      "category": "First aid & safety",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 3
+      },
+      "evidence": "Copy of certificate showing name, date of completion and training provider.",
+      "evidence_documents": 1,
+      "unit_code": "HLTAID011"
+    },
+    {
+      "id": "pool_lifeguard",
+      "name": "Pool Lifeguard Qualification",
+      "category": "Aquatics",
+      "expiry": {
+        "type": "annual_update"
+      },
+      "evidence": "Initial qualification certificate (name, date, provider) plus certificate of the most recent annual update.",
+      "evidence_documents": 2,
+      "unit_code": "SISSS00133"
+    },
+    {
+      "id": "water_rescues",
+      "name": "Perform Water Rescues",
+      "category": "Aquatics",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of initial qualification certificate showing name, date of completion and training provider.",
+      "evidence_documents": 1,
+      "unit_code": "SISCAQU020"
+    },
+    {
+      "id": "pool_plant",
+      "name": "Pool Plant Operators Course",
+      "category": "Aquatics",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of certificate showing name, date of completion and training provider.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "swim_teacher",
+      "name": "Swim Teacher Licence",
+      "category": "Learn to swim",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 3
+      },
+      "evidence": "Copy of swimming licence showing the swim teacher qualification and obtainment date.",
+      "evidence_documents": 1,
+      "unit_code": "SISSS00132",
+      "approved_providers": [
+        "AUSTSWIM – Teacher of Swimming & Water Safety (TSW)",
+        "Royal Life Saving – Swim Teacher Course",
+        "Swim Australia – Swim Australia Teacher (SAT)",
+        "AMPD – Swimming and Water Safety Teacher"
+      ],
+      "note": "Does not allow teaching babies & toddlers without the endorsement."
+    },
+    {
+      "id": "end_comp_strokes",
+      "name": "Swim Teacher – Competitive Strokes Endorsement",
+      "category": "Learn to swim",
+      "expiry": {
+        "type": "while_parent_current",
+        "parent": "swim_teacher"
+      },
+      "evidence": "Copy of swimming licence showing the Competitive Strokes endorsement.",
+      "evidence_documents": 1,
+      "unit_code": "SISSSWM001 / SISSSCO005 / SISCAQU020",
+      "approved_providers": [
+        "AUSTSWIM – Towards Competitive Strokes and Coaching (TCS)",
+        "Swim Australia – Swim Squad Fundamentals (SSF)",
+        "AMPD – Competitive Stroke Fundamentals"
+      ]
+    },
+    {
+      "id": "end_access_incl",
+      "name": "Swim Teacher – Access & Inclusion Endorsement",
+      "category": "Learn to swim",
+      "expiry": {
+        "type": "while_parent_current",
+        "parent": "swim_teacher"
+      },
+      "evidence": "Copy of swimming licence showing the Access & Inclusion endorsement.",
+      "evidence_documents": 1,
+      "unit_code": "SISCAQU028",
+      "approved_providers": [
+        "AUSTSWIM – Teacher of Aquatics – Access & Inclusion (TAI)",
+        "Royal Life Saving – Swim Teacher Extension: People with a Disability",
+        "Swim Australia – Teacher of Learners with Disability (LWD)"
+      ]
+    },
+    {
+      "id": "end_adults",
+      "name": "Swim Teacher – Adults Endorsement",
+      "category": "Learn to swim",
+      "expiry": {
+        "type": "while_parent_current",
+        "parent": "swim_teacher"
+      },
+      "evidence": "Copy of swimming licence showing the Adults endorsement.",
+      "evidence_documents": 1,
+      "approved_providers": [
+        "AUSTSWIM – Teacher of Adults (AD)"
+      ],
+      "note": "Provider should match the swim teacher licence provider."
+    },
+    {
+      "id": "end_babies",
+      "name": "Swim Teacher – Babies & Toddlers Endorsement",
+      "category": "Learn to swim",
+      "expiry": {
+        "type": "while_parent_current",
+        "parent": "swim_teacher"
+      },
+      "evidence": "Copy of swimming licence showing the Babies & Toddlers endorsement.",
+      "evidence_documents": 1,
+      "unit_code": "SISCAQU027",
+      "approved_providers": [
+        "AUSTSWIM – Teacher of Infant & Preschool Aquatics (INF)",
+        "Royal Life Saving – Swim Teacher Extension: Infant & Toddler",
+        "Swim Australia – Teacher of Babies & Toddlers (B&T)",
+        "AMPD – Babies & Toddlers"
+      ],
+      "note": "Provider should match the swim teacher licence provider."
+    },
+    {
+      "id": "swim_coach_licence",
+      "name": "Australian Swim Coach Licence",
+      "category": "Swim coaching",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Evidence of current Australian Swim Coach Licence.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "swim_coach_adv",
+      "name": "Australian Swim Coach Advanced Endorsement",
+      "category": "Swim coaching",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Evidence of current coaching qualification showing the Advanced Endorsement.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "swim_coach_perf",
+      "name": "Australian Swim Coach Performance Endorsement",
+      "category": "Swim coaching",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Evidence of current coaching qualification showing the Performance Endorsement.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "asc_ces",
+      "name": "ASC Community Coaching Essential Skills Course",
+      "category": "General coaching",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Evidence of completion confirming name and course completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "sia_annual",
+      "name": "SIA Annual Update",
+      "category": "Sport integrity",
+      "expiry": {
+        "type": "calendar_annual",
+        "expires_on": "01-01",
+        "grace_until": "01-30"
+      },
+      "evidence": "Copy of completion certificate showing name and date of completion.",
+      "evidence_documents": 1,
+      "note": "New course released each December; must be completed by 30 January."
+    },
+    {
+      "id": "sia_antidoping",
+      "name": "SIA Anti-Doping Fundamentals",
+      "category": "Sport integrity",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of completion certificate showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "sia_comp_manip",
+      "name": "SIA Competition Manipulation and Sport Betting",
+      "category": "Sport integrity",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of completion certificate showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "sia_coaches",
+      "name": "SIA Coaches Course",
+      "category": "Sport integrity",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of completion certificate showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "sia_safeguarding",
+      "name": "SIA Safeguarding Children & Young People in Sport",
+      "category": "Sport integrity",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of completion certificate showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "sia_whereabouts",
+      "name": "SIA Australia Whereabouts",
+      "category": "Sport integrity",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of completion certificate showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "tri_l1",
+      "name": "Aus Triathlon (Level 1) Foundation Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "tri_l2",
+      "name": "Aus Triathlon (Level 2) Development Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "tri_l3",
+      "name": "Aus Triathlon (Level 3) Performance Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "tri_l4",
+      "name": "Aus Triathlon (Level 4) High-Performance Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "auscyc_coach_l1",
+      "name": "AusCycling (Coach Level 1) Development Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course. Include discipline.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "auscyc_coach_l2",
+      "name": "AusCycling (Coach Level 2) Advanced Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "auscyc_inst_l0",
+      "name": "AusCycling (Instructor Level 0) AusBike Instructor",
+      "category": "Multisport",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course. Also evidence of AusCycling membership.",
+      "evidence_documents": 1,
+      "needs_membership": "AusCycling"
+    },
+    {
+      "id": "auscyc_inst_l1",
+      "name": "AusCycling (Instructor Level 1) Community Instructor",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "auscyc_inst_l2",
+      "name": "AusCycling (Instructor Level 2) Foundation Instructor",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course. Include discipline.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "auscyc_inst_l3",
+      "name": "AusCycling (Instructor Level 3) Development Instructor",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course. Include discipline.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "auscyc_inst_l4_mtb",
+      "name": "AusCycling (Instructor Level 4) Advanced Instructor MTB",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "auscyc_road_leader",
+      "name": "AusCycling Road Ride Leader",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Evidence of AusCycling accreditation confirming name and successful completion of the course.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "aa_youth_l1",
+      "name": "Australian Athletics (Level 1) Youth Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Evidence of accreditation confirming name and accreditation level/status.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "aa_dev_l2",
+      "name": "Australian Athletics (Level 2) Development Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Evidence of accreditation confirming name and accreditation level/status.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "aa_perf_l3",
+      "name": "Australian Athletics (Level 3) Performance Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Evidence of accreditation confirming name and accreditation level/status.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "aa_hp_l4",
+      "name": "Australian Athletics (Level 4) High-Performance Coach",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Evidence of accreditation confirming name and accreditation level/status.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "aa_rrc_l1",
+      "name": "Australian Athletics Recreational Running Coach (Level 1)",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Evidence of accreditation confirming name and accreditation level/status.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "aa_rrc_l2",
+      "name": "Australian Athletics Recreational Running Coach (Level 2)",
+      "category": "Multisport",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Evidence of accreditation confirming name and accreditation level/status.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "cert3_fitness",
+      "name": "Certificate III in Fitness",
+      "category": "Fitness",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of qualification showing name, qualification and training provider.",
+      "evidence_documents": 1,
+      "unit_code": "SIS30321"
+    },
+    {
+      "id": "cert4_fitness",
+      "name": "Certificate IV in Fitness",
+      "category": "Fitness",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of qualification showing name, qualification and training provider.",
+      "evidence_documents": 1,
+      "unit_code": "SIS40221"
+    },
+    {
+      "id": "asca_intro",
+      "name": "ASCA Intro Accreditation",
+      "category": "Fitness",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of ASCA accreditation showing name, accreditation level and date of last renewal.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "asca_l1",
+      "name": "ASCA Level 1 Accreditation",
+      "category": "Fitness",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of ASCA accreditation showing name, accreditation level and date of last renewal.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "asca_l2_assoc",
+      "name": "ASCA Level 2 Associate Accreditation",
+      "category": "Fitness",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of ASCA accreditation showing name, accreditation level and date of last renewal.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "asca_l2_prof",
+      "name": "ASCA Level 2 Professional Accreditation",
+      "category": "Fitness",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of ASCA accreditation showing name, accreditation level and date of last renewal.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "asca_l3_elite",
+      "name": "ASCA Level 3 Elite Accreditation",
+      "category": "Fitness",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of ASCA accreditation showing name, accreditation level and date of last renewal.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "asca_l3_master",
+      "name": "ASCA Level 3 Master Accreditation",
+      "category": "Fitness",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 1
+      },
+      "evidence": "Copy of ASCA accreditation showing name, accreditation level and date of last renewal.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "ta_trainee",
+      "name": "Tennis Australia Trainee Coach",
+      "category": "Tennis",
+      "expiry": {
+        "type": "membership_annual"
+      },
+      "evidence": "Copy of qualification showing name and date of completion, plus evidence of current Tennis Australia membership.",
+      "evidence_documents": 1,
+      "needs_membership": "Tennis Australia"
+    },
+    {
+      "id": "ta_dev_l1",
+      "name": "Tennis Australia Development Coach (Level 1)",
+      "category": "Tennis",
+      "expiry": {
+        "type": "membership_annual"
+      },
+      "evidence": "Copy of qualification showing name and date of completion, plus evidence of current Tennis Australia membership.",
+      "evidence_documents": 1,
+      "needs_membership": "Tennis Australia"
+    },
+    {
+      "id": "ta_club_l2",
+      "name": "Tennis Australia Club Professional Coach (Level 2)",
+      "category": "Tennis",
+      "expiry": {
+        "type": "membership_annual"
+      },
+      "evidence": "Copy of qualification showing name and date of completion, plus evidence of current Tennis Australia membership.",
+      "evidence_documents": 1,
+      "needs_membership": "Tennis Australia"
+    },
+    {
+      "id": "ta_perf_l3",
+      "name": "Tennis Australia Performance Coach (Level 3)",
+      "category": "Tennis",
+      "expiry": {
+        "type": "membership_annual"
+      },
+      "evidence": "Copy of qualification showing name and date of completion, plus evidence of current Tennis Australia membership.",
+      "evidence_documents": 1,
+      "needs_membership": "Tennis Australia"
+    },
+    {
+      "id": "marine_licence",
+      "name": "Marine Licence (QLD TMR)",
+      "category": "Rowing",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of licence showing name and date of birth.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "ra_l1",
+      "name": "Rowing Australia Coach Level 1",
+      "category": "Rowing",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "ra_l2",
+      "name": "Rowing Australia Coach Level 2",
+      "category": "Rowing",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "ra_l3",
+      "name": "Rowing Australia Coach Level 3",
+      "category": "Rowing",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "ra_l4",
+      "name": "Rowing Australia Coach Level 4",
+      "category": "Rowing",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "ra_riggers",
+      "name": "Rowing Australia Riggers Coach",
+      "category": "Rowing",
+      "expiry": {
+        "type": "years_from_issue",
+        "years": 4
+      },
+      "evidence": "Copy of accreditation showing name and date of completion.",
+      "evidence_documents": 1
+    },
+    {
+      "id": "gcc_annual_update",
+      "name": "GCC Annual Compliance Update",
+      "category": "Organisation-specific",
+      "expiry": {
+        "type": "org_managed_annual"
+      },
+      "evidence": "Completion recorded in ERM, or evidence of completion of the assigned update.",
+      "evidence_documents": 1,
+      "note": "Required once employed, not before starting. Org-specific: belongs to GCC/GSA, not the shared catalogue."
+    },
+    {
+      "id": "gcc_volunteers",
+      "name": "GCC Volunteers Course",
+      "category": "Organisation-specific",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of completion statement.",
+      "evidence_documents": 1,
+      "note": "Org-specific."
+    },
+    {
+      "id": "coffee",
+      "name": "Prepare & Serve Coffee",
+      "category": "Other",
+      "expiry": {
+        "type": "none"
+      },
+      "evidence": "Copy of certificate showing name, date of completion and training provider.",
+      "evidence_documents": 1
+    }
+  ],
+  "positions": [
+    {
+      "department": "Learn to Swim",
+      "name": "Swim School Co-ordinator",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "coffee"
+      ]
+    },
+    {
+      "department": "Learn to Swim",
+      "name": "Pool Deck & School Swimming Supervisor",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_teacher",
+        "pool_lifeguard",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "Learn to Swim",
+      "name": "LTS Instructor",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "swim_teacher",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "first_aid",
+        "pool_lifeguard"
+      ]
+    },
+    {
+      "department": "Learn to Swim",
+      "name": "LTS Instructor (+Endorsement)",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_teacher",
+        {
+          "any_of": [
+            "end_comp_strokes",
+            "end_access_incl",
+            "end_adults",
+            "end_babies"
+          ]
+        },
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "pool_lifeguard"
+      ]
+    },
+    {
+      "department": "Learn to Swim",
+      "name": "Swim School Admin Assistant",
+      "mandatory": [
+        "wwcc_paid",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "cpr"
+      ]
+    },
+    {
+      "department": "Learn to Swim",
+      "name": "General Services Assistant",
+      "mandatory": [
+        "wwcc_paid",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "cpr",
+        "first_aid"
+      ]
+    },
+    {
+      "department": "Learn to Swim",
+      "name": "Kiosk Assistant",
+      "mandatory": [
+        "wwcc_paid",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "cpr",
+        "coffee"
+      ]
+    },
+    {
+      "department": "Learn to Swim",
+      "name": "Lifeguard",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "pool_lifeguard",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [],
+      "notes": [
+        "Policy says 'Lifeguard Qualification'; mapped to Pool Lifeguard Qualification – confirm."
+      ]
+    },
+    {
+      "department": "Swim Squads",
+      "name": "Head Swim Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_coach_licence",
+        "swim_coach_adv",
+        "pool_plant",
+        "pool_lifeguard",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_comp_manip",
+        "sia_coaches",
+        "sia_safeguarding",
+        "sia_whereabouts",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "swim_coach_perf"
+      ]
+    },
+    {
+      "department": "Swim Squads",
+      "name": "Swim Coach & Aquatic Services",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_coach_licence",
+        "pool_plant",
+        "pool_lifeguard",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "Swim Squads",
+      "name": "Swim Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_coach_licence",
+        "pool_lifeguard",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "Swim Squads",
+      "name": "Assistant Swim Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_coach_licence",
+        "asc_ces",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "pool_lifeguard",
+        "pool_plant"
+      ]
+    },
+    {
+      "department": "Swim Squads",
+      "name": "Aquatics Services Assistant",
+      "mandatory": [
+        "wwcc_paid",
+        "pool_plant",
+        "pool_lifeguard",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "cpr"
+      ]
+    },
+    {
+      "department": "Multisport",
+      "name": "Head Coach Multisport",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "tri_l2",
+        "pool_lifeguard",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_comp_manip",
+        "sia_coaches",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "tri_l3",
+        "auscyc_inst_l1",
+        "aa_rrc_l1"
+      ]
+    },
+    {
+      "department": "Multisport",
+      "name": "Multisport Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "tri_l1",
+        "pool_lifeguard",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "swim_teacher",
+        "auscyc_inst_l1",
+        "aa_rrc_l1"
+      ],
+      "notes": [
+        "Policy lists desired 'LTS Instructor' (a position); mapped to Swim Teacher Licence – confirm."
+      ]
+    },
+    {
+      "department": "Multisport",
+      "name": "Assistant Multisport Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "tri_l1",
+        "asc_ces",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "swim_teacher",
+        "pool_lifeguard"
+      ],
+      "notes": [
+        "Desired 'LTS Instructor' mapped to Swim Teacher Licence – confirm."
+      ]
+    },
+    {
+      "department": "Fitness",
+      "name": "Athlete Development & Fitness Manager",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "cert4_fitness",
+        {
+          "any_of": [
+            "asca_l2_assoc",
+            "asca_l2_prof"
+          ]
+        },
+        "pool_lifeguard",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_comp_manip",
+        "sia_coaches",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "Fitness",
+      "name": "Fitness Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "cert4_fitness",
+        "asca_l1",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "pool_lifeguard"
+      ]
+    },
+    {
+      "department": "Fitness",
+      "name": "Assistant Fitness Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "cert3_fitness",
+        "asca_intro",
+        "asc_ces",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "pool_lifeguard"
+      ]
+    },
+    {
+      "department": "Fitness",
+      "name": "Junior Camp Assistant",
+      "mandatory": [
+        "wwcc_paid",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "cpr",
+        "first_aid",
+        "pool_lifeguard"
+      ]
+    },
+    {
+      "department": "Tennis",
+      "name": "Head Tennis Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        {
+          "any_of": [
+            "ta_club_l2",
+            "ta_perf_l3"
+          ]
+        },
+        "sia_annual",
+        "sia_antidoping",
+        "sia_comp_manip",
+        "sia_coaches",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "pool_lifeguard"
+      ]
+    },
+    {
+      "department": "Tennis",
+      "name": "Senior Tennis Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        {
+          "any_of": [
+            "ta_club_l2",
+            "ta_perf_l3"
+          ]
+        },
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "Tennis",
+      "name": "Tennis Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "ta_dev_l1",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "Tennis",
+      "name": "Junior Tennis Assistant",
+      "mandatory": [
+        "wwcc_paid",
+        "ta_trainee",
+        "asc_ces",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "cpr"
+      ]
+    },
+    {
+      "department": "Rowing",
+      "name": "GSA Rowing Coordinator",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "water_rescues",
+        "marine_licence",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "ra_l1"
+      ]
+    },
+    {
+      "department": "Rowing",
+      "name": "GSA Rowing Coach",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "water_rescues",
+        "marine_licence",
+        "ra_l1",
+        "asc_ces",
+        "sia_annual",
+        "sia_antidoping",
+        "sia_safeguarding",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "ra_l2",
+        "ra_riggers"
+      ]
+    },
+    {
+      "department": "Operations",
+      "name": "Director of GSA",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "pool_lifeguard",
+        {
+          "free_text": "Relevant sports coaching experience and a corresponding coaching qualification"
+        },
+        {
+          "free_text": "A relevant tertiary qualification"
+        },
+        "sia_annual",
+        "sia_antidoping",
+        "sia_comp_manip",
+        "sia_coaches",
+        "sia_safeguarding",
+        "sia_whereabouts",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "pool_plant"
+      ]
+    },
+    {
+      "department": "Operations",
+      "name": "GSA Admin Officer",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "first_aid"
+      ]
+    },
+    {
+      "department": "Operations",
+      "name": "GSA Sport Administrator",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "first_aid"
+      ]
+    },
+    {
+      "department": "Operations",
+      "name": "GSA Marketing Coordinator",
+      "mandatory": [
+        "wwcc_paid",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "Operations",
+      "name": "GSA Volunteer",
+      "mandatory": [
+        "wwcc_volunteer",
+        "gcc_volunteers",
+        "asc_ces"
+      ],
+      "desired": [],
+      "notes": [
+        "Volunteers doing coaching must also hold the coaching qualification required for the equivalent paid role."
+      ]
+    },
+    {
+      "department": "External",
+      "name": "External Aquatic Facilities Lead",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_teacher",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": []
+    },
+    {
+      "department": "External",
+      "name": "Kallangur LTS Instructor",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "swim_teacher",
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "first_aid",
+        "pool_lifeguard"
+      ]
+    },
+    {
+      "department": "External",
+      "name": "Kallangur LTS Instructor (+Endorsement)",
+      "mandatory": [
+        "wwcc_paid",
+        "cpr",
+        "first_aid",
+        "swim_teacher",
+        {
+          "any_of": [
+            "end_comp_strokes",
+            "end_access_incl",
+            "end_adults",
+            "end_babies"
+          ]
+        },
+        {
+          "qual": "gcc_annual_update",
+          "when": "once_employed"
+        }
+      ],
+      "desired": [
+        "pool_lifeguard"
+      ],
+      "notes": [
+        "Part 1 calls this 'LTS Instructor (+Endorsement)'; named as in Part 2 to avoid a duplicate."
+      ]
+    }
+  ]
+}
