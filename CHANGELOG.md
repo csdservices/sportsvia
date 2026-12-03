@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.3.1 – 3 December 2026
+- **My organisations** (staff app) shows each organisation's logo, name, the
+  date you linked, and a stripe in its brand colour. The "My organisations" row
+  on Me shows their logos too.
+
 ## v0.3 – 3 December 2026
 Organisations make the portal their own.
 - **Branding:** owners and admins choose an accent colour (12 presets or any

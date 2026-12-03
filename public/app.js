@@ -733,8 +733,9 @@ function viewOrgs() {
   show(`
     ${topbar('My organisations', '#/me')}
     ${s.invitations.map(invitationCard).join('')}
-    ${s.organisations.map((org) => `<section class="glass card">
-      <h2>${esc(org.orgName)}</h2>
+    ${s.organisations.map((org) => `<section class="glass card org-card" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
+      <div class="org-head">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="${esc(org.orgName)} logo" class="org-logo-lg">` : `<span class="org-logo-lg mono">${esc(org.orgName.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`}
+        <div class="grow"><h2 style="margin:0">${esc(org.orgName)}</h2><div class="meta">Linked since ${esc(fmt((org.since || '').slice(0, 10)))}</div></div></div>
       ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.department)} · since ${fmt(r.startDate)}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
       <p class="small muted">They can see: ${esc(org.visibleQualTypes.map((id) => s.records.find((x) => x.qualTypeId === id)?.name).filter(Boolean).join(', ') || 'nothing yet')}.</p>
       <button class="link-btn" data-leave="${esc(org.membershipId)}">Unlink from ${esc(org.orgName)}</button>
@@ -776,7 +777,7 @@ function viewProfile() {
         <li><a class="row" href="/privacy.html"><div class="grow"><div class="title">Privacy Policy</div><div class="meta">Version 1 · 3 December 2026</div></div>${icon('chev', 18)}</a></li></ul>
     </section>
     <section class="glass card"><ul class="list">
-      <li><a class="row" href="#/orgs"><div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
+      <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
       <li id="orgapp" hidden><a class="row" href="/org/"><div class="grow"><div class="title">Organisation app</div><div class="meta">Members, approvals and reports</div></div>${icon('chev', 18)}</a></li>
       ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
