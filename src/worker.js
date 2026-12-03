@@ -569,7 +569,7 @@ async function orgApi(request, env, person, orgId, p) {
     needManage();
     const body = await request.json();
     const accent = body.accent === null || body.accent === '' ? null : String(body.accent || '').toLowerCase();
-    if (accent !== null && !/^#[0-9a-f]{6}$/.test(accent)) throw new HttpError(400, 'Please choose a colour');
+    if (accent !== null && !ACCENTS.includes(accent)) throw new HttpError(400, 'Please choose one of the colours');
     await run(db, 'UPDATE organisations SET accent_color = ? WHERE id = ?', accent, orgId);
     await audit(db, person.id, 'org_branding', 'organisation', orgId, { accent });
     return json({ ok: true });
@@ -886,6 +886,9 @@ async function saveRequirements(db, positionId, requirements) {
     ...requirements.map((r, i) => db.prepare('INSERT INTO position_requirements (position_id, level, rule, sort_order) VALUES (?, ?, ?, ?)').bind(positionId, r.level, JSON.stringify(r.rule), i)),
   ]);
 }
+
+// The six branding colours organisations can choose (Blue, Light green, Light blue, Red, Orange, Yellow)
+const ACCENTS = ['#1e66f5', '#c8f55a', '#4cc3ff', '#e5392d', '#f08c2e', '#f5c400'];
 
 function cleanTraining(body) {
   const name = String(body.name || '').trim().slice(0, 100);

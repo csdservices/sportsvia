@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.4.3 – 3 December 2026
+- **Simpler branding colours:** organisations choose from six named colours
+  (Blue, Light green, Light blue, Red, Orange, Yellow). The custom colour picker
+  is gone, and the server only accepts these six. Light green is the SportsVIA
+  default.
+
 ## v0.4.2 – 3 December 2026
 - **"Compliant" replaces "Cleared"** everywhere: the staff app (home circle,
   role badges, Digital ID), the organisation portal and the scan page
@@ -44,8 +50,7 @@ Three kinds of requirement: qualifications, staff training and desirable items.
 
 ## v0.3 – 3 December 2026
 Organisations make the portal their own.
-- **Branding:** owners and admins choose an accent colour (12 presets or any
-  custom colour) and upload a logo (PNG, JPEG or WebP; SVG refused for safety).
+- **Branding:** owners and admins choose an accent colour and upload a logo (PNG, JPEG or WebP; SVG refused for safety).
   The portal uses the organisation's logo, name and colour, with "Powered by
   SportsVIA" at the bottom. Text colours are adjusted automatically so they stay
   readable. Compliance colours never change. The logo also appears on staff

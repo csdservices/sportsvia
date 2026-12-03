@@ -150,7 +150,10 @@
     .comp-sub { font-size: 15px; font-weight: 700; margin-top: 6px; opacity: .9; }
     .comp-pct { text-align: right; } .comp-pct .n { font-size: 36px; font-weight: 900; line-height: 1; } .comp-pct .l { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; opacity: .8; }
     .comp-banner.mini { padding: 10px 14px; gap: 10px; border-radius: 16px; margin-bottom: 12px; } .comp-banner.mini .comp-badge { width: 34px; height: 34px; } .comp-banner.mini .comp-word { font-size: 16px; }
-    .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+    .sw-named { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 48px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--text); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .sw-named span { width: 26px; height: 26px; border-radius: 13px; flex: none; border: 2px solid rgba(255,255,255,.3); }
+    .sw-named.on { border-color: #fff; background: rgba(255,255,255,.16); box-shadow: 0 0 0 2px rgba(255,255,255,.5); }
     .sw { width: 40px; height: 40px; border-radius: 20px; border: 2px solid rgba(255,255,255,.25); cursor: pointer; padding: 0; }
     .sw.on { outline: 3px solid #fff; outline-offset: 2px; }
     .sw.custom { display: flex; align-items: center; justify-content: center; background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); color: #fff; font-weight: 900; font-size: 20px; position: relative; text-shadow: 0 1px 3px #000; }

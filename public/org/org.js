@@ -541,7 +541,8 @@ async function generate() {
 }
 
 // ------------------------------------------------------------ branding settings
-const SWATCHES = ['#c8f55a', '#2f9e44', '#12b5a6', '#1e66f5', '#3b2fc9', '#7b3fe4', '#d6336c', '#e8590c', '#f2b705', '#0b3d91', '#8b1a1a', '#1f2937'];
+// Keep it simple: six colours. Must match ACCENTS in src/worker.js.
+const SWATCHES = [['#1e66f5', 'Blue'], ['#c8f55a', 'Light green'], ['#4cc3ff', 'Light blue'], ['#e5392d', 'Red'], ['#f08c2e', 'Orange'], ['#f5c400', 'Yellow']];
 function drawSettings() {
   const o = currentOrg();
   let accent = o.accent || DEFAULT_ACCENT, logoFile = null, removeLogo = false;
@@ -558,9 +559,7 @@ function drawSettings() {
           <button class="btn ghost" id="logorm" ${o.logoUrl ? '' : 'hidden'}>Remove</button></div></div>
         <h2 style="margin-top:22px">Accent colour</h2>
         <p class="small muted">Used for buttons, links and highlights. Compliance colours stay green, amber and red so status always reads the same.</p>
-        <div class="swatches">${SWATCHES.map((c) => `<button class="sw" data-c="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}
-          <label class="sw custom" title="Custom colour" aria-label="Custom colour"><input type="color" id="custom" value="${esc(accent)}">+</label></div>
-        <div class="small muted" style="margin-top:8px">Selected: <b id="hexout"></b> · <button class="link" id="reset">Use SportsVIA green</button></div>
+        <div class="swatches">${SWATCHES.map(([c, n]) => `<button class="sw-named" data-c="${c}" aria-label="${n}"><span style="background:${c}"></span>${n}</button>`).join('')}</div>
       </section>
       <section class="glass panel"><h2>Preview</h2>
         <div class="preview" id="preview"></div>
@@ -570,8 +569,7 @@ function drawSettings() {
       <button class="btn" id="savebrand">Save</button></section>`;
   const draw = () => {
     const p = palette(accent);
-    document.getElementById('hexout').textContent = accent.toUpperCase();
-    for (const b of main.querySelectorAll('.sw[data-c]')) b.classList.toggle('on', b.dataset.c === accent);
+    for (const b of main.querySelectorAll('.sw-named')) { b.classList.toggle('on', b.dataset.c === accent); b.setAttribute('aria-pressed', b.dataset.c === accent); }
     const logoSrc = removeLogo ? null : logoFile ? URL.createObjectURL(logoFile) : o.logoUrl;
     document.getElementById('logoprev').innerHTML = logoSrc ? `<img src="${esc(logoSrc)}" alt="Your logo">` : `<span class="org-mono big">${esc(initialsOf(o.name))}</span>`;
     document.getElementById('logorm').hidden = !logoSrc;
@@ -583,9 +581,7 @@ function drawSettings() {
           <button class="btn" tabindex="-1">Invite someone</button> <a style="color:${p.text};font-weight:700;font-size:13px">A link</a></div></div>`;
   };
   draw();
-  for (const b of main.querySelectorAll('.sw[data-c]')) b.onclick = () => { accent = b.dataset.c; draw(); };
-  document.getElementById('custom').oninput = (e) => { accent = e.target.value; draw(); };
-  document.getElementById('reset').onclick = () => { accent = DEFAULT_ACCENT; draw(); };
+  for (const b of main.querySelectorAll('.sw-named')) b.onclick = () => { accent = b.dataset.c; draw(); };
   document.getElementById('logofile').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try { logoFile = await shrinkLogo(f); removeLogo = false; draw(); } catch (err) { flash(err.message, 'bad'); }

@@ -450,6 +450,7 @@ test('pilot mode: only listed emails get an on-screen sign-in link', async () =>
 const png = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])], 'logo.png', { type: 'image/png' });
 test('organisations brand their portal with a colour and logo', async () => {
   assert.equal((await post('/api/org/gsa/settings', owner, { accent: 'blue' })).status, 400);
+  assert.equal((await post('/api/org/gsa/settings', owner, { accent: '#123456' })).status, 400, 'only the six colours');
   assert.equal((await post('/api/org/gsa/settings', approver, { accent: '#1e66f5' })).status, 403, 'approvers cannot change branding');
   assert.equal((await post('/api/org/gsa/settings', owner, { accent: '#1E66F5' })).status, 200);
   const svgFd = new FormData(); svgFd.append('logo', new File(['<svg onload="alert(1)"/>'], 'x.svg', { type: 'image/svg+xml' }));
