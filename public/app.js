@@ -780,12 +780,30 @@ function viewOrgs() {
 }
 
 // ------------------------------------------------------------ profile
+// What this person is in SportsVIA, shown under their name: their access to run
+// organisations (or parts of them), or otherwise the roles they hold as staff.
+const KIND_WORD = { site: 'Site', sport: 'Sport', club: 'Club' };
+const ACCESS_WORD = { owner: 'owner', admin: 'admin', approver: 'approver' };
+function myRoleBadges(orgAccess) {
+  const badges = [];
+  if (me.person.isAdmin) badges.push(['god', 'SportsVIA admin']);
+  for (const o of orgAccess) {
+    const level = o.unitKind ? KIND_WORD[o.unitKind] : 'Organisation';
+    badges.push(['admin', `${level} ${ACCESS_WORD[o.role]} · ${o.scopeName || o.name}`]);
+  }
+  if (!badges.length) {
+    for (const org of me.organisations) for (const r of org.roles.filter((x) => !x.ended)) badges.push(['staff', `${r.positionName} · ${r.place || org.orgName}`]);
+  }
+  if (!badges.length) badges.push(['staff', 'Personal passport']);
+  return badges.map(([k, t]) => `<span class="role-badge ${k}">${esc(t)}</span>`).join('');
+}
 function viewProfile() {
   const p = me.person;
   show(`
     <div class="topbar"><h1 style="text-align:left;font-size:24px;font-weight:800">Me</h1></div>
     <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
-      <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div></section>
+      <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
+        <div class="role-badges" id="myroles">${myRoleBadges([])}</div></div></section>
     <section class="glass card" id="details">
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Your details</h2><button class="link-btn" id="editname">Edit</button></div>
       <ul class="list">
@@ -823,7 +841,10 @@ function viewProfile() {
     try { await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: nf.g.value, familyName: nf.f.value, phone: nf.phone.value }) }); await refresh(); toast('Details saved'); render(); }
     catch (e) { document.getElementById('nameout').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
-  api('/my-organisations').then((o) => { if (o.length) document.getElementById('orgapp').hidden = false; }).catch(() => {});
+  api('/my-organisations').then((o) => {
+    if (o.length) document.getElementById('orgapp').hidden = false;
+    const el = document.getElementById('myroles'); if (el) el.innerHTML = myRoleBadges(o);
+  }).catch(() => {});
   document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); me = null; types = null; go('#/login'); };
 }
 

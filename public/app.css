@@ -331,3 +331,9 @@ nav.tabbar[hidden] { display: none; }
 .act.bad { background: var(--bad); color: var(--bad-ink); }
 .act.none { background: rgba(255, 255, 255, 0.16); color: var(--text); border: 1px solid var(--line); }
 .act:active { transform: scale(0.97); }
+
+/* Who you are in SportsVIA, under your name on Me */
+.role-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.role-badge { font-size: 12px; font-weight: 800; padding: 5px 10px; border-radius: 999px; background: rgba(255,255,255,0.12); color: var(--text); }
+.role-badge.god { background: var(--ok); color: var(--ok-ink); }
+.role-badge.admin { background: rgba(76,195,255,0.22); color: #bfeaff; }
