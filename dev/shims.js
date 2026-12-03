@@ -26,7 +26,13 @@ export function d1(file = ':memory:', { migrations } = {}) {
     all: async () => ({ results: db.prepare(sql).all(...args).map((r) => ({ ...r })) }),
     run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; },
   });
-  return { prepare: (sql) => stmt(sql), batch: async (list) => Promise.all(list.map((s) => s.run())), exec: async (sql) => db.exec(sql), _raw: db };
+  // Like D1, a batch runs as one transaction: all statements or none
+  const batch = async (list) => {
+    db.exec('BEGIN');
+    try { const out = []; for (const s of list) out.push(await s.run()); db.exec('COMMIT'); return out; }
+    catch (e) { db.exec('ROLLBACK'); throw e; }
+  };
+  return { prepare: (sql) => stmt(sql), batch, exec: async (sql) => db.exec(sql), _raw: db };
 }
 
 export function r2(dir) {

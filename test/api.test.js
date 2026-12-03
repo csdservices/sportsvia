@@ -11,7 +11,7 @@ import { d1, r2 } from '../dev/shims.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const env = {
-  DB: d1(':memory:', { migrations: join(root, 'migrations') }),
+  DB: d1(':memory:'),
   DOCS: r2(mkdtempSync(join(tmpdir(), 'sv-docs-'))),
   ASSETS: { fetch: async () => new Response('asset') },
   AUTH_MODE: 'dev', ID_SECRET: 'test-secret', ADMIN_EMAILS: 'admin@example.com',

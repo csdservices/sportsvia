@@ -4,6 +4,7 @@
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords } from './data.js';
 import { reportOptions, buildReport } from './report.js';
+import { ensureMigrated } from './migrate.js';
 import { renderVerifyPage } from './verify-page.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -30,6 +31,7 @@ async function route(request, env) {
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method;
+  if (pathname.startsWith('/api/') || pathname.startsWith('/auth/') || pathname.startsWith('/v/')) await ensureMigrated(env.DB);
 
   if (pathname.startsWith('/api/')) {
     // Block cross-site form posts: state-changing calls must come from our own pages

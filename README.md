@@ -56,10 +56,8 @@ Sign-in links appear on screen while `AUTH_MODE` is `dev`.
 ## Put it online (Cloudflare)
 1. **Database**: Cloudflare dashboard → Storage & Databases → D1 → Create, named `sportsvia`. Copy its Database ID into `wrangler.toml`.
 2. **File storage**: R2 → Create bucket `sportsvia-documents`, location hint **Oceania**.
-3. **App**: Workers & Pages → Create → Import a repository → `csdservices/sportsvia`. Set the deploy command to
-   `npx wrangler d1 migrations apply sportsvia --remote && npx wrangler deploy`
-   so database updates run before each release.
-4. **Settings → Variables and Secrets**: add a secret `ID_SECRET` (long random text), and set `ADMIN_EMAILS` to your email.
-5. **Email sign-in (later)**: create a Resend account, verify your domain, add the secret `RESEND_API_KEY`, set `MAIL_FROM`, and change `AUTH_MODE` to `email`.
+3. **App**: Workers & Pages → Create → Import a repository → `csdservices/sportsvia`, project name `sportsvia`. Keep the default build settings and the default API token.
+4. **Settings → Variables and Secrets**: add a secret `ID_SECRET` (long random text).
+5. **Email sign-in (later)**: create a Resend account, verify your domain, add the secret `RESEND_API_KEY`, set `MAIL_FROM` in `wrangler.toml`, and change `AUTH_MODE` to `email`.
 
-Every push to `main` then deploys automatically.
+The app sets up and updates its own database: the first request after each deploy applies any new file in `migrations/` (see `src/migrate.js`). After adding a migration, run `npm run build:migrations`. Every push to `main` then deploys automatically.
