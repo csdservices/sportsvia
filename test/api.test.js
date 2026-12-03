@@ -24,13 +24,14 @@ const call = (path, { cookie, method = 'GET', json, form, headers = {} } = {}) =
 const get = async (path, cookie) => (await call(path, { cookie })).json();
 const post = (path, cookie, json) => call(path, { cookie, method: 'POST', json });
 
-async function signIn(email, given, family) {
+async function signIn(email, given, family, { notice = true } = {}) {
   const r = await (await post('/api/auth/request', null, { email })).json();
   const u = new URL(r.devLink);
   const v = await call(u.pathname + u.search);
   assert.equal(v.status, 302);
   const cookie = v.headers.get('set-cookie').split(';')[0];
   if (given) await post('/api/profile', cookie, { givenName: given, familyName: family });
+  if (notice) assert.equal((await post('/api/data-notice', cookie, {})).status, 200);
   return cookie;
 }
 const jpg = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], 'card.jpg', { type: 'image/jpeg' });
@@ -67,6 +68,7 @@ test('no session -> 401', async () => {
 // ---------------------------------------------------------------- free passport
 test('a free user has a passport, no organisation and no compliance verdict', async () => {
   await post('/api/profile', sam, { givenName: 'Sam', familyName: 'Taylor' });
+  await post('/api/data-notice', sam, {});
   const me = await get('/api/me', sam);
   assert.equal(me.overall, null);
   assert.deepEqual(me.organisations, []);
@@ -308,4 +310,17 @@ test('the app reports its version', async () => {
   const c = await (await call('/api/config')).json();
   assert.match(c.version, /^\d+\.\d+(\.\d+)?$/);
   assert.equal(c.appName, 'SportsVIA Passport');
+});
+
+// ---------------------------------------------------------------- data notice
+test('nothing is stored or shared until the person agrees to the data notice', async () => {
+  const kit = await signIn('kit@example.com', 'Kit', 'New', { notice: false });
+  let me = await get('/api/me', kit);
+  assert.equal(me.person.dataNoticeAt, null);
+  const fd = new FormData();
+  fd.append('qualTypeId', 'cpr'); fd.append('files', jpg());
+  assert.equal((await call('/api/records', { cookie: kit, method: 'POST', form: fd })).status, 409);
+  assert.equal((await post('/api/data-notice', kit, {})).status, 200);
+  me = await get('/api/me', kit);
+  assert.ok(me.person.dataNoticeAt);
 });

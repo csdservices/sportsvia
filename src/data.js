@@ -1,3 +1,4 @@
+import { DATA_NOTICE_VERSION } from './version.js';
 // Database access and the views built on top of the compliance engine.
 import { evaluatePerson, recordState } from './engine.js';
 import { parseJSON, todayBrisbane } from './util.js';
@@ -178,6 +179,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
 export const publicPerson = (p) => ({
   id: p.id, publicId: p.public_id, email: p.email, givenName: p.given_name, familyName: p.family_name, phone: p.phone || null,
   isAdmin: !!p.is_platform_admin, needsProfile: !p.given_name || !p.family_name,
+  dataNoticeAt: p.data_notice_version === DATA_NOTICE_VERSION ? p.data_notice_at : null,
 });
 
 export { recordState };

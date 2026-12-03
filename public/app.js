@@ -34,6 +34,8 @@ const I = {
   plus: '<path d="M12 5v14M5 12h14"/>', shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', back: '<path d="m15 5-7 7 7 7"/>',
   chev: '<path d="m9 5 7 7-7 7"/>', qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
 };
 const icon = (name, size = 20, sw = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[name]}</svg>`;
@@ -126,6 +128,7 @@ async function render() {
       try { me = await api('/me'); } catch { return; }
     }
     if (me.person.needsProfile) return viewWelcome();
+    queueMicrotask(ensureDataNotice);
     switch (parts[0]) {
       case undefined: return viewHome();
       case 'id': return viewId();
@@ -185,6 +188,54 @@ function confirmSheet({ title, text, ok = 'Confirm', danger = false }) {
   });
 }
 
+// ------------------------------------------------------------ data notice
+// Shown once to everyone (and again if the wording changes). Re-readable from Profile.
+const DATA_POINTS = [
+  ['lock', 'Your passport is yours', 'What you add here is stored in your SportsVIA Passport, under your control. You choose what to upload, and you can keep using it even if you never join an organisation.'],
+  ['check', 'SportsVIA checks what you upload', 'SportsVIA reviewers, helped by automated assistants, look at your documents to confirm they’re genuine and current. A person makes the final decision.'],
+  ['link', 'Organisations see only what they need', 'When you accept an invitation, that organisation can see your name, email, mobile and the qualifications its roles require or desire — nothing else in your passport. You choose whether to accept each one.'],
+  ['doc', 'Linked organisations keep records', 'Once linked, the organisation holds copies of what it reviews as part of its own records and can include them in reports, such as Blue Card checks. If you unlink, it keeps those copies for 7 years, then they expire.'],
+  ['qr', 'Your Digital ID shows a summary', 'Anyone who scans your live QR code sees your name, roles and verified qualifications — not your documents.'],
+];
+function dataNoticeSheet({ required = false } = {}) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sheet-backdrop';
+    const agreed = me?.person?.dataNoticeAt;
+    wrap.innerHTML = `<div class="sheet glass tall" role="dialog" aria-modal="true" aria-labelledby="dn-t">
+      <div class="label">Before you start</div>
+      <h2 id="dn-t">Your passport, your data</h2>
+      <ul class="dn-list">${DATA_POINTS.map(([ic, t, d]) => `<li><span class="dn-ic">${icon(ic, 18)}</span><div><strong>${esc(t)}</strong><p>${esc(d)}</p></div></li>`).join('')}</ul>
+      ${required
+        ? `<p class="small" style="margin-top:14px"><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--ok);font-weight:700">Read the full Privacy Policy</a></p>
+           <label class="check" style="margin-top:10px"><input type="checkbox" id="dn-ok"> I agree to SportsVIA storing and sharing my information as described here and in the Privacy Policy.</label>
+           <button class="btn block" id="dn-go" disabled style="margin-top:12px">Agree and continue</button><div id="dn-out"></div>`
+        : `<p class="small" style="margin-top:14px"><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--ok);font-weight:700">Read the full Privacy Policy</a></p>${agreed ? `<p class="small muted" style="margin-top:8px">You agreed on ${esc(fmt(agreed.slice(0, 10)))}.</p>` : ''}<button class="btn ghost block" id="dn-close" style="margin-top:12px">Close</button>`}
+    </div>`;
+    const done = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); resolve(); };
+    document.body.appendChild(wrap);
+    if (!required) {
+      wrap.onclick = (e) => { if (e.target === wrap) done(); };
+      wrap.querySelector('#dn-close').onclick = done;
+      return;
+    }
+    const box = wrap.querySelector('#dn-ok'), go = wrap.querySelector('#dn-go');
+    box.onchange = () => { go.disabled = !box.checked; };
+    go.onclick = async () => {
+      go.disabled = true;
+      try { await api('/data-notice', { method: 'POST', body: '{}' }); await refresh(); done(); }
+      catch (e) { go.disabled = false; wrap.querySelector('#dn-out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+    };
+  });
+}
+let noticeOpen = false;
+async function ensureDataNotice() {
+  if (noticeOpen || !me || me.person.needsProfile || me.person.dataNoticeAt) return;
+  noticeOpen = true;
+  await dataNoticeSheet({ required: true });
+  noticeOpen = false;
+}
+
 const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a><h1>${esc(title)}</h1><span class="spacer"></span></div>`;
 async function refresh() { me = await api('/me'); }
 
@@ -202,6 +253,7 @@ function viewLogin(params) {
       <div id="out"></div>
     </form>
     <p class="center muted small">No password needed. We’ll email you a link that signs you in.</p>
+    <p class="center small"><a href="/privacy.html" style="color:var(--muted)">Privacy Policy</a></p>
     <p class="center small" style="color:var(--faint);margin-top:28px">v${esc(config.version || '')}</p>`, { nav: false });
   const f = document.getElementById('f');
   f.onsubmit = async (ev) => {
@@ -324,6 +376,13 @@ function invitationCard(inv) {
 }
 function bindInvitations() {
   for (const b of document.querySelectorAll('[data-inv]')) b.onclick = async () => {
+    if (b.dataset.act === 'accept') {
+      const inv = me.invitations.find((i) => String(i.id) === b.dataset.inv);
+      const ok = await confirmSheet({ title: `Share with ${inv?.orgName || 'this organisation'}?`,
+        text: `They’ll see your name, email, mobile and ${inv?.willSee.length ? inv.willSee.join(', ') : 'the qualifications their roles need'}. Once linked, they keep copies of what they review as part of their records, for 7 years after you leave.`,
+        ok: 'Accept and share' });
+      if (!ok) return;
+    }
     b.disabled = true;
     try { await api(`/memberships/${b.dataset.inv}/${b.dataset.act}`, { method: 'POST' }); await refresh(); types = null; render(); }
     catch (e) { b.disabled = false; toast(e.message, 'bad'); return; }
@@ -542,7 +601,11 @@ async function viewAdd(typeId) {
       ${t.expiryType === 'membership_annual' ? `<label class="field">${esc(t.needsMembership)} membership expires<input type="date" name="membershipExpiry" required></label>` : ''}
       ${t.allowsProvisional ? `<label class="check"><input type="checkbox" id="prov"> I have an approval email, but my card hasn’t arrived yet. I’ve uploaded the email.</label>` : ''}
       <label class="field">Anything else we should know? <span class="hint">optional</span><textarea name="note" rows="2" maxlength="500"></textarea></label>
-      <button class="btn block" style="margin-top:18px">Submit for verification</button>
+      <div class="notice submit-note">
+        <p>${icon('shield', 15)} <span>This qualification will be reviewed by SportsVIA and automated assistants. It will also be seen by any organisation linked to your profile that needs it for a role.</span></p>
+        <p>${icon('lock', 15)} <span>By submitting, you agree to share this information with SportsVIA in line with our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></p>
+      </div>
+      <button class="btn block" style="margin-top:14px">Agree and submit</button>
       <div id="out"></div>
     </form>`);
   const f = document.getElementById('f');
@@ -680,6 +743,11 @@ function viewProfile() {
       <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your mobile number so they can contact you.</p>
       <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
     </form>
+    <section class="glass card"><h2>Your data</h2>
+      <p class="small muted" style="margin:0 0 6px">Your passport is stored by you. Organisations you link to see only what their roles need, and keep copies of what they review for 7 years after you leave.</p>
+      <ul class="list"><li><button class="row link-row" id="readnotice"><div class="grow"><div class="title">How your information is stored and shared</div><div class="meta">${me.person.dataNoticeAt ? `Agreed ${esc(fmt(me.person.dataNoticeAt.slice(0, 10)))}` : 'Not agreed yet'}</div></div>${icon('chev', 18)}</button></li>
+        <li><a class="row" href="/privacy.html"><div class="grow"><div class="title">Privacy Policy</div><div class="meta">Version 1 · 3 December 2026</div></div>${icon('chev', 18)}</a></li></ul>
+    </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs"><div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
       <li id="orgapp" hidden><a class="row" href="/org/"><div class="grow"><div class="title">Organisation app</div><div class="meta">Members, approvals and reports</div></div>${icon('chev', 18)}</a></li>
@@ -687,6 +755,7 @@ function viewProfile() {
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
+  document.getElementById('readnotice').onclick = () => dataNoticeSheet();
   const nf = document.getElementById('namef');
   document.getElementById('editname').onclick = () => { nf.hidden = false; document.getElementById('details').hidden = true; nf.g.focus(); };
   document.getElementById('cancelname').onclick = () => { nf.hidden = true; document.getElementById('details').hidden = false; };

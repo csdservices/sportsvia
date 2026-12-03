@@ -5,7 +5,7 @@ import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie,
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { ensureMigrated } from './migrate.js';
-import { VERSION, APP_NAME } from './version.js';
+import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -80,6 +80,12 @@ async function api(request, env, url) {
       if (phone === false) throw new HttpError(400, 'Please check your phone number, e.g. 0412 345 678');
     }
     await run(db, 'UPDATE people SET given_name = ?, family_name = ?, phone = ? WHERE id = ?', given, family, phone, person.id);
+    return json({ ok: true });
+  }
+
+  if (p === '/data-notice' && m === 'POST') {
+    await run(db, "UPDATE people SET data_notice_version = ?, data_notice_at = datetime('now') WHERE id = ?", DATA_NOTICE_VERSION, person.id);
+    await audit(db, person.id, 'data_notice_agreed', 'person', person.id, { version: DATA_NOTICE_VERSION });
     return json({ ok: true });
   }
 
@@ -208,6 +214,7 @@ async function api(request, env, url) {
 // ------------------------------------------------------------------ records
 async function createRecord(request, env, person) {
   const db = env.DB;
+  if (person.data_notice_version !== DATA_NOTICE_VERSION) throw new HttpError(409, 'Please read and agree to the data notice first');
   const form = await request.formData();
   const get = (k) => { const v = form.get(k); return typeof v === 'string' && v.trim() ? v.trim() : null; };
   const typeId = get('qualTypeId');
@@ -364,6 +371,7 @@ async function respondToMembership(env, person, id, action) {
     return json({ ok: true });
   }
   if (mem.status !== 'invited') throw new HttpError(400, 'This invitation has already been answered');
+  if (action === 'accept' && person.data_notice_version !== DATA_NOTICE_VERSION) throw new HttpError(409, 'Please read and agree to the data notice first');
   if (action === 'decline') {
     await run(db, "UPDATE memberships SET status = 'declined', person_id = ?, responded_at = datetime('now') WHERE id = ?", person.id, id);
     await audit(db, person.id, 'invitation_declined', 'membership', id, { orgId: mem.org_id });

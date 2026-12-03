@@ -294,3 +294,16 @@ nav.tabbar a.add { width: 56px; height: 56px; border-radius: 28px; background: r
 @media (prefers-reduced-motion: reduce) { .qr.live::before, #bigqr-code.live::before { animation: none; } }
 
 nav.tabbar[hidden] { display: none; }
+
+/* data notice */
+.sheet.tall { max-height: 88vh; overflow-y: auto; }
+.dn-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; }
+.dn-list li { display: flex; gap: 12px; align-items: flex-start; }
+.dn-list strong { font-size: 14px; }
+.dn-list p { color: var(--muted); font-size: 13px !important; margin-top: 2px !important; }
+.dn-ic { flex: none; width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; background: rgba(200, 245, 90, 0.14); color: var(--ok); }
+.submit-note { margin-top: 18px; display: grid; gap: 8px; }
+.submit-note p { display: flex; gap: 8px; align-items: flex-start; margin: 0; line-height: 1.45; }
+.submit-note svg { flex: none; margin-top: 2px; }
+.submit-note a { color: var(--ok); font-weight: 700; }
+.link-row { width: 100%; background: none; border: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }

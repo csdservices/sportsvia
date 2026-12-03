@@ -4,6 +4,18 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.1.1 – 3 December 2026
+- **Data notice:** a one-time popup, "Your passport, your data", that everyone
+  must agree to before uploading or accepting an invitation. The agreement and
+  its version are recorded. Changing `DATA_NOTICE_VERSION` asks everyone again.
+- **Privacy Policy** at `/privacy.html` (version 1, draft for legal review),
+  including the automated-decision disclosure required from 10 December 2026.
+  Linked from sign-in, the popup, the submit screen and Profile.
+- **Reminders:** the submit screen says who reviews and sees a qualification,
+  and that submitting means agreeing to the Privacy Policy ("Agree and submit").
+  Accepting an invitation now confirms what will be shared. Profile has a
+  "Your data" section.
+
 ## v0.1 – 3 December 2026
 First version online.
 - **SportsVIA Passport (staff app):** free sign-up with email sign-in links
