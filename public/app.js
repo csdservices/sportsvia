@@ -280,7 +280,7 @@ function invitationCard(inv) {
     <div class="label">Invitation</div>
     <div style="font-size:17px;font-weight:800;margin-top:4px">${esc(inv.orgName)} wants to link with you</div>
     ${inv.positions.length ? `<div class="small muted" style="margin-top:4px">Role${inv.positions.length > 1 ? 's' : ''}: <strong style="color:var(--text)">${esc(inv.positions.join(', '))}</strong></div>` : ''}
-    <div class="notice"><strong>They’ll be able to see:</strong> ${inv.willSee.length ? esc(inv.willSee.join(', ')) : 'nothing until a role is assigned'}.<br>Nothing else in your passport is shared.</div>
+    <div class="notice"><strong>They’ll be able to see:</strong> ${inv.willSee.length ? esc(inv.willSee.join(', ')) : 'nothing until a role is assigned'}.<br>Nothing else in your passport is shared. If you unlink later, they keep copies of what they’ve already approved for 7 years, as part of their records.</div>
     <div class="two" style="margin-top:12px"><button class="btn ghost" data-inv="${esc(inv.id)}" data-act="decline">Decline</button><button class="btn" data-inv="${esc(inv.id)}" data-act="accept">Accept</button></div>
   </section>`;
 }
@@ -481,16 +481,38 @@ async function viewAdd(typeId) {
     ev.preventDefault();
     const out = document.getElementById('out'); out.innerHTML = '';
     if (!input.files.length) { out.innerHTML = '<div class="error">Please add a photo or PDF of your evidence.</div>'; return; }
+    const btn = f.querySelector('button');
+    btn.disabled = true; btn.textContent = 'Preparing…';
     const fd = new FormData(f);
+    fd.delete('files');
+    for (const file of input.files) fd.append('files', await toJpeg(file));
     fd.append('qualTypeId', t.id);
     const prov = document.getElementById('prov');
     if (prov?.checked) fd.set('note', ('Approval email – card not yet received. ' + (fd.get('note') || '')).trim());
-    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Uploading…';
+    btn.textContent = 'Uploading…';
     try {
       const r = await api('/records', { method: 'POST', body: fd });
       await refresh(); go('#/qual/' + r.id);
     } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = 'Submit for verification'; }
   };
+}
+
+// Photos are converted to JPEG (max 2000px) before upload: smaller files, and
+// they can be placed straight into organisation PDF reports. PDFs are kept as-is.
+async function toJpeg(file) {
+  if (!file.type.startsWith('image/')) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.85));
+    if (!blob) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return file; } // e.g. HEIC on a browser that can't read it: upload the original
 }
 
 function viewPicker() {
@@ -530,7 +552,7 @@ function viewOrgs() {
     ${!s.organisations.length && !s.invitations.length ? `<div class="glass card center"><p>You’re not linked to any organisation.</p><p class="small muted">When a club, school or employer invites your email address, the invitation appears here. You choose whether to accept.</p></div>` : ''}`);
   bindInvitations();
   for (const b of document.querySelectorAll('[data-leave]')) b.onclick = async () => {
-    if (!confirm('Unlink from this organisation? They will no longer see your qualifications, and your roles there will end.')) return;
+    if (!confirm('Unlink from this organisation? Your roles there will end and they won’t see anything new. They keep copies of what they’ve already approved for 7 years.')) return;
     await api(`/memberships/${b.dataset.leave}/leave`, { method: 'POST' }); await refresh(); types = null; render();
   };
 }
@@ -544,9 +566,11 @@ function viewProfile() {
       <div><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">${esc(p.email)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div></section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs"><div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
+      <li id="orgapp" hidden><a class="row" href="/org/"><div class="grow"><div class="title">Organisation app</div><div class="meta">Members, approvals and reports</div></div>${icon('chev', 18)}</a></li>
       ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>`);
+  api('/my-organisations').then((o) => { if (o.length) document.getElementById('orgapp').hidden = false; }).catch(() => {});
   document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); me = null; types = null; go('#/login'); };
 }
 
@@ -557,6 +581,13 @@ async function viewAdmin() {
   show(`
     ${topbar('Verification queue', '#/me')}
     <p class="muted small">${queue.length} submission${queue.length === 1 ? '' : 's'} waiting. Check the document matches the person and the dates before verifying.</p>
+    <form class="glass card" id="orguser"><h2>Give someone access to an organisation account</h2>
+      <p class="small muted">Until organisations can manage their own team, add their owners, admins and approvers here.</p>
+      <label class="field">Organisation<select name="org" required></select></label>
+      <label class="field">Email<input type="email" name="email" required></label>
+      <label class="field">Access<select name="role"><option value="owner">Owner (everything)</option><option value="admin">Admin (members, roles, approvals, reports)</option><option value="approver">Approver (approvals and reports)</option></select></label>
+      <button class="btn block" style="margin-top:14px">Give access</button><div class="out"></div>
+    </form>
     ${queue.map((r) => `
       <form class="glass card" data-id="${esc(r.id)}">
         <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="title" style="font-weight:800">${esc(r.given_name)} ${esc(r.family_name)}</div><div class="small muted">${esc(r.email)}</div></div>
@@ -577,6 +608,15 @@ async function viewAdmin() {
           <button class="btn danger" value="rejected">Not accepted</button>
         </div><div class="out"></div>
       </form>`).join('') || '<div class="glass card center muted">All caught up.</div>'}`);
+  const ou = document.getElementById('orguser');
+  ou.org.innerHTML = (await api('/admin/organisations')).map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
+  ou.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const out = ou.querySelector('.out');
+    try { await api('/admin/org-users', { method: 'POST', body: JSON.stringify({ orgId: ou.org.value, email: ou.email.value, role: ou.role.value }) });
+      out.innerHTML = `<div class="notice">Done. They can now open the organisation app at <a href="/org/">/org</a>.</div>`; ou.email.value = ''; }
+    catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
   for (const f of document.querySelectorAll('form[data-id]')) {
     f.onsubmit = async (ev) => {
       ev.preventDefault();

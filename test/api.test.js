@@ -228,14 +228,47 @@ test('an invitation to an email with no account appears when they sign up', asyn
   assert.equal((await get('/api/me', nc)).invitations.length, 0);
 });
 
-test('when Sam leaves, GSA loses access', async () => {
+test('reports: organisation builds a Blue Card PDF with evidence copies', async () => {
+  const opts = await get('/api/org/gsa/report-options', owner);
+  const samOpt = opts.people.find((p) => p.email === 'sam@example.com');
+  assert.equal(samOpt.status, 'active');
+  assert.deepEqual(samOpt.roles, ['LTS Instructor']);
+  assert.equal(opts.qualTypes.find((q) => q.id === 'wwcc_paid').held, 1);
+  assert.equal((await post('/api/org/gsa/reports', owner, { membershipIds: [], qualTypeIds: ['wwcc_paid'] })).status, 400);
+  assert.equal((await post('/api/org/gsa/reports', sam, { membershipIds: [samOpt.membershipId], qualTypeIds: ['wwcc_paid'] })).status, 403);
+  const r = await post('/api/org/gsa/reports', approver, { membershipIds: [samOpt.membershipId], qualTypeIds: ['wwcc_paid', 'cpr'], includeEvidence: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'application/pdf');
+  assert.match(r.headers.get('content-disposition'), /attachment; filename=/);
+  const pdf = Buffer.from(await r.arrayBuffer()).toString('latin1');
+  assert.ok(pdf.startsWith('%PDF-'));
+  assert.ok((pdf.match(/\/Type \/Page\b/g) || []).length >= 2, 'summary page plus evidence page');
+  assert.match(pdf, /%%EOF\s*$/);
+  const logged = env.DB._raw.prepare("SELECT detail FROM audit_log WHERE action = 'report_generated'").get();
+  assert.equal(JSON.parse(logged.detail).rows, 2);
+});
+
+test('when Sam leaves, GSA keeps what it reviewed (for 7 years) but sees nothing new', async () => {
   const me = await get('/api/me', sam);
   assert.equal((await post(`/api/memberships/${me.organisations[0].membershipId}/leave`, sam)).status, 200);
   const after = await get('/api/me', sam);
   assert.deepEqual(after.organisations, []);
   assert.equal(after.overall, null);
+  assert.ok(!(await get('/api/org/gsa/members', owner)).find((m) => m.email === 'sam@example.com'), 'no longer a current member');
+  // Reviewed records stay with GSA
+  assert.equal((await call('/api/records/' + rec.swim_teacher, { cookie: owner })).status, 200);
+  // Never reviewed, or added after leaving: private
+  assert.equal((await call('/api/records/' + rec.marine_licence, { cookie: owner })).status, 404);
+  const { id } = await (await submit(sam, { qualTypeId: 'pool_lifeguard', issueDate: '2026-09-01' })).json();
+  assert.equal((await call('/api/records/' + id, { cookie: owner })).status, 404);
+  // Shows up as a former member in reports
+  const opts = await get('/api/org/gsa/report-options', owner);
+  assert.equal(opts.people.find((p) => p.email === 'sam@example.com').status, 'ended');
+  // After 7 years GSA's access expires
+  env.DB._raw.prepare("UPDATE memberships SET ended_at = '2018-01-01 00:00:00' WHERE email = 'sam@example.com' AND org_id = 'gsa'").run();
   assert.equal((await call('/api/records/' + rec.swim_teacher, { cookie: owner })).status, 404);
-  assert.ok(!(await get('/api/org/gsa/members', owner)).find((m) => m.email === 'sam@example.com'));
+  assert.ok(!(await get('/api/org/gsa/report-options', owner)).people.find((p) => p.email === 'sam@example.com'));
+  env.DB._raw.prepare("UPDATE memberships SET ended_at = datetime('now') WHERE email = 'sam@example.com' AND org_id = 'gsa'").run();
 });
 
 // ---------------------------------------------------------------- housekeeping

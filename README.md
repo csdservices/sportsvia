@@ -10,11 +10,12 @@ Built to run on Cloudflare (Workers + D1 database + R2 file storage) with **no o
 | `src/engine.js` | The compliance engine: works out when each qualification expires and whether someone is cleared for each role |
 | `src/worker.js` | The server: sign-in, the API the app uses, and the public page a QR scan opens |
 | `src/verify-page.js` | That public verification page |
-| `public/` | The staff app itself (HTML, CSS, JavaScript) and the QR code generator |
+| `src/report.js`, `src/pdf.js` | Organisation PDF reports, and the small PDF writer behind them |
+| `public/` | The staff app (HTML, CSS, JavaScript), the QR code generator, and the organisation app in `public/org/` |
 | `migrations/` | Database structure (`0001`), GSA positions and qualifications (`0002`), organisations, memberships and approvals (`0003`) |
 | `data/gsa_requirements_seed.json` | GSA policy Part 1 as structured data; `npm run seed:sql` rebuilds migration `0002` from it |
 | `dev/` | Lets the app run on a computer without Cloudflare, for testing |
-| `test/` | 40 automated tests (`npm test`) |
+| `test/` | 41 automated tests (`npm test`) |
 
 ## Statuses
 - **Cleared**: every mandatory requirement for the role is met.
@@ -26,7 +27,13 @@ Built to run on Cloudflare (Workers + D1 database + R2 file storage) with **no o
 - **Staff app (free).** Anyone can sign up and keep a qualification passport. They choose qualifications from the SportsVIA list, and SportsVIA verifies each one. With no organisation there is no Cleared or Not cleared, just which qualifications are current.
 - **Organisations (paid per active member).** An organisation invites a person by email and offers a role. The person sees exactly which qualifications the organisation will be able to see and chooses to accept or decline. Once linked, the role's requirements become the person's to-do list, and each role gets its own Cleared tick.
 - **Two checks.** A qualification counts towards an organisation's tick only when **SportsVIA has verified it and that organisation has approved it**. If SportsVIA later rejects something an organisation approved, the tick is removed and the event is logged for the organisation.
-- **Privacy.** An organisation only ever sees the qualifications its roles require or desire, and loses access when the person unlinks or the membership ends.
+- **Privacy.** An organisation only ever sees the qualifications its roles require or desire.
+- **Records after someone leaves.** The organisation keeps what it reviewed while the person was linked, for 7 years after they leave (`RETENTION_YEARS` in `src/data.js`). Anything new stays private to the person. The invitation tells people this before they accept.
+
+## Organisation app (`/org/`)
+**Reports** is live: choose staff (current and former, filter by role), choose qualifications, and download a PDF with a summary table and copies of the evidence (two per page). Photos are placed in the PDF; other files (for example PDF certificates) are attached inside it. Every report is logged. Overview, Members and Approvals screens come next; their server side is already built under `/api/org/<orgId>/…`.
+
+To give someone access to an organisation account, sign in as a SportsVIA verifier and use **Give someone access to an organisation account** on the verification screen.
 
 ## How a qualification gets verified by SportsVIA
 1. A person uploads a photo or PDF and enters the dates.

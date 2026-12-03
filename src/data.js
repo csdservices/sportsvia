@@ -181,3 +181,36 @@ export const publicPerson = (p) => ({
 });
 
 export { recordState };
+
+// How long an organisation keeps access to a former member's records
+export const RETENTION_YEARS = 7;
+
+// What an organisation may access for one member, as rows of qualification_records.
+// Active member: qualifications their roles there require or desire, plus anything
+// the organisation has already reviewed. Former member: only what the organisation
+// reviewed while they were linked (the organisation keeps its own records),
+// for RETENTION_YEARS after they left. After that the organisation's access
+// expires; the person's own passport is unaffected.
+export async function orgAccessibleRecords(db, orgId, membership, catalogue, today = todayBrisbane()) {
+  const records = await loadRecords(db, membership.person_id);
+  if (!records.length) return [];
+  const reviewed = new Set((await all(db, `SELECT DISTINCT record_id FROM record_approvals WHERE org_id = ? AND record_id IN (${inList(records.map((r) => r.id))})`,
+    orgId, ...records.map((r) => r.id))).map((r) => r.record_id));
+  if (membership.status === 'active') {
+    const appts = (await loadAppointments(db, membership.person_id, today)).filter((a) => a.org_id === orgId);
+    const visible = visibleQualTypes(appts.map((a) => a.position), catalogue);
+    return records.filter((r) => visible.has(r.qual_type_id) || reviewed.has(r.id));
+  }
+  if (membership.status === 'ended') {
+    if (!retained(membership.ended_at, today)) return [];
+    return records.filter((r) => reviewed.has(r.id) && (!membership.ended_at || r.created_at <= membership.ended_at));
+  }
+  return [];
+}
+
+export function retained(endedAt, today = todayBrisbane()) {
+  if (!endedAt) return true;
+  const until = new Date(endedAt.slice(0, 10) + 'T00:00:00Z');
+  until.setUTCFullYear(until.getUTCFullYear() + RETENTION_YEARS);
+  return today < until.toISOString().slice(0, 10);
+}

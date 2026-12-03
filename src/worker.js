@@ -2,7 +2,8 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords } from './data.js';
+import { reportOptions, buildReport } from './report.js';
 import { renderVerifyPage } from './verify-page.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -83,6 +84,10 @@ async function api(request, env, url) {
   // ---- organisation side (used by the organisation app) ----
   if ((match = p.match(/^\/org\/([^/]+)(\/.*)$/))) return orgApi(request, env, person, match[1], match[2]);
 
+  if (p === '/my-organisations' && m === 'GET') {
+    return json(await all(db, 'SELECT o.id, o.name, u.role FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ? ORDER BY o.name', person.id));
+  }
+
   if (p === '/qualification-types' && m === 'GET') {
     const cat = await loadCatalogue(db);
     const orgs = (await all(db, "SELECT DISTINCT org_id FROM memberships WHERE person_id = ? AND status = 'active'", person.id)).map((r) => r.org_id);
@@ -117,7 +122,7 @@ async function api(request, env, url) {
 
   if ((match = p.match(/^\/documents\/([^/]+)$/)) && m === 'GET') {
     const doc = await first(db, `SELECT d.*, r.person_id, r.qual_type_id FROM documents d JOIN qualification_records r ON r.id = d.record_id WHERE d.id = ?`, match[1]);
-    if (!doc || !(await canViewRecord(db, person, { person_id: doc.person_id, qual_type_id: doc.qual_type_id }))) throw new HttpError(404, 'Not found');
+    if (!doc || !(await canViewRecord(db, person, { id: doc.record_id, person_id: doc.person_id, qual_type_id: doc.qual_type_id }))) throw new HttpError(404, 'Not found');
     const obj = await env.DOCS.get(doc.storage_key);
     if (!obj) throw new HttpError(404, 'File missing');
     return new Response(obj.body, { headers: {
@@ -136,6 +141,25 @@ async function api(request, env, url) {
   // ---- SportsVIA verifier (platform admin) ----
   if (p.startsWith('/admin/')) {
     if (!person.is_platform_admin) throw new HttpError(403, 'Not allowed');
+    if (p === '/admin/organisations' && m === 'GET') return json(await all(db, 'SELECT id, name FROM organisations ORDER BY name'));
+    if (p === '/admin/org-users' && m === 'POST') {
+      // Gives someone access to an organisation's account (until organisations can manage this themselves)
+      const body = await request.json();
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Please enter a valid email address');
+      if (!['owner', 'admin', 'approver'].includes(body.role)) throw new HttpError(400, 'Unknown role');
+      if (!(await first(db, 'SELECT id FROM organisations WHERE id = ?', body.orgId))) throw new HttpError(400, 'Unknown organisation');
+      let target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
+      if (!target) {
+        target = { id: newId() };
+        const n = crypto.getRandomValues(new Uint32Array(2));
+        await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", target.id,
+          `SV-${String(n[0] % 10000).padStart(4, '0')}-${String(n[1] % 10000).padStart(4, '0')}`, email);
+      }
+      await run(db, 'INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, ?) ON CONFLICT (org_id, person_id) DO UPDATE SET role = excluded.role', body.orgId, target.id, body.role);
+      await audit(db, person.id, 'org_user_set', 'organisation', body.orgId, { email, role: body.role });
+      return json({ ok: true });
+    }
     if (p === '/admin/queue' && m === 'GET') {
       const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, t.name AS qual_name, t.evidence, t.allows_provisional
         FROM qualification_records r JOIN people p ON p.id = r.person_id JOIN qualification_types t ON t.id = r.qual_type_id
@@ -364,11 +388,14 @@ async function addAppointment(db, { membership, positionId, startDate, assignedB
 // linked to, and only if one of their roles there requires or desires it.
 async function canViewRecord(db, viewer, rec) {
   if (rec.person_id === viewer.id || viewer.is_platform_admin) return true;
-  const orgs = await all(db, `SELECT m.org_id FROM memberships m JOIN org_users u ON u.org_id = m.org_id AND u.person_id = ?
-    WHERE m.person_id = ? AND m.status = 'active'`, viewer.id, rec.person_id);
-  if (!orgs.length) return false;
-  const [catalogue, appts] = await Promise.all([loadCatalogue(db), loadAppointments(db, rec.person_id)]);
-  return orgs.some((o) => visibleQualTypes(appts.filter((a) => a.org_id === o.org_id).map((a) => a.position), catalogue).has(rec.qual_type_id));
+  const mems = await all(db, `SELECT m.* FROM memberships m JOIN org_users u ON u.org_id = m.org_id AND u.person_id = ?
+    WHERE m.person_id = ? AND m.status IN ('active','ended')`, viewer.id, rec.person_id);
+  if (!mems.length) return false;
+  const catalogue = await loadCatalogue(db);
+  for (const m of mems) {
+    if ((await orgAccessibleRecords(db, m.org_id, m, catalogue)).some((r) => r.id === rec.id)) return true;
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ organisation API
@@ -388,6 +415,26 @@ async function orgApi(request, env, person, orgId, p) {
   if (p === '/positions' && m === 'GET') {
     const rows = await all(db, 'SELECT id FROM positions WHERE org_id = ? AND active = 1 ORDER BY department, name', orgId);
     return json(Object.values(await loadPositions(db, rows.map((r) => r.id))));
+  }
+
+  if (p === '/report-options' && m === 'GET') return json(await reportOptions(db, orgId));
+
+  if (p === '/reports' && m === 'POST') {
+    const body = await request.json();
+    const membershipIds = Array.isArray(body.membershipIds) ? body.membershipIds.slice(0, 2000) : [];
+    const qualTypeIds = Array.isArray(body.qualTypeIds) ? body.qualTypeIds.slice(0, 100) : [];
+    if (!membershipIds.length) throw new HttpError(400, 'Choose at least one person');
+    if (!qualTypeIds.length) throw new HttpError(400, 'Choose at least one qualification');
+    let report;
+    try {
+      report = await buildReport(env, { org, generatedBy: `${person.given_name} ${person.family_name}`.trim() || person.email, membershipIds, qualTypeIds, includeEvidence: body.includeEvidence !== false });
+    } catch (e) { if (e.status) throw new HttpError(e.status, e.message); throw e; }
+    await audit(db, person.id, 'report_generated', 'organisation', orgId, { people: membershipIds.length, qualTypeIds, includeEvidence: body.includeEvidence !== false, rows: report.rows, documents: report.documents });
+    const file = `${org.name} - ${report.title} - ${todayBrisbane()}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ');
+    return new Response(report.bytes, { headers: {
+      'content-type': 'application/pdf', 'cache-control': 'private, no-store',
+      'content-disposition': `attachment; filename="${file.replace(/[^\x20-\x7e]/g, '-')}"; filename*=UTF-8''${encodeURIComponent(file)}`,
+    } });
   }
 
   if (p === '/invitations' && m === 'POST') {

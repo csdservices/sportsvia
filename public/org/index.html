@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SportsVIA for organisations</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/app.css">
+  <style>
+    body { min-height: 100vh; }
+    #org { max-width: 1440px; margin: 0 auto; padding: 20px; display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+    aside.side { flex: 1 1 230px; max-width: 260px; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 20px; }
+    aside.side .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 16px; font-size: 18px; font-weight: 800; }
+    aside.side .brand span { width: 34px; height: 34px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 35% 30%, #f2ffc2, #a8e336); color: var(--ok-ink); }
+    aside.side a.nav { padding: 11px 12px; border-radius: 14px; color: var(--muted); font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+    aside.side a.nav.on { background: rgba(200, 245, 90, 0.16); color: #e2ff8a; font-weight: 700; }
+    aside.side a.nav .soon { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: var(--faint); }
+    aside.side select { width: 100%; margin-bottom: 12px; min-height: 44px; padding: 8px 10px; border-radius: 14px; background: rgba(255,255,255,0.08); border: 1px solid var(--line); color: var(--text); font-weight: 700; }
+    aside.side select option { color: #000; }
+    main.content { flex: 999 1 560px; min-width: 0; }
+    .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+    .page-head h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; flex: 1; }
+    .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+    .panel { padding: 18px; }
+    .panel h2 { margin: 0 0 4px; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+    .step { width: 26px; height: 26px; border-radius: 13px; background: var(--ok); color: var(--ok-ink); font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+    .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .tools input, .tools select { min-height: 40px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,0.08); border: 1px solid var(--line); color: var(--text); font-size: 14px; flex: 1 1 140px; }
+    .tools select option { color: #000; }
+    .chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--text); font-size: 12px; font-weight: 700; }
+    .chip:hover { border-color: var(--ok); }
+    .picklist { max-height: 460px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+    .opt { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 12px; cursor: pointer; }
+    .opt:hover { background: rgba(255,255,255,0.06); }
+    .opt input { width: 18px; height: 18px; accent-color: var(--ok); flex-shrink: 0; }
+    .opt .grow { flex: 1; min-width: 0; }
+    .opt .title { font-size: 14px; font-weight: 700; }
+    .opt .meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tag { font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.14); color: var(--muted); letter-spacing: 0.04em; }
+    .count { font-size: 12px; color: var(--muted); }
+    .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 18px; margin-top: 16px; }
+    .summary .big { font-size: 22px; font-weight: 800; }
+    .summary .grow { flex: 1; }
+    .toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+    .toggle input { width: 20px; height: 20px; accent-color: var(--ok); }
+    .soon-card { padding: 30px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="org"><div class="spinner" role="status" aria-label="Loading"></div></div>
+  <script type="module" src="/org/org.js"></script>
+</body>
+</html>
