@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.4.2 – 3 December 2026
+- **"Compliant" replaces "Cleared"** everywhere: the staff app (home circle,
+  role badges, Digital ID), the organisation portal and the scan page
+  (COMPLIANT / NON-COMPLIANT / PARTLY COMPLIANT).
+- **Bigger action buttons** (Add, Fix, Renew, View) in Needs attention and
+  qualification lists: at least 44 pixels tall, easy to tap on small phones.
+
 ## v0.4.1 – 3 December 2026
 - **GCC Annual Compliance Update** is now GSA staff training instead of a formal
   qualification. GSA records completions on the Training page (current for 1

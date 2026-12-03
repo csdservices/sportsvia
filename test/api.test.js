@@ -253,7 +253,7 @@ test('Digital ID: live code shows the organisation and role; tampered or old cod
   const page = await call('/v/' + code);
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /CLEARED/);
+  assert.match(html, /COMPLIANT/);
   assert.match(html, /Genesis Sport &amp; Aquatics/);
   assert.match(html, /LTS Instructor/);
   assert.doesNotMatch(html, /1234567/, 'card numbers never shown');

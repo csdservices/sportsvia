@@ -91,13 +91,13 @@ function overallInfo(s) {
   const dueSoon = active.flatMap((r) => r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result)));
   const uniq = (a) => [...new Map(a.map((x) => [x.qualTypeId || x.label, x])).values()];
   switch (s.overall) {
-    case 'cleared': return { tone: 'ok', word: 'Cleared', sub: 'All requirements met', icon: 'check' };
-    case 'cleared_due_soon': { const n = uniq(dueSoon).length; return { tone: 'ok', word: 'Cleared', sub: `${n} renewal${n === 1 ? '' : 's'} due soon`, icon: 'check' }; }
-    case 'partly_cleared': return { tone: 'warn', word: 'Partly cleared', sub: 'Not cleared for every role', icon: 'bang' };
+    case 'cleared': return { tone: 'ok', word: 'Compliant', sub: 'All requirements met', icon: 'check' };
+    case 'cleared_due_soon': { const n = uniq(dueSoon).length; return { tone: 'ok', word: 'Compliant', sub: `${n} renewal${n === 1 ? '' : 's'} due soon`, icon: 'check' }; }
+    case 'partly_cleared': return { tone: 'warn', word: 'Partly compliant', sub: 'Not compliant for every role', icon: 'bang' };
     case 'not_cleared': {
       const n = uniq(blocking).length;
-      return allPending ? { tone: 'bad', word: 'Not cleared yet', sub: `${n} awaiting approval`, icon: 'clock' }
-        : { tone: 'bad', word: 'Not cleared', sub: `${n} thing${n === 1 ? '' : 's'} to fix`, icon: 'x' };
+      return allPending ? { tone: 'bad', word: 'Not compliant yet', sub: `${n} awaiting approval`, icon: 'clock' }
+        : { tone: 'bad', word: 'Non-compliant', sub: `${n} thing${n === 1 ? '' : 's'} to fix`, icon: 'x' };
     }
     default: return { tone: 'none', word: 'No roles yet', sub: 'Your organisation will assign one', icon: 'dots' };
   }
@@ -352,12 +352,12 @@ function attentionRow(q) {
     else if (['expired', 'expiring', 'grace'].includes(q.result)) label = `${label} · ask ${who} about a refresher`;
     else if (q.result === 'due_after_start') label = `${label} · ${who} records it when you complete it`;
     return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
-      <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${q.recordId ? `<a class="pill none" href="#/qual/${q.recordId}">View</a>` : ''}</li>`;
+      <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${q.recordId ? `<a class="act none" href="#/qual/${q.recordId}">View</a>` : ''}</li>`;
   }
   const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start'].includes(q.result);
   const target = q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
-  const action = needsAction ? `<a class="pill ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a>`
-    : q.recordId ? `<a class="pill none" href="#/qual/${q.recordId}">View</a>` : '';
+  const action = needsAction ? `<a class="act ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a>`
+    : q.recordId ? `<a class="act none" href="#/qual/${q.recordId}">View</a>` : '';
   return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
     <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${action}</li>`;
 }
@@ -395,7 +395,7 @@ function viewHome() {
   `, { tone: o.tone });
   bindInvitations();
 }
-const ROLE_PILL = { cleared: ['ok', 'Cleared'], cleared_due_soon: ['ok', 'Cleared'], not_cleared: ['bad', 'Not cleared'] };
+const ROLE_PILL = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['ok', 'Compliant'], not_cleared: ['bad', 'Non-compliant'] };
 function orgBlock(org) {
   const roles = org.roles.filter((r) => !r.ended);
   return `<div style="padding:8px 0"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
@@ -485,7 +485,7 @@ function viewId() {
       </div>
     </article>
     ${o.tone === 'bad' ? `<a class="btn light block" style="margin-top:14px" href="#/">See what to fix</a>` : ''}
-    ${s.overall === null ? `<p class="small muted center" style="margin-top:14px">When an organisation links with you, your role and a Cleared tick for it will appear here.</p>` : ''}
+    ${s.overall === null ? `<p class="small muted center" style="margin-top:14px">When an organisation links with you, your role and whether you’re compliant for it will appear here.</p>` : ''}
   `, { tone: o.tone });
   loadIdCode();
 }
@@ -566,7 +566,7 @@ function viewQuals() {
       <p class="small muted" style="margin:0 0 4px">Not required, and they won’t stop you working. If you add them, the organisation can see them.</p>
       <ul class="list">${[...desirable.values()].map((q) => `<li class="row">${dot('none')}<div class="grow"><div class="title">${esc(q.label)}</div>
         <div class="meta">Desirable for ${esc(q.roles.join(', '))} at ${esc(q.orgName)}</div></div>
-        ${q.qualKind === 'training' ? '' : `<a class="pill none" href="${q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`}">Add</a>`}</li>`).join('')}</ul></section>` : ''}
+        ${q.qualKind === 'training' ? '' : `<a class="act none" href="${q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`}">Add</a>`}</li>`).join('')}</ul></section>` : ''}
     ${s.records.length ? '' : `<div class="glass card center"><p>You haven’t added any qualifications yet.</p><a class="btn" href="#/add">Add your first</a></div>`}
   `);
   const qs = document.getElementById('qs');

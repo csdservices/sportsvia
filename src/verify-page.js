@@ -5,13 +5,13 @@ import { escapeHtml as e } from './util.js';
 import { VERSION } from './version.js';
 
 const OVERALL = {
-  cleared: { word: 'CLEARED', sub: 'Cleared for all roles', tone: 'ok' },
-  cleared_due_soon: { word: 'CLEARED', sub: 'Cleared – a renewal is due soon', tone: 'ok' },
-  partly_cleared: { word: 'PARTLY CLEARED', sub: 'Cleared for some roles only – check the role below', tone: 'warn' },
-  not_cleared: { word: 'NOT CLEARED', sub: 'Must not work in their role until fixed', tone: 'bad' },
+  cleared: { word: 'COMPLIANT', sub: 'Compliant for all roles', tone: 'ok' },
+  cleared_due_soon: { word: 'COMPLIANT', sub: 'Compliant – a renewal is due soon', tone: 'ok' },
+  partly_cleared: { word: 'PARTLY COMPLIANT', sub: 'Compliant for some roles only – check the role below', tone: 'warn' },
+  not_cleared: { word: 'NON-COMPLIANT', sub: 'Must not work in their role until fixed', tone: 'bad' },
   no_roles: { word: 'NO ROLE', sub: 'No role has been set up for this person yet', tone: 'warn' },
 };
-const ROLE = { cleared: ['Cleared', 'ok'], cleared_due_soon: ['Cleared', 'ok'], not_cleared: ['Not cleared', 'bad'] };
+const ROLE = { cleared: ['Compliant', 'ok'], cleared_due_soon: ['Compliant', 'ok'], not_cleared: ['Non-compliant', 'bad'] };
 const fmtDate = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No expiry');
 const REASON = { missing: 'missing', expired: 'expired', pending: 'awaiting verification', incomplete: 'details needed' };
 const ICON = {

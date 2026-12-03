@@ -324,3 +324,10 @@ nav.tabbar[hidden] { display: none; }
 .org-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
 .org-logo-lg { width: 60px; height: 60px; object-fit: contain; border-radius: 16px; background: rgba(255,255,255,0.94); padding: 5px; flex: none; }
 .org-logo-lg.mono { display: flex; align-items: center; justify-content: center; padding: 0; font-weight: 800; font-size: 20px; color: #0b1a10; }
+
+/* Action buttons in lists (Add / Fix / Renew / View): big enough to tap easily */
+.act { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 76px; min-height: 44px; padding: 0 18px; border-radius: 22px;
+  font-size: 15px; font-weight: 800; white-space: nowrap; text-decoration: none; }
+.act.bad { background: var(--bad); color: var(--bad-ink); }
+.act.none { background: rgba(255, 255, 255, 0.16); color: var(--text); border: 1px solid var(--line); }
+.act:active { transform: scale(0.97); }
