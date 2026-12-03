@@ -58,7 +58,7 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
       ${training.length ? `<section class="card"><h2>Staff training</h2><ul class="quals">${training.map((q) => `<li><span>${e(q.name)}<br><small class="muted">Recorded by ${e(q.recordedBy || 'organisation')}</small></span><span>${fmtDate(q.expires)}</span></li>`).join('')}</ul></section>` : ''}
       <p class="foot">Live check at ${e(time)} (Brisbane time). Verified by SportsVIA · v${VERSION}</p>`;
   }
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">
 <title>SportsVIA ID check</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/verify.css"></head>
 <body><main><header><span class="logo">${icon('ok', 16)}</span> SportsVIA ID check</header>${body}</main></body></html>`;
 }

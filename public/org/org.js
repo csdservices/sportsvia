@@ -638,7 +638,7 @@ function drawSettings() {
         <div class="pv-side"><div class="org-brand">${logoSrc ? `<img src="${esc(logoSrc)}" class="org-logo" alt="">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}<div class="org-name">${esc(o.name)}</div></div>
           <div class="nav on">Overview</div><div class="nav">Members</div><div class="nav">Approvals</div></div>
         <div class="pv-main"><div class="comp-banner ok mini"><span class="comp-badge">${svg('ok', 22, 3)}</span><div><div class="comp-word">COMPLIANT</div></div></div>
-          <button class="btn" tabindex="-1">Invite someone</button> <a style="color:${p.text};font-weight:700;font-size:13px">A link</a></div></div>`;
+          <button class="btn" tabindex="-1">Invite someone</button></div></div>`;
   };
   draw();
   for (const b of main.querySelectorAll('.sw-named')) b.onclick = () => { accent = b.dataset.c; draw(); };

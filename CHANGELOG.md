@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.7.1 – 4 December 2026
+- **Phones with dark mode on:** every page now tells the browser which colour
+  scheme it's designed for (`<meta name="color-scheme">`), so browsers such as
+  Samsung Internet stop repainting the app's colours (muddy greens, darkened
+  colour swatches, yellow and green menu links).
+- **Organisation menu:** links keep the same colour after you've visited them;
+  only the page you're on is highlighted.
+- **Branding preview:** removed the stray "A link" text.
+
 ## v0.7 – 4 December 2026
 Reminders.
 - **Automatic expiry reminders to staff** (daily at 7am Brisbane): 30, 7 and 3

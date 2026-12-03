@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>SportsVIA for organisations</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -177,7 +178,8 @@
     body { background: radial-gradient(circle at 12% 0%, var(--accent-glow), transparent 42%), radial-gradient(circle at 100% 70%, rgba(31,181,154,.22), transparent 45%), radial-gradient(circle at 0% 100%, rgba(120,110,255,.18), transparent 40%), var(--bg); background-attachment: fixed; }
     .btn:not(.ghost):not(.danger):not(.light) { background: radial-gradient(circle at 35% 30%, var(--accent-light), var(--accent)); color: var(--accent-ink); box-shadow: 0 8px 20px var(--accent-glow); }
     .btn.sm { min-height: 34px; padding: 0 14px; font-size: 13px; border-radius: 17px; }
-    aside.side a.nav.on, .pv .nav.on { background: var(--accent-soft); color: var(--accent-text); }
+    aside.side a.nav:link, aside.side a.nav:visited { color: var(--muted); }
+    aside.side a.nav.on:link, aside.side a.nav.on:visited, aside.side a.nav.on, .pv .nav.on { background: var(--accent-soft); color: var(--accent-text); }
     .step { background: var(--accent); color: var(--accent-ink); }
     .chip:hover, .ev:hover { border-color: var(--accent); }
     .opt input, .toggle input, .mini-check input { accent-color: var(--accent); }
