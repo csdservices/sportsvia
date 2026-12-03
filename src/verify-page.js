@@ -29,7 +29,9 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
     body = message('bad', 'Not a valid SportsVIA ID', 'This code could not be verified. It may have been altered. Ask the person to open their Digital ID again.');
   } else {
     const s = summary;
-    const held = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+    const current = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+    const held = current.filter((r) => r.kind !== 'training');
+    const training = current.filter((r) => r.kind === 'training');
     // With organisations: their compliance ticks decide the banner. Without: the personal passport.
     const o = s.overall ? OVERALL[s.overall] : s.passport.tone === 'bad'
       ? { word: 'CHECK DETAILS', sub: `${s.passport.label} – see below`, tone: 'warn' }
@@ -53,6 +55,7 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
       </section>
       ${roles ? `<section class="card"><h2>Organisations and roles</h2><ul class="roles">${roles}</ul></section>` : ''}
       <section class="card"><h2>Verified by SportsVIA</h2><ul class="quals">${quals || '<li class="muted">None verified yet</li>'}</ul></section>
+      ${training.length ? `<section class="card"><h2>Staff training</h2><ul class="quals">${training.map((q) => `<li><span>${e(q.name)}<br><small class="muted">Recorded by ${e(q.recordedBy || 'organisation')}</small></span><span>${fmtDate(q.expires)}</span></li>`).join('')}</ul></section>` : ''}
       <p class="foot">Live check at ${e(time)} (Brisbane time). Verified by SportsVIA · v${VERSION}</p>`;
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

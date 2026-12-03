@@ -57,7 +57,7 @@ function applyBrand(accent = currentOrg()?.accent) {
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 
 function shell(content, active) {
-  const nav = [['overview', 'Overview'], ['members', 'Members'], ['approvals', 'Approvals'], ['roles', 'Roles'], ['reports', 'Reports'], ['settings', 'Branding']];
+  const nav = [['overview', 'Overview'], ['members', 'Members'], ['approvals', 'Approvals'], ['roles', 'Roles'], ['training', 'Training'], ['reports', 'Reports'], ['settings', 'Branding']];
   const o = currentOrg();
   const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
@@ -89,7 +89,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'members', 'approvals', 'roles', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'members', 'approvals', 'roles', 'training', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   shell('<div class="spinner"></div>', page);
   try {
     if (page === 'reports') {
@@ -100,6 +100,11 @@ async function render() {
     if (page === 'settings') { await load('members').catch(() => {}); shell('', page); return drawSettings(); }
     const [members, approvals] = await Promise.all([load('members'), load('approvals')]);
     shell('', page);
+    if (page === 'training') {
+      const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
+      if (tid) return drawTrainingDetail(await (await api(`/org/${encodeURIComponent(orgId)}/training/${encodeURIComponent(tid)}`)).json(), await load('roles'));
+      return drawTraining(await load('training'));
+    }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
     if (page === 'members') { await load('positions'); drawMembers(members); }
@@ -305,14 +310,18 @@ function memberDrawer(m) {
       <ul class="reqs">${r.requirements.filter((q) => q.level === 'mandatory').map((q) => {
         const tone = ['met', 'manual_check'].includes(q.result) ? 'ok' : ['expiring', 'grace', 'due_after_start', 'provisional', 'pending'].includes(q.result) && !q.blocks ? 'warn' : q.blocks ? 'bad' : 'warn';
         return `<li><span class="dot ${tone}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${esc(reqText(q))}</span></li>`;
-      }).join('')}</ul></div>`).join('') || '<p class="muted small">No role assigned.</p>'}
+      }).join('')}</ul>
+      ${r.requirements.some((q) => q.level === 'desired') ? `<div class="label" style="margin:10px 0 2px">Desirable · doesn’t affect compliance</div><ul class="reqs">${r.requirements.filter((q) => q.level === 'desired').map((q) => {
+        const has = ['met', 'expiring', 'grace', 'provisional'].includes(q.result);
+        return `<li><span class="dot ${has ? 'ok' : ''}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${has ? 'has it' : q.result === 'pending' ? 'being checked' : 'not held'}</span></li>`;
+      }).join('')}</ul>` : ''}</div>`).join('') || '<p class="muted small">No role assigned.</p>'}
     ${canManage() ? `<details class="addrole"><summary class="btn ghost">Add a role</summary><div id="ar">${positionPicker(cache.positions, roles.map((r) => r.positionId))}
       <button class="btn block" id="addroles" style="margin-top:12px">Add selected roles</button></div></details>` : ''}
     <h3>Qualifications shared with you</h3>
-    <ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span></span>
-      <span class="stack">${pill(r.sportsviaStatus === 'verified' ? 'ok' : r.sportsviaStatus === 'provisional' ? 'warn' : r.sportsviaStatus === 'rejected' ? 'bad' : 'info', 'SportsVIA: ' + ({ submitted: 'checking', verified: 'verified', provisional: 'provisional', rejected: 'not accepted', withdrawn: 'withdrawn' }[r.sportsviaStatus] || r.sportsviaStatus))}
-      ${pill(r.orgDecision === 'approved' ? 'ok' : r.orgDecision === 'rejected' ? 'bad' : 'warn', 'You: ' + ({ approved: 'approved', rejected: 'not approved', pending: 'to review' }[r.orgDecision]))}</span></li>`).join('') || '<li class="muted small">Nothing yet.</li>'}</ul>
-    ${m.records.some((r) => r.orgDecision === 'pending' && r.sportsviaStatus !== 'rejected') ? '<a class="btn block" href="#/approvals" style="margin-top:10px">Review in Approvals</a>' : ''}
+    <ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.source === 'organisation' ? 'completed ' + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span></span>
+      <span class="stack">${r.source === 'organisation' ? pill('ok', 'Staff training · recorded by you') : `${pill(r.sportsviaStatus === 'verified' ? 'ok' : r.sportsviaStatus === 'provisional' ? 'warn' : r.sportsviaStatus === 'rejected' ? 'bad' : 'info', 'SportsVIA: ' + ({ submitted: 'checking', verified: 'verified', provisional: 'provisional', rejected: 'not accepted', withdrawn: 'withdrawn' }[r.sportsviaStatus] || r.sportsviaStatus))}
+      ${pill(r.orgDecision === 'approved' ? 'ok' : r.orgDecision === 'rejected' ? 'bad' : 'warn', 'You: ' + ({ approved: 'approved', rejected: 'not approved', pending: 'to review' }[r.orgDecision]))}`}</span></li>`).join('') || '<li class="muted small">Nothing yet.</li>'}</ul>
+    ${m.records.some((r) => r.source !== 'organisation' && r.orgDecision === 'pending' && r.sportsviaStatus !== 'rejected') ? '<a class="btn block" href="#/approvals" style="margin-top:10px">Review in Approvals</a>' : ''}
     ${canManage() ? `<button class="btn danger ghost-danger block" id="endmem" style="margin-top:22px">Remove from ${esc(orgs.find((o) => o.id === orgId)?.name || 'organisation')}</button>` : ''}`, { wide: true });
   for (const b of d.querySelectorAll('[data-end]')) b.onclick = async () => {
     if (!(await confirmBox(`End ${b.dataset.name}?`, `${m.name} will no longer hold this role from today.`, 'End role', true))) return;
@@ -629,7 +638,7 @@ function drawRoles(roles, catalogue, requests) {
       <ul class="olist">${list.map((r) => {
         const req = r.requirements.filter((q) => q.level === 'mandatory').length, des = r.requirements.length - req;
         return `<li><button class="orow" data-role="${esc(r.id)}"><div class="grow"><div class="title">${esc(r.name)}</div>
-          <div class="meta">${req} required${des ? ` · ${des} desired` : ''} · ${esc(r.requirements.filter((q) => q.level === 'mandatory').slice(0, 4).map((q) => ruleLabel(q.rule, catalogue)).join(', '))}${req > 4 ? '…' : ''}</div></div>
+          <div class="meta">${req} required${des ? ` · ${des} desirable` : ''} · ${esc(r.requirements.filter((q) => q.level === 'mandatory').slice(0, 4).map((q) => ruleLabel(q.rule, catalogue)).join(', '))}${req > 4 ? '…' : ''}</div></div>
           <span class="meta">${r.holders} ${r.holders === 1 ? 'person' : 'people'}</span></button></li>`;
       }).join('')}</ul></section>`).join('') || '<div class="glass soon-card"><p class="muted">No roles yet. Create your first role to start inviting people.</p></div>'}
     ${archived.length ? `<details class="glass panel" style="margin-bottom:14px"><summary class="title" style="cursor:pointer">Archived roles (${archived.length})</summary>
@@ -697,10 +706,10 @@ function roleEditor(role, roles, catalogue) {
         <div class="grow"><div class="title">${esc(ruleLabel(r.rule, catalogue))}</div>
           ${r.rule.free_text ? '<div class="meta">Checked by your team (set up by SportsVIA)</div>' : ''}
           ${single && manage ? `<label class="mini-check"><input type="checkbox" data-grace="${i}" ${r.rule.when === 'once_employed' ? 'checked' : ''}> Can start first, must have it within 30 days</label>` : single && r.rule.when === 'once_employed' ? '<div class="meta">Within 30 days of starting</div>' : ''}
-          ${qid && catalogue.find((q) => q.id === qid)?.ownOrg ? '<div class="meta">Added by SportsVIA for your organisation</div>' : ''}</div>
-        <div class="lvl" role="group" aria-label="Required or desired">
+          ${qid && catalogue.find((q) => q.id === qid)?.kind === 'training' ? '<div class="meta">Your staff training · you record completions</div>' : qid && catalogue.find((q) => q.id === qid)?.ownOrg ? '<div class="meta">Added by SportsVIA for your organisation</div>' : ''}</div>
+        <div class="lvl" role="group" aria-label="Required or desirable">
           <button type="button" data-lvl="${i}" data-v="mandatory" class="${r.level === 'mandatory' ? 'on' : ''}" ${manage ? '' : 'disabled'}>Required</button>
-          <button type="button" data-lvl="${i}" data-v="desired" class="${r.level === 'desired' ? 'on' : ''}" ${manage ? '' : 'disabled'}>Desired</button></div>
+          <button type="button" data-lvl="${i}" data-v="desired" class="${r.level === 'desired' ? 'on' : ''}" ${manage ? '' : 'disabled'}>Desirable</button></div>
         ${manage ? `<button type="button" class="x-sm" data-rm="${i}" aria-label="Remove">${svg('x', 14, 2.6)}</button>` : ''}
       </div>`;
     }).join('') : '<p class="small muted">No qualifications yet. Search below to add one.</p>';
@@ -725,7 +734,9 @@ function roleEditor(role, roles, catalogue) {
       ${Object.entries(groups).map(([c, qs]) => `<div class="label" style="margin:10px 4px 4px">${esc(c)}</div>${qs.map((q) => `<div class="qhit">
         <div class="grow"><div class="title">${esc(q.name)}</div>${q.unitCode ? `<div class="meta">${esc(q.unitCode)}</div>` : ''}</div>
         <label class="mini-check" title="Pick several, then add them as alternatives"><input type="checkbox" data-any="${esc(q.id)}" ${anyPick.has(q.id) ? 'checked' : ''}> Either/or</label>
-        <button type="button" class="btn sm" data-add="${esc(q.id)}">Add</button></div>`).join('')}`).join('') || `<p class="small muted" style="padding:6px 4px">No match on the SportsVIA list. <button type="button" class="link" data-askname="${esc(t)}">Request “${esc(t)}”</button></p>`}`;
+        <button type="button" class="btn sm" data-add="${esc(q.id)}">Add</button></div>`).join('')}`).join('') || (t && catalogue.some((q) => u.has(q.id) && q.name.toLowerCase().includes(t))
+          ? '<p class="small muted" style="padding:6px 4px">Already in this role.</p>'
+          : `<p class="small muted" style="padding:6px 4px">No match on the SportsVIA list or your staff training. <button type="button" class="link" data-askname="${esc(t)}">Request “${esc(t)}” from SportsVIA</button> or create it on the Training page if your organisation delivers it.</p>`)}`;
     for (const b of box.querySelectorAll('[data-add]')) b.onclick = () => { reqs.push({ level: 'mandatory', rule: b.dataset.add }); anyPick.delete(b.dataset.add); drawReqs(); drawResults(); };
     for (const c of box.querySelectorAll('[data-any]')) c.onchange = () => { c.checked ? anyPick.add(c.dataset.any) : anyPick.delete(c.dataset.any); drawResults(); };
     box.querySelector('#anyclear')?.addEventListener('click', () => { anyPick.clear(); drawResults(); });
@@ -754,4 +765,131 @@ function roleEditor(role, roles, catalogue) {
     catch (err) { return flash(err.message, 'bad'); }
     fresh(); flash(role.active ? 'Role archived' : 'Role restored'); closeDrawer(); render();
   });
+}
+
+// ------------------------------------------------------------ staff training
+const VALID = [[null, 'Doesn’t expire'], [1, '1 year'], [2, '2 years'], [3, '3 years'], [5, '5 years'], [10, '10 years']];
+const validText = (y) => (y ? `Current for ${y} year${y === 1 ? '' : 's'}` : 'Doesn’t expire');
+function drawTraining(list) {
+  const active = list.filter((t) => !t.archived), archived = list.filter((t) => t.archived);
+  const main = document.querySelector('main');
+  main.innerHTML = `
+    <div class="page-head"><h1>Staff training</h1>${canManage() ? '<button class="btn" id="newtr">New training</button>' : ''}</div>
+    <p class="small muted" style="margin:-6px 0 14px">Training your organisation delivers itself, like inductions, drills and policy briefings. You create it, add it to roles on the Roles page, and record who’s completed it. It doesn’t need a SportsVIA check, because you’re the source. Formal qualifications come from the SportsVIA list.</p>
+    ${active.length ? `<div class="tgrid">${active.map((t) => `<a class="glass tcard" href="#/training?t=${encodeURIComponent(t.id)}">
+      <div class="title" style="font-size:16px">${esc(t.name)}</div><div class="meta">${esc(validText(t.validYears))}</div>
+      <div class="tstat"><span class="n">${t.completed}</span> completed</div>
+      <div class="meta">${t.usedBy.length ? esc('In roles: ' + [...new Set(t.usedBy.map((u) => u.role))].join(', ')) : 'Not in any role yet'}</div></a>`).join('')}</div>`
+      : `<div class="glass soon-card"><h2 style="margin-top:0">No staff training yet</h2><p class="muted">Create your first training item, for example “Site induction” or “Pool evacuation drill”.</p></div>`}
+    ${archived.length ? `<details class="glass panel" style="margin-top:14px"><summary class="title" style="cursor:pointer">Archived (${archived.length})</summary>
+      <ul class="olist">${archived.map((t) => `<li><a class="orow" href="#/training?t=${encodeURIComponent(t.id)}"><div class="grow"><div class="title">${esc(t.name)}</div></div><span class="tag">ARCHIVED</span></a></li>`).join('')}</ul></details>` : ''}`;
+  document.getElementById('newtr')?.addEventListener('click', () => trainingEditor(null));
+}
+function trainingEditor(t) {
+  const d = modal(`<h2>${t ? 'Edit training' : 'New staff training'}</h2>
+    <form id="tf">
+      <label class="field">Name<input name="name" required maxlength="100" value="${esc(t?.name || '')}" placeholder="e.g. Pool evacuation drill"></label>
+      <label class="field">Description <span class="hint">optional, staff see this</span><textarea name="description" rows="3" maxlength="500" placeholder="What it covers and how it’s delivered">${esc(t && t.description !== 'Delivered by your organisation' ? t.description : '')}</textarea></label>
+      <label class="field">How long it stays current<select name="valid">${VALID.map(([v, l]) => `<option value="${v ?? ''}" ${(t?.validYears ?? null) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${t ? '<p class="small muted">Changing how long it stays current recalculates expiry dates for everyone.</p>' : ''}
+      <div class="row-btns" style="margin-top:18px">${t ? `<button type="button" class="btn ghost" id="tarch">${t.archived ? 'Restore' : 'Archive'}</button>` : ''}<button class="btn">${t ? 'Save' : 'Create training'}</button></div>
+      <div id="tout"></div>
+    </form>`);
+  const f = d.querySelector('#tf'); f.name.focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { name: f.name.value, description: f.description.value, validYears: f.valid.value ? Number(f.valid.value) : null };
+    try {
+      if (t) await api(`/org/${encodeURIComponent(orgId)}/training/${encodeURIComponent(t.id)}`, { method: 'PUT', body: JSON.stringify(body) });
+      else {
+        const res = await (await api(`/org/${encodeURIComponent(orgId)}/training`, { method: 'POST', body: JSON.stringify(body) })).json();
+        fresh(); closeDrawer(); flash('Training created. Now record who’s completed it, or add it to a role.'); location.hash = `#/training?t=${encodeURIComponent(res.id)}`; return;
+      }
+      fresh(); closeDrawer(); flash('Training saved'); render();
+    } catch (err) { d.querySelector('#tout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  };
+  d.querySelector('#tarch')?.addEventListener('click', async () => {
+    try { await api(`/org/${encodeURIComponent(orgId)}/training/${encodeURIComponent(t.id)}/${t.archived ? 'restore' : 'archive'}`, { method: 'POST', body: '{}' }); }
+    catch (err) { return flash(err.message, 'bad'); }
+    fresh(); closeDrawer(); flash(t.archived ? 'Training restored' : 'Training archived'); render();
+  });
+}
+const tsel = { ids: new Set(), text: '', show: 'all' };
+function drawTrainingDetail(t, roles) {
+  const main = document.querySelector('main');
+  const manage = canManage() && !t.archived;
+  const status = (p) => {
+    if (!p.latest) return ['none', 'Not completed'];
+    if (p.latest.state === 'expired') return ['bad', `Expired ${dmy(p.latest.expires)}`];
+    if (p.latest.state === 'expiring' || p.latest.state === 'grace') return ['warn', `Completed ${dmy(p.latest.date)} · expires ${dmy(p.latest.expires)}`];
+    return ['ok', `Completed ${dmy(p.latest.date)}${p.latest.expires ? ` · until ${dmy(p.latest.expires)}` : ''}`];
+  };
+  const needs = (p) => p.neededBy.length && (!p.latest || ['expired', 'expiring', 'grace'].includes(p.latest.state));
+  const draw = () => {
+    const q = tsel.text.toLowerCase();
+    const shown = t.people.filter((p) => (!q || p.name.toLowerCase().includes(q) || p.email.includes(q) || p.roles.some((r) => r.toLowerCase().includes(q)))
+      && (tsel.show === 'all' || (tsel.show === 'needs' ? needs(p) : tsel.show === 'done' ? p.latest && p.latest.state !== 'expired' : p.roles.includes(tsel.show))));
+    const done = t.people.filter((p) => p.latest && p.latest.state !== 'expired').length, needing = t.people.filter(needs).length;
+    main.innerHTML = `
+      <div class="page-head"><div style="flex:1"><a href="#/training" class="small muted">← Staff training</a><h1 style="margin-top:4px">${esc(t.name)}</h1>
+        <div class="meta">${esc(validText(t.validYears))}${t.description && t.description !== 'Delivered by your organisation' ? ' · ' + esc(t.description) : ''}</div></div>
+        ${canManage() ? '<button class="btn ghost" id="edittr">Edit</button>' : ''}</div>
+      ${t.archived ? '<div class="notice" style="margin-bottom:14px">This training is archived. Restore it to record new completions.</div>' : ''}
+      <div class="tiles" style="margin-bottom:16px">
+        <div class="glass tile ok"><div class="n">${done}</div><div class="l">Completed and current</div></div>
+        <div class="glass tile ${needing ? 'bad' : 'none'}"><div class="n">${needing}</div><div class="l">Need it for their role</div></div>
+        <div class="glass tile none"><div class="n">${t.people.length}</div><div class="l">Linked staff</div></div>
+      </div>
+      <section class="glass panel">
+        <h2>${manage ? '<span class="step">1</span>Choose who completed it' : 'Staff'}</h2>
+        <div class="tools">
+          <input type="search" id="tq" placeholder="Search name, email or role" value="${esc(tsel.text)}" aria-label="Search staff">
+          <select id="tshow" aria-label="Show">
+            <option value="all" ${tsel.show === 'all' ? 'selected' : ''}>Everyone</option>
+            <option value="needs" ${tsel.show === 'needs' ? 'selected' : ''}>Need it (not done or expiring)</option>
+            <option value="done" ${tsel.show === 'done' ? 'selected' : ''}>Completed</option>
+            ${[...new Set(t.people.flatMap((p) => p.roles))].sort().map((r) => `<option value="${esc(r)}" ${tsel.show === r ? 'selected' : ''}>Role: ${esc(r)}</option>`).join('')}
+          </select>
+        </div>
+        ${manage ? `<div class="tools"><button class="chip" id="tall">Select all shown</button><button class="chip" id="tneeds">Select everyone who needs it</button><button class="chip" id="tnone">Clear</button></div>` : ''}
+        <div class="picklist" style="max-height:none">${shown.map((p) => { const [tone, label] = status(p); return `<div class="opt" style="cursor:${manage ? 'pointer' : 'default'}">
+          ${manage ? `<input type="checkbox" data-tp="${esc(p.membershipId)}" ${tsel.ids.has(p.membershipId) ? 'checked' : ''} aria-label="${esc(p.name)}">` : ''}
+          <div class="grow"><div class="title">${esc(p.name)}</div><div class="meta">${esc(p.roles.join(', ') || 'No role')}${p.neededBy.length ? ` · ${p.neededBy.some((n) => n.level === 'mandatory') ? 'required' : 'desirable'} for their role` : ''}</div></div>
+          ${pill(tone, label)}
+          ${manage && p.latest ? `<button class="link" data-undo="${esc(p.latest.recordId)}" data-name="${esc(p.name)}" title="Remove this completion">Undo</button>` : ''}</div>`; }).join('') || '<p class="muted small" style="padding:8px">No one matches.</p>'}</div>
+      </section>
+      ${manage ? `<section class="glass summary">
+        <span class="step">2</span>
+        <label class="field" style="margin:0">Date completed<input type="date" id="tdate" max="${new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Brisbane' })}" value="${new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Brisbane' })}"></label>
+        <label class="field grow" style="margin:0">Note <span class="hint">optional, e.g. who ran it</span><input id="tnote" maxlength="300" placeholder="Session run by …"></label>
+        <button class="btn" id="trec" ${tsel.ids.size ? '' : 'disabled'}>Record for ${tsel.ids.size || '…'} ${tsel.ids.size === 1 ? 'person' : 'people'}</button>
+      </section>` : ''}`;
+    const tq = document.getElementById('tq');
+    tq.oninput = () => { tsel.text = tq.value; const pos = tq.selectionStart; draw(); const n = document.getElementById('tq'); n.focus(); n.setSelectionRange(pos, pos); };
+    document.getElementById('tshow').onchange = (e) => { tsel.show = e.target.value; draw(); };
+    document.getElementById('edittr')?.addEventListener('click', () => trainingEditor(t));
+    if (!manage) return;
+    for (const c of main.querySelectorAll('[data-tp]')) c.onchange = () => { c.checked ? tsel.ids.add(c.dataset.tp) : tsel.ids.delete(c.dataset.tp); keep(); };
+    for (const o of main.querySelectorAll('.opt')) o.onclick = (e) => { if (e.target.closest('input,button')) return; const c = o.querySelector('[data-tp]'); c.checked = !c.checked; c.onchange(); };
+    document.getElementById('tall').onclick = () => { shown.forEach((p) => tsel.ids.add(p.membershipId)); keep(); draw(); };
+    document.getElementById('tneeds').onclick = () => { t.people.filter(needs).forEach((p) => tsel.ids.add(p.membershipId)); keep(); draw(); };
+    document.getElementById('tnone').onclick = () => { tsel.ids.clear(); keep(); draw(); };
+    for (const b of main.querySelectorAll('[data-undo]')) b.onclick = async () => {
+      if (!(await confirmBox(`Remove ${b.dataset.name}’s completion?`, 'Use this if it was recorded by mistake. It will be removed from their passport.', 'Remove', true))) return;
+      try { await api(`/org/${encodeURIComponent(orgId)}/training-records/${encodeURIComponent(b.dataset.undo)}/remove`, { method: 'POST', body: '{}' }); }
+      catch (err) { return flash(err.message, 'bad'); }
+      fresh(); flash('Completion removed', 'none'); render();
+    };
+    document.getElementById('trec').onclick = async (ev) => {
+      const btn = ev.currentTarget; btn.disabled = true;
+      const n = tsel.ids.size;
+      try {
+        await api(`/org/${encodeURIComponent(orgId)}/training/${encodeURIComponent(t.id)}/completions`, { method: 'POST', body: JSON.stringify({ membershipIds: [...tsel.ids], date: document.getElementById('tdate').value, note: document.getElementById('tnote').value }) });
+      } catch (err) { btn.disabled = false; return flash(err.message, 'bad'); }
+      tsel.ids.clear(); fresh(); flash(`Recorded for ${n} ${n === 1 ? 'person' : 'people'}. It’s on their passports now.`); render();
+    };
+  };
+  // Keep the button label in step without redrawing the list
+  const keep = () => { const b = document.getElementById('trec'); if (b) { const n = tsel.ids.size; b.disabled = !n; b.textContent = `Record for ${n || '…'} ${n === 1 ? 'person' : 'people'}`; } };
+  draw();
 }

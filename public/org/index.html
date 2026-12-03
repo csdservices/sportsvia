@@ -114,6 +114,11 @@
     .aact { margin-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 4px; }
     .noteblock { margin-top: 10px; }
     .opt[hidden], .dept[hidden] { display: none; }
+    .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .tcard { padding: 18px; color: inherit; display: flex; flex-direction: column; gap: 6px; }
+    .tcard:hover { border-color: var(--accent); }
+    .tstat { margin-top: 8px; font-size: 13px; color: var(--muted); font-weight: 700; } .tstat .n { font-size: 28px; font-weight: 900; color: var(--text); margin-right: 4px; }
+    .summary .field input { min-height: 44px; }
 
     /* ---- organisation branding: --accent* set from the organisation's colour ---- */
     :root { --accent: #c8f55a; --accent-light: #eaffb8; --accent-text: #c8f55a; --accent-ink: #0b1a10; --accent-glow: rgba(200,245,90,.35); --accent-soft: rgba(200,245,90,.16); }

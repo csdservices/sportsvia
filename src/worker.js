@@ -116,7 +116,8 @@ async function api(request, env, url) {
   if (p === '/qualification-types' && m === 'GET') {
     const cat = await loadCatalogue(db);
     const orgs = (await all(db, "SELECT DISTINCT org_id FROM memberships WHERE person_id = ? AND status = 'active'", person.id)).map((r) => r.org_id);
-    const visible = Object.values(cat).filter((t) => !t.org_id || orgs.includes(t.org_id));
+    // Staff training is recorded by the organisation, so it isn't offered for upload
+    const visible = Object.values(cat).filter((t) => t.kind !== 'training' && (!t.org_id || orgs.includes(t.org_id)));
     return json(visible.map((t) => ({
       id: t.id, name: t.name, category: t.category, unitCode: t.unit_code, evidence: t.evidence,
       evidenceDocuments: t.evidence_documents, approvedProviders: t.approved_providers,
@@ -247,6 +248,7 @@ async function createRecord(request, env, person) {
   const typeId = get('qualTypeId');
   const type = typeId && await first(db, 'SELECT * FROM qualification_types WHERE id = ? AND active = 1', typeId);
   if (!type) throw new HttpError(400, 'Please choose a qualification');
+  if (type.kind === 'training') throw new HttpError(400, 'Staff training is recorded by your organisation when you complete it');
   if (type.org_id) {
     const member = await first(db, "SELECT 1 AS ok FROM memberships WHERE person_id = ? AND org_id = ? AND status = 'active'", person.id, type.org_id);
     if (!member) throw new HttpError(400, 'This qualification belongs to another organisation');
@@ -526,7 +528,7 @@ async function orgApi(request, env, person, orgId, p) {
         // Only what this organisation's roles require or desire
         records: records.filter((r) => ev.visible.has(r.qual_type_id)).map((r) => ({
           id: r.id, qualTypeId: r.qual_type_id, name: catalogue[r.qual_type_id]?.name, sportsviaStatus: r.status,
-          orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date,
+          orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date, source: r.source, kind: catalogue[r.qual_type_id]?.kind,
           provider: r.provider, licenceNumber: r.licence_number,
         })),
       });
@@ -599,8 +601,8 @@ async function orgApi(request, env, person, orgId, p) {
   // any SportsVIA has added for this organisation. Organisations can't create them.
   if (p === '/catalogue' && m === 'GET') {
     const cat = await loadCatalogue(db);
-    return json(Object.values(cat).filter((t) => !t.org_id || t.org_id === orgId)
-      .map((t) => ({ id: t.id, name: t.name, category: t.category, unitCode: t.unit_code, ownOrg: !!t.org_id }))
+    return json(Object.values(cat).filter((t) => (!t.org_id || t.org_id === orgId) && !t.archived_at)
+      .map((t) => ({ id: t.id, name: t.name, category: t.kind === 'training' ? 'Your staff training' : t.category, unitCode: t.unit_code, ownOrg: !!t.org_id, kind: t.kind }))
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)));
   }
   if (p === '/roles' && m === 'GET') {
@@ -649,6 +651,107 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ ok: true });
   }
 
+  // ---- staff training (created and recorded by the organisation) ----
+  if (p === '/training' && m === 'GET') {
+    const types = await all(db, "SELECT * FROM qualification_types WHERE org_id = ? AND kind = 'training' ORDER BY archived_at IS NOT NULL, name", orgId);
+    const counts = types.length ? await all(db, `SELECT r.qual_type_id, count(DISTINCT r.person_id) AS n FROM qualification_records r
+      JOIN memberships ms ON ms.person_id = r.person_id AND ms.org_id = ? AND ms.status = 'active'
+      WHERE r.qual_type_id IN (${types.map(() => '?').join(',')}) AND r.status = 'verified' GROUP BY r.qual_type_id`, orgId, ...types.map((t) => t.id)) : [];
+    const roles = await all(db, 'SELECT p.name, r.rule, r.level FROM position_requirements r JOIN positions p ON p.id = r.position_id WHERE p.org_id = ? AND p.active = 1', orgId);
+    return json(types.map((t) => {
+      const usedBy = roles.filter((r) => JSON.stringify(parseJSON(r.rule)).includes(`"${t.id}"`) || parseJSON(r.rule) === t.id).map((r) => ({ role: r.name, level: r.level }));
+      return { id: t.id, name: t.name, description: t.evidence, validYears: parseJSON(t.expiry_rule, {}).years || null, archived: !!t.archived_at,
+        completed: counts.find((c) => c.qual_type_id === t.id)?.n || 0, usedBy };
+    }));
+  }
+  if (p === '/training' && m === 'POST') {
+    needManage();
+    const t = cleanTraining(await request.json());
+    if (await first(db, "SELECT 1 AS x FROM qualification_types WHERE org_id = ? AND kind = 'training' AND lower(name) = lower(?)", orgId, t.name)) throw new HttpError(409, 'You already have training with this name');
+    const id = 'trn_' + newId().slice(0, 12);
+    await run(db, `INSERT INTO qualification_types (id, org_id, name, category, expiry_rule, evidence, kind, created_by) VALUES (?, ?, ?, 'Staff training', ?, ?, 'training', ?)`,
+      id, orgId, t.name, JSON.stringify(t.rule), t.description, person.id);
+    await audit(db, person.id, 'training_created', 'qualification_type', id, { orgId, name: t.name });
+    return json({ id }, 201);
+  }
+  if ((match = p.match(/^\/training\/([^/]+)$/)) && (m === 'PUT' || m === 'GET')) {
+    const type = await first(db, "SELECT * FROM qualification_types WHERE id = ? AND org_id = ? AND kind = 'training'", match[1], orgId);
+    if (!type) throw new HttpError(404, 'Not found');
+    if (m === 'PUT') {
+      needManage();
+      const t = cleanTraining(await request.json());
+      if (await first(db, "SELECT 1 AS x FROM qualification_types WHERE org_id = ? AND kind = 'training' AND lower(name) = lower(?) AND id != ?", orgId, t.name, type.id)) throw new HttpError(409, 'You already have training with this name');
+      await run(db, 'UPDATE qualification_types SET name = ?, evidence = ?, expiry_rule = ? WHERE id = ?', t.name, t.description, JSON.stringify(t.rule), type.id);
+      await audit(db, person.id, 'training_updated', 'qualification_type', type.id, { orgId, name: t.name });
+      return json({ ok: true });
+    }
+    // Everyone currently linked, with their latest completion and whether a role needs it
+    const mems = await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email FROM memberships m JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status = 'active' ORDER BY pe.family_name, pe.given_name`, orgId);
+    const catalogue = await loadCatalogue(db);
+    const today = todayBrisbane();
+    const people = [];
+    for (const mem of mems) {
+      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
+      const mine = appts.filter((a) => a.org_id === orgId);
+      const neededBy = mine.filter((a) => visibleQualTypes([a.position], catalogue).has(type.id)).map((a) => ({ role: a.position.name, level: a.position.requirements.find((q) => JSON.stringify(q.rule).includes(`"${type.id}"`))?.level || 'mandatory' }));
+      const own = evaluatePerson({ catalogue, records: records.filter((r) => r.qual_type_id === type.id), appointments: [], today });
+      const best = own.allRecords.filter((e) => e.record.status === 'verified').sort((a, b) => (b.record.issue_date || '').localeCompare(a.record.issue_date || ''))[0];
+      people.push({ membershipId: mem.membership_id, name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email,
+        roles: mine.map((a) => a.position.name), neededBy,
+        latest: best ? { recordId: best.record.id, date: best.record.issue_date, expires: best.expires, state: best.state, note: best.record.review_note } : null });
+    }
+    return json({ id: type.id, name: type.name, description: type.evidence, validYears: parseJSON(type.expiry_rule, {}).years || null, archived: !!type.archived_at, people });
+  }
+  if ((match = p.match(/^\/training\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
+    needManage();
+    const type = await first(db, "SELECT * FROM qualification_types WHERE id = ? AND org_id = ? AND kind = 'training'", match[1], orgId);
+    if (!type) throw new HttpError(404, 'Not found');
+    if (match[2] === 'archive') {
+      const used = await all(db, 'SELECT p.name FROM position_requirements r JOIN positions p ON p.id = r.position_id WHERE p.org_id = ? AND p.active = 1 AND r.rule LIKE ?', orgId, `%"${type.id}"%`);
+      if (used.length) throw new HttpError(409, `Remove it from these roles first: ${[...new Set(used.map((u) => u.name))].join(', ')}`);
+    }
+    await run(db, `UPDATE qualification_types SET archived_at = ${match[2] === 'archive' ? "datetime('now')" : 'NULL'} WHERE id = ?`, type.id);
+    await audit(db, person.id, 'training_' + match[2] + 'd', 'qualification_type', type.id, { orgId });
+    return json({ ok: true });
+  }
+  // Record completions, e.g. after an in-person session. Counts as checked: the organisation is the source.
+  if ((match = p.match(/^\/training\/([^/]+)\/completions$/)) && m === 'POST') {
+    needManage();
+    const type = await first(db, "SELECT * FROM qualification_types WHERE id = ? AND org_id = ? AND kind = 'training' AND archived_at IS NULL", match[1], orgId);
+    if (!type) throw new HttpError(404, 'Not found');
+    const body = await request.json();
+    const date = body.date;
+    if (!isDate(date)) throw new HttpError(400, 'Please choose the date it was completed');
+    if (date > todayBrisbane()) throw new HttpError(400, 'The completion date can’t be in the future');
+    const ids = Array.isArray(body.membershipIds) ? [...new Set(body.membershipIds)].slice(0, 1000) : [];
+    if (!ids.length) throw new HttpError(400, 'Choose at least one person');
+    const note = String(body.note || '').trim().slice(0, 300) || null;
+    const mems = await all(db, `SELECT id, person_id FROM memberships WHERE org_id = ? AND status = 'active' AND id IN (${ids.map(() => '?').join(',')})`, orgId, ...ids);
+    if (mems.length !== ids.length) throw new HttpError(400, 'Some of those people aren’t linked to your organisation');
+    const stmts = [];
+    const created = [];
+    for (const mem of mems) {
+      const rid = newId();
+      created.push(rid);
+      stmts.push(db.prepare(`INSERT INTO qualification_records (id, person_id, qual_type_id, issue_date, status, review_note, reviewed_by, reviewed_at, source, recorded_by_org)
+        VALUES (?, ?, ?, ?, 'verified', ?, ?, datetime('now'), 'organisation', ?)`).bind(rid, mem.person_id, type.id, date, note, person.id, orgId));
+      stmts.push(db.prepare('INSERT INTO record_approvals (record_id, org_id, decision, note, decided_by) VALUES (?, ?, ?, ?, ?)').bind(rid, orgId, 'approved', note, person.id));
+    }
+    await db.batch(stmts);
+    await audit(db, person.id, 'training_recorded', 'qualification_type', type.id, { orgId, people: mems.length, date });
+    return json({ recorded: created.length }, 201);
+  }
+  // Undo a completion recorded by mistake
+  if ((match = p.match(/^\/training-records\/([^/]+)\/remove$/)) && m === 'POST') {
+    needManage();
+    const rec = await first(db, "SELECT * FROM qualification_records WHERE id = ? AND source = 'organisation' AND recorded_by_org = ? AND status != 'withdrawn'", match[1], orgId);
+    if (!rec) throw new HttpError(404, 'Not found');
+    await run(db, "UPDATE qualification_records SET status = 'withdrawn', updated_at = datetime('now') WHERE id = ?", rec.id);
+    await audit(db, person.id, 'training_record_removed', 'record', rec.id, { orgId });
+    return json({ ok: true });
+  }
+
   // ---- qualification requests to SportsVIA ----
   if (p === '/qualification-requests' && m === 'GET') {
     return json(await all(db, `SELECT q.id, q.name, q.details, q.status, q.response, q.created_at AS createdAt, q.resolved_at AS resolvedAt,
@@ -680,7 +783,7 @@ async function orgApi(request, env, person, orgId, p) {
       const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
       const newest = {};
-      for (const r of records) if (['submitted', 'verified', 'provisional'].includes(r.status) && (!newest[r.qual_type_id] || r.created_at > newest[r.qual_type_id].created_at)) newest[r.qual_type_id] = r;
+      for (const r of records) if (r.source !== 'organisation' && ['submitted', 'verified', 'provisional'].includes(r.status) && (!newest[r.qual_type_id] || r.created_at > newest[r.qual_type_id].created_at)) newest[r.qual_type_id] = r;
       // Dates come from the qualification itself, not from this organisation's decision
       const own = evaluatePerson({ catalogue, records, appointments: [], today });
       const stateOf = Object.fromEntries(own.allRecords.map((e) => [e.record.id, e]));
@@ -782,4 +885,13 @@ async function saveRequirements(db, positionId, requirements) {
     db.prepare('DELETE FROM position_requirements WHERE position_id = ?').bind(positionId),
     ...requirements.map((r, i) => db.prepare('INSERT INTO position_requirements (position_id, level, rule, sort_order) VALUES (?, ?, ?, ?)').bind(positionId, r.level, JSON.stringify(r.rule), i)),
   ]);
+}
+
+function cleanTraining(body) {
+  const name = String(body.name || '').trim().slice(0, 100);
+  if (!name) throw new HttpError(400, 'Please give the training a name');
+  const description = String(body.description || '').trim().slice(0, 500) || 'Delivered by your organisation';
+  const years = body.validYears === null || body.validYears === '' || body.validYears === undefined ? null : Number(body.validYears);
+  if (years !== null && (!Number.isInteger(years) || years < 1 || years > 10)) throw new HttpError(400, 'Choose how long it stays current (1 to 10 years), or that it doesn’t expire');
+  return { name, description, rule: years ? { type: 'years_from_issue', years } : { type: 'none' } };
 }

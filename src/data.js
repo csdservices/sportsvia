@@ -95,6 +95,8 @@ export function combineOverall(roles) {
 export function evaluateForOrg({ orgId, catalogue, records, approvals, appointments, today }) {
   const appts = appointments.filter((a) => a.org_id === orgId);
   const visible = visibleQualTypes(appts.map((a) => a.position), catalogue);
+  // An organisation always sees its own items (e.g. staff training it recorded)
+  for (const r of records) if (catalogue[r.qual_type_id]?.org_id === orgId) visible.add(r.qual_type_id);
   const latest = Object.fromEntries(approvals.filter((a) => a.org_id === orgId).map((a) => [a.record_id, a]));
   const eff = records.filter((r) => visible.has(r.qual_type_id)).map((r) => effectiveForOrg(r, latest[r.id]));
   const pendingWith = Object.fromEntries(eff.map((r) => [r.id, r.pendingWith]));
@@ -177,6 +179,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
       const qt = catalogue[r.qual_type_id];
       return {
         id: r.id, qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, category: qt?.category,
+        kind: qt?.kind || 'qualification', source: r.source || 'staff', recordedBy: r.recorded_by_org ? (orgName[r.recorded_by_org] || 'your organisation') : null,
         unitCode: qt?.unit_code, provider: r.provider, licenceNumber: r.licence_number,
         issueDate: r.issue_date, expiryDate: r.expiry_date, lastUpdateDate: r.last_update_date, membershipExpiry: r.membership_expiry,
         status: r.status, reviewNote: r.review_note, reviewedAt: r.reviewed_at, createdAt: r.created_at, documentCount: r.document_count,

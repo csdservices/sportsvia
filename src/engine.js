@@ -178,11 +178,12 @@ function evaluateRule(rule, best, catalogue, appt, today) {
 function fromQual(id, best, catalogue) {
   const e = best[id];
   const label = catalogue[id]?.name || id;
-  if (!e) return { kind: 'qual', qualTypeId: id, label, result: 'missing', blocks: true };
+  const qualKind = catalogue[id]?.kind || 'qualification';
+  if (!e) return { kind: 'qual', qualTypeId: id, qualKind, label, result: 'missing', blocks: true };
   const map = { current: 'met', expiring: 'expiring', grace: 'grace', provisional: 'provisional', pending: 'pending', expired: 'expired', incomplete: 'incomplete', rejected: 'missing' };
   const result = map[e.state];
   return {
-    kind: 'qual', qualTypeId: id, label, result,
+    kind: 'qual', qualTypeId: id, qualKind, label, result,
     blocks: !COUNTS_AS_HELD.has(e.state),
     expires: e.expires, daysLeft: e.daysLeft, recordId: e.record.id,
   };

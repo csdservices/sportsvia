@@ -278,6 +278,74 @@ test('reports: organisation builds a Blue Card PDF with evidence copies', async 
   assert.equal(JSON.parse(logged.detail).rows, 2);
 });
 
+test('staff training: the organisation creates it, adds it to a role and records completions in bulk', async () => {
+  assert.equal((await post('/api/org/gsa/training', approver, { name: 'Pool evacuation drill' })).status, 403);
+  assert.equal((await post('/api/org/gsa/training', owner, { name: 'X', validYears: 20 })).status, 400);
+  const c = await post('/api/org/gsa/training', owner, { name: 'Pool evacuation drill', description: 'In-person drill at the centre', validYears: 1 });
+  assert.equal(c.status, 201);
+  const { id } = await c.json();
+  assert.equal((await post('/api/org/gsa/training', owner, { name: 'pool evacuation drill' })).status, 409);
+
+  // It's on the organisation's list for roles, labelled as its own training, but staff can't upload it
+  const cat = await get('/api/org/gsa/catalogue', owner);
+  assert.equal(cat.find((q) => q.id === id).kind, 'training');
+  assert.ok(!(await get('/api/qualification-types', sam)).some((q) => q.id === id));
+  assert.equal((await submit(sam, { qualTypeId: id, issueDate: '2026-11-01' })).status, 400);
+
+  // Add it to Sam's role as required: Sam is no longer cleared until it's recorded
+  const roles = await get('/api/org/gsa/roles', owner);
+  const lts = roles.find((r) => r.id === 'gsa_lts_instructor');
+  const put = (reqs) => call('/api/org/gsa/roles/gsa_lts_instructor', { cookie: owner, method: 'PUT', json: { name: lts.name, department: lts.department, requirements: reqs } });
+  assert.equal((await put([...lts.requirements, { level: 'mandatory', rule: id }])).status, 200);
+  let me = await get('/api/me', sam);
+  assert.equal(me.organisations[0].overall, 'not_cleared');
+
+  // Bulk record: future dates refused, other organisations' people refused
+  const samMem = (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'sam@example.com').membershipId;
+  assert.equal((await post(`/api/org/gsa/training/${id}/completions`, owner, { date: '2099-01-01', membershipIds: [samMem] })).status, 400);
+  assert.equal((await post(`/api/org/gsa/training/${id}/completions`, owner, { date: '2026-11-20', membershipIds: [samMem, 'nope'] })).status, 400);
+  const rec = await post(`/api/org/gsa/training/${id}/completions`, owner, { date: '2026-11-20', membershipIds: [samMem], note: 'Session run by Olivia' });
+  assert.equal(rec.status, 201);
+  assert.equal((await rec.json()).recorded, 1);
+
+  // No SportsVIA check needed: Sam is cleared again, and the record says who recorded it
+  me = await get('/api/me', sam);
+  assert.ok(['cleared', 'cleared_due_soon'].includes(me.organisations[0].overall));
+  const r = me.records.find((x) => x.qualTypeId === id);
+  assert.equal(r.kind, 'training');
+  assert.equal(r.source, 'organisation');
+  assert.equal(r.recordedBy, 'Genesis Sport & Aquatics (GSA)');
+  assert.equal(r.expires, '2027-11-19');
+  assert.ok(!(await get('/api/admin/queue', admin)).some((q) => q.id === r.id), 'not in the SportsVIA queue');
+  assert.ok(!(await get('/api/org/gsa/approvals', approver)).decided.some((q) => q.recordId === r.id), 'not in Approvals');
+
+  // Detail view and list
+  const detail = await get(`/api/org/gsa/training/${id}`, owner);
+  const samRow = detail.people.find((x) => x.email === 'sam@example.com');
+  assert.equal(samRow.latest.date, '2026-11-20');
+  assert.equal(samRow.neededBy[0].level, 'mandatory');
+  assert.equal((await get('/api/org/gsa/training', owner)).find((t) => t.id === id).completed, 1);
+
+  // Can't archive while a role uses it; remove from the role, then archive
+  assert.equal((await post(`/api/org/gsa/training/${id}/archive`, owner, {})).status, 409);
+  assert.equal((await put(lts.requirements)).status, 200);
+  assert.equal((await post(`/api/org/gsa/training/${id}/archive`, owner, {})).status, 200);
+  assert.ok(!(await get('/api/org/gsa/catalogue', owner)).some((q) => q.id === id), 'archived training is not offered for roles');
+  assert.ok((await get('/api/me', sam)).records.some((x) => x.qualTypeId === id), 'Sam keeps the record');
+
+  // Undo a mistaken record
+  assert.equal((await post(`/api/org/gsa/training-records/${r.id}/remove`, owner, {})).status, 200);
+  assert.ok(!(await get('/api/me', sam)).records.some((x) => x.id === r.id));
+});
+
+test('desirable qualifications never block, and are shared when held', async () => {
+  const me = await get('/api/me', sam);
+  const role = me.organisations[0].roles.find((x) => x.positionId === 'gsa_lts_instructor');
+  const desirable = role.requirements.filter((q) => q.level === 'desired');
+  assert.ok(desirable.length > 0);
+  assert.ok(!role.blocking.some((q) => q.level === 'desired'));
+});
+
 test('when Sam leaves, GSA keeps what it reviewed (for 7 years) but sees nothing new', async () => {
   const me = await get('/api/me', sam);
   assert.equal((await post(`/api/memberships/${me.organisations[0].membershipId}/leave`, sam)).status, 200);

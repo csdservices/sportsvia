@@ -344,7 +344,16 @@ function attentionItems(s) {
   return [...map.values()].sort((a, b) => (order[a.result] ?? 9) - (order[b.result] ?? 9));
 }
 function attentionRow(q) {
-  const [tone, label] = reqLabel(q);
+  let [tone, label] = reqLabel(q);
+  // Staff training is recorded by the organisation, so there's nothing to upload
+  if (q.qualKind === 'training') {
+    const who = q.orgName || 'your organisation';
+    if (q.result === 'missing') label = `Staff training · ${who} records it when you complete it`;
+    else if (['expired', 'expiring', 'grace'].includes(q.result)) label = `${label} · ask ${who} about a refresher`;
+    else if (q.result === 'due_after_start') label = `${label} · ${who} records it when you complete it`;
+    return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
+      <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${q.recordId ? `<a class="pill none" href="#/qual/${q.recordId}">View</a>` : ''}</li>`;
+  }
   const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start'].includes(q.result);
   const target = q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
   const action = needsAction ? `<a class="pill ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a>`
@@ -435,7 +444,8 @@ function renewalBar(r) {
 function viewId() {
   const s = me, o = overallInfo(s);
   const bannerTone = o.tone === 'none' ? 'none' : o.tone;
-  const held = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+  const current = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+  const held = current.filter((r) => r.kind !== 'training'), training = current.filter((r) => r.kind === 'training');
   show(`
     ${homeHeader('id')}
     <article class="glass pass">
@@ -461,6 +471,9 @@ function viewId() {
         }).join('') : '<li class="row muted small">Nothing verified yet.</li>'}</ul>
         ${s.records.some((r) => r.state === 'pending') ? `<p class="small muted">${s.records.filter((r) => r.state === 'pending').length} more awaiting verification.</p>` : ''}
       </div>
+      ${training.length ? `<div class="pass-section"><div class="label" style="margin-bottom:4px">Staff training</div>
+        <ul class="list">${training.map((r) => `<li class="row">${dot(recordLabel(r)[0])}<div class="grow"><div class="title" style="font-size:13px">${esc(r.name)}</div><div class="meta">Recorded by ${esc(r.recordedBy || 'your organisation')}</div></div>
+          <div style="text-align:right"><div class="label">Expires</div><div style="font-size:13px;font-weight:700">${r.expires ? esc(new Date(r.expires + 'T00:00:00Z').toLocaleDateString('en-AU', { month: '2-digit', year: '2-digit', timeZone: 'UTC' })) : 'Never'}</div></div></li>`).join('')}</ul></div>` : ''}
       <div class="perf"><span></span></div>
       <div class="qr-row">
         <button class="qr" id="qr" aria-label="Show the QR code full screen"><div class="spinner" style="margin:40px auto;width:24px;height:24px"></div></button>
@@ -516,11 +529,21 @@ async function loadIdCode() {
 // ------------------------------------------------------------ qualifications list
 function viewQuals() {
   const s = me;
+  const quals = s.records.filter((r) => r.kind !== 'training');
   const groups = [
-    ['Needs action', s.records.filter((r) => ['expired', 'incomplete', 'rejected', 'expiring', 'grace'].includes(r.state))],
-    ['Awaiting verification', s.records.filter((r) => r.state === 'pending')],
-    ['Current', s.records.filter((r) => ['current', 'provisional'].includes(r.state))],
+    ['Needs action', quals.filter((r) => ['expired', 'incomplete', 'rejected', 'expiring', 'grace'].includes(r.state))],
+    ['Awaiting verification', quals.filter((r) => r.state === 'pending')],
+    ['Current', quals.filter((r) => ['current', 'provisional'].includes(r.state))],
+    ['Staff training', s.records.filter((r) => r.kind === 'training')],
   ];
+  // Desirable for your roles: not required, never blocks, shared with the organisation if you have it
+  const desirable = new Map();
+  for (const role of allRoles(s)) for (const q of role.requirements.filter((x) => x.level === 'desired')) {
+    if (['met', 'expiring', 'grace', 'provisional', 'pending'].includes(q.result)) continue;
+    const key = q.qualTypeId || q.label;
+    if (!desirable.has(key)) desirable.set(key, { ...q, orgName: role.orgName, roles: [] });
+    desirable.get(key).roles.push(role.positionName);
+  }
   const missing = attentionItems(s).filter((q) => q.result === 'missing');
   const bar = (r) => {
     if (!r.expires || r.state === 'pending') return '';
@@ -537,8 +560,13 @@ function viewQuals() {
       <section class="glass card"><h2>${title}</h2><ul class="list">${list.map((r) => {
         const [tone, label] = recordLabel(r);
         return `<li data-name="${esc(r.name.toLowerCase())}"><a class="row" href="#/qual/${r.id}">${dot(tone)}<div class="grow"><div class="title">${esc(r.name)}</div>
-          <div class="meta">${esc(label)}${r.expires ? ' · expires ' + fmt(r.expires) : ''}</div>${bar(r)}</div>${icon('chev', 18)}</a></li>`;
+          <div class="meta">${esc(r.kind === 'training' ? `${label} · recorded by ${r.recordedBy || 'your organisation'}` : label)}${r.expires ? ' · expires ' + fmt(r.expires) : ''}</div>${bar(r)}</div>${icon('chev', 18)}</a></li>`;
       }).join('')}</ul></section>`).join('')}
+    ${desirable.size ? `<section class="glass card"><h2>Desirable for your roles</h2>
+      <p class="small muted" style="margin:0 0 4px">Not required, and they won’t stop you working. If you add them, the organisation can see them.</p>
+      <ul class="list">${[...desirable.values()].map((q) => `<li class="row">${dot('none')}<div class="grow"><div class="title">${esc(q.label)}</div>
+        <div class="meta">Desirable for ${esc(q.roles.join(', '))} at ${esc(q.orgName)}</div></div>
+        ${q.qualKind === 'training' ? '' : `<a class="pill none" href="${q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`}">Add</a>`}</li>`).join('')}</ul></section>` : ''}
     ${s.records.length ? '' : `<div class="glass card center"><p>You haven’t added any qualifications yet.</p><a class="btn" href="#/add">Add your first</a></div>`}
   `);
   const qs = document.getElementById('qs');
@@ -568,26 +596,27 @@ async function viewRecord(id) {
     ${pct !== null && r.state !== 'pending' ? `<div class="glass card"><div style="display:flex;justify-content:space-between;font-size:13px"><strong>Validity</strong><span class="muted">${r.daysLeft != null && r.daysLeft >= 0 ? r.daysLeft + ' days left' : ''}</span></div>
       <div class="bar ${tone === 'ok' ? '' : tone === 'bad' ? 'bad' : 'warn'}"><span style="width:${pct}%"></span></div>
       <div style="display:flex;justify-content:space-between" class="small muted"><span>${fmt(start)}</span><span>${fmt(r.expires)}</span></div></div>` : ''}
-    <section class="glass card"><h2>Checks</h2><ul class="list">
+    ${r.source === 'organisation' ? `<section class="glass card"><h2>Staff training</h2><ul class="list">
+      <li class="row"><div class="grow"><div class="title">Recorded by ${esc(r.recordedBy || 'your organisation')}</div><div class="meta">${r.reviewNote ? esc(r.reviewNote) : 'Training delivered by your organisation'}</div></div>${pill('ok', 'Completed')}</li></ul></section>` : `<section class="glass card"><h2>Checks</h2><ul class="list">
       <li class="row"><div class="grow"><div class="title">SportsVIA</div><div class="meta">Checks the document is genuine and the details are right</div></div>${pill(...svPill)}</li>
       ${r.approvals.map((a) => `<li class="row"><div class="grow"><div class="title">${esc(a.orgName)}</div><div class="meta">${a.note ? esc(a.note) : 'Approves it for your role there'}</div></div>${pill(...orgPill[a.decision])}</li>`).join('')}
-    </ul></section>
+    </ul></section>`}
     <section class="glass card"><h2>Details</h2><ul class="list">
       ${[['Qualification', r.name + (r.unitCode ? ` (${r.unitCode})` : '')], ['Card / certificate number', r.licenceNumber], ['Provider', r.provider],
-        ['Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
+        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
         .filter(([, v]) => v).map(([k, v]) => `<li class="row"><div class="grow"><div class="meta">${esc(k)}</div><div class="title">${esc(v)}</div></div></li>`).join('')}
     </ul></section>
-    <section class="glass card"><h2>Evidence</h2>
+    ${r.source === 'organisation' ? '' : `<section class="glass card"><h2>Evidence</h2>
       <div class="doc-grid">${extra.documents.map((d) => d.content_type.startsWith('image/') && d.content_type !== 'image/heic' && d.content_type !== 'image/heif'
         ? `<a class="doc-img" href="/api/documents/${d.id}" target="_blank" rel="noopener" aria-label="Open ${esc(d.filename)}"><img src="/api/documents/${d.id}" alt="Evidence: ${esc(d.filename)}" loading="lazy"></a>`
         : `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('') || '<p class="muted small">No files</p>'}</div>
-    </section>
-    <section class="glass card"><h2>History</h2><ul class="list">
+    </section>`}
+    ${extra.trail.length ? `<section class="glass card"><h2>History</h2><ul class="list">
       ${extra.trail.filter((t) => t.action !== 'sportsvia_overturned').map((t) => `<li class="row">${dot(['rejected', 'org_rejected'].includes(t.action) ? 'bad' : t.action === 'submitted' ? 'info' : 'ok')}<div class="grow"><div class="title">${esc((trailWords[t.action] || t.action) + (t.orgName ? ' by ' + t.orgName : ''))}</div>
         <div class="meta">${esc(new Date(t.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }))}${t.detail?.note ? ' · ' + esc(t.detail.note) : ''}</div></div></li>`).join('')}
-    </ul></section>
+    </ul></section>` : ''}
     ${r.status === 'submitted' ? `<button class="btn ghost block" id="withdraw" style="margin-top:14px">Withdraw this submission</button>` : ''}
-    ${['expiring', 'grace', 'expired'].includes(r.state) ? `<a class="btn block" style="margin-top:14px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Upload renewal</a>` : ''}
+    ${['expiring', 'grace', 'expired'].includes(r.state) && r.source !== 'organisation' ? `<a class="btn block" style="margin-top:14px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Upload renewal</a>` : ''}
   `);
   const w = document.getElementById('withdraw');
   if (w) w.onclick = async () => {

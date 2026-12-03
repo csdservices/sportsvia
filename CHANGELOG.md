@@ -4,6 +4,25 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.4 – 3 December 2026
+Three kinds of requirement: qualifications, staff training and desirable items.
+- **Qualifications** stay formal industry qualifications on the SportsVIA list,
+  checked by SportsVIA.
+- **Staff training (new):** each organisation creates its own training (name,
+  description, how long it stays current) on a new **Training** page, and adds
+  it to roles like any qualification. Completions are recorded by the
+  organisation: pick a date, tick people (or "Select everyone who needs it"),
+  add a note, and record for everyone at once. It counts straight away with no
+  SportsVIA check, because the organisation is the source. Mistakes can be
+  undone. Training can be archived once no role uses it. Staff can't upload
+  training; their passport shows "Recorded by <organisation>", and it appears
+  in its own section on the Digital ID and scan page, not under "Verified by
+  SportsVIA". Training isn't sent to Approvals.
+- **Desirable (was "Desired"):** never affects compliance. Staff see a
+  "Desirable for your roles" section with an Add button. The organisation sees
+  desirable items in each person's role, marked "doesn't affect compliance",
+  and sees them when the person has them.
+
 ## v0.3.1 – 3 December 2026
 - **My organisations** (staff app) shows each organisation's logo, name, the
   date you linked, and a stripe in its brand colour. The "My organisations" row
