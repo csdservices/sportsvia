@@ -259,7 +259,7 @@ function homeHeader(active) {
   return `<div class="topbar">
       <span class="avatar">${initials(s.person)}</span>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
-      ${s.person.isAdmin ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
+      ${s.person.isAdmin || s.person.adminStep ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
     </div>
     <nav class="seg" aria-label="Home views">
       <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>Status</a>
@@ -592,7 +592,7 @@ async function viewRecord(id) {
   const start = r.lastUpdateDate || r.issueDate;
   let pct = null;
   if (start && r.expires) pct = Math.max(0, Math.min(100, Math.round(((Date.parse(r.expires) - Date.parse(me.today)) / ((Date.parse(r.expires) - Date.parse(start)) || 1)) * 100)));
-  const trailWords = { submitted: 'Submitted by you', verified: 'Verified by SportsVIA', provisional: 'Accepted provisionally by SportsVIA', rejected: 'Not accepted by SportsVIA', withdrawn: 'Withdrawn', org_approved: 'Approved', org_rejected: 'Not approved' };
+  const trailWords = { submitted: 'Submitted by you', verified: 'Verified by SportsVIA', provisional: 'Accepted provisionally by SportsVIA', rejected: 'Not accepted by SportsVIA', withdrawn: 'Withdrawn', org_approved: 'Approved', org_rejected: 'Not approved', document_viewed: 'Document viewed', document_cropped: 'Photo cropped' };
   const svPill = { submitted: ['info', 'Checking'], verified: ['ok', 'Verified'], provisional: ['warn', 'Provisional'], rejected: ['bad', 'Not accepted'] }[r.status] || ['none', r.status];
   const orgPill = { approved: ['ok', 'Approved'], rejected: ['bad', 'Not approved'], pending: ['info', 'Waiting'] };
   show(`
@@ -620,7 +620,7 @@ async function viewRecord(id) {
       ${r.status === 'submitted' && extra.documents.some((d) => d.content_type.startsWith('image/')) ? '<p class="small muted" style="margin:8px 0 0">Tap a photo to view it. You can crop or rotate it while it’s waiting to be checked.</p>' : ''}
     </section>`}
     ${extra.trail.length ? `<section class="glass card"><h2>History</h2><ul class="list">
-      ${extra.trail.filter((t) => t.action !== 'sportsvia_overturned').map((t) => `<li class="row">${dot(['rejected', 'org_rejected'].includes(t.action) ? 'bad' : t.action === 'submitted' ? 'info' : 'ok')}<div class="grow"><div class="title">${esc((trailWords[t.action] || t.action) + (t.orgName ? ' by ' + t.orgName : ''))}</div>
+      ${extra.trail.filter((t) => t.action !== 'sportsvia_overturned').map((t) => `<li class="row">${dot(['rejected', 'org_rejected'].includes(t.action) ? 'bad' : ['submitted', 'document_viewed'].includes(t.action) ? 'info' : 'ok')}<div class="grow"><div class="title">${esc((trailWords[t.action] || t.action) + (t.orgName ? ' by ' + t.orgName : t.detail?.by === 'sportsvia' ? ' by SportsVIA' : ''))}</div>
         <div class="meta">${esc(new Date(t.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }))}${t.detail?.note ? ' · ' + esc(t.detail.note) : ''}</div></div></li>`).join('')}
     </ul></section>` : ''}
     ${r.status === 'submitted' ? `<button class="btn ghost block" id="withdraw" style="margin-top:14px">Withdraw this submission</button>` : ''}
@@ -871,7 +871,7 @@ const KIND_WORD = { site: 'Site', sport: 'Sport', club: 'Club' };
 const ACCESS_WORD = { owner: 'owner', admin: 'admin', approver: 'approver' };
 function myRoleBadges(orgAccess) {
   const badges = [];
-  if (me.person.isAdmin) badges.push(['god', 'SportsVIA admin']);
+  if (me.person.isAdmin || me.person.adminStep) badges.push(['god', 'SportsVIA admin']);
   for (const o of orgAccess) {
     const level = o.unitKind ? KIND_WORD[o.unitKind] : 'Organisation';
     badges.push(['admin', `${level} ${ACCESS_WORD[o.role]} · ${o.scopeName || o.name}`]);
@@ -914,7 +914,7 @@ function viewProfile() {
     </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
-      ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
+      ${p.isAdmin || p.adminStep ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">${p.adminStep ? 'Needs your two-step code' : 'SportsVIA verifier'}</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
@@ -945,7 +945,58 @@ function viewProfile() {
 }
 
 // ------------------------------------------------------------ verifier queue
+// ------------------------------------------------------------ two-step sign-in (SportsVIA admins)
+async function viewTwoStep() {
+  const setup = me.person.adminStep === 'setup';
+  show(`
+    ${topbar('Two-step sign-in', '#/me')}
+    <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${icon('shield', 18)} ${setup ? 'Protect your admin access' : 'Enter your code'}</div>
+      <p class="small muted" style="margin:6px 0 0">${setup
+        ? 'SportsVIA admins can see everyone’s documents, so admin access needs a second step: a 6-digit code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password or similar). You’ll be asked for it each time you sign in.'
+        : 'Open your authenticator app and enter the 6-digit SportsVIA code. Lost your phone? Enter one of your recovery codes instead.'}</p></div>
+    <div class="glass card" id="ts">${setup ? '<button class="btn block" id="tsgo">Set up</button>' : codeForm('Unlock admin access')}</div>`);
+  const box = document.getElementById('ts');
+  if (!setup) return bindCode(box, '/two-step/verify', async (r) => {
+    await refresh();
+    toast(r.recoveryCodesLeft != null ? `Recovery code used · ${r.recoveryCodesLeft} left` : 'Admin access unlocked', r.recoveryCodesLeft != null && r.recoveryCodesLeft < 4 ? 'warn' : 'ok');
+    go('#/admin');
+  });
+  document.getElementById('tsgo').onclick = async () => {
+    const d = await api('/two-step/setup', { method: 'POST', body: '{}' });
+    box.innerHTML = `<p class="small"><b>1.</b> In your authenticator app, add an account and scan this code.</p>
+      <div class="ts-qr">${qrSVG(d.uri, { quiet: 2 })}</div>
+      <p class="small muted">On this phone? Open <a href="${esc(d.uri)}">your authenticator app</a>, or type this key: <b class="mono">${esc(d.secret)}</b></p>
+      <p class="small" style="margin-top:14px"><b>2.</b> Enter the 6-digit code it shows.</p>${codeForm('Turn on two-step sign-in')}`;
+    bindCode(box, '/two-step/enable', async (r) => {
+      await refresh();
+      const text = r.recoveryCodes.join('\n');
+      box.innerHTML = `<p class="small"><b>Two-step sign-in is on.</b> Save these recovery codes somewhere safe, like a password manager. Each one works once if you lose your phone. You won’t see them again.</p>
+        <div class="ts-codes mono">${r.recoveryCodes.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
+        <div class="two" style="margin-top:12px"><button class="btn ghost" id="tscopy">Copy</button><button class="btn ghost" id="tsdl">Download</button></div>
+        <button class="btn block" id="tsdone" style="margin-top:10px">I’ve saved them</button>`;
+      document.getElementById('tscopy').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Couldn’t copy. Write them down instead.', 'warn'); } };
+      document.getElementById('tsdl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`SportsVIA recovery codes for ${me.person.email}\n\n${text}\n`], { type: 'text/plain' })); a.download = 'SportsVIA recovery codes.txt'; a.click(); };
+      document.getElementById('tsdone').onclick = () => go('#/admin');
+    });
+  };
+}
+function codeForm(label) {
+  return `<form id="tsf"><label class="field">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required placeholder="123 456" class="ts-input"></label>
+    <button class="btn block">${esc(label)}</button><div id="tsout"></div></form>`;
+}
+function bindCode(root, path, done) {
+  const f = root.querySelector('#tsf');
+  f.code.focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('button'); btn.disabled = true;
+    try { await done(await api(path, { method: 'POST', body: JSON.stringify({ code: f.code.value }) })); }
+    catch (x) { btn.disabled = false; f.querySelector('#tsout').innerHTML = `<div class="error">${esc(x.message)}</div>`; f.code.select(); }
+  };
+}
+
 async function viewAdmin() {
+  if (me.person.adminStep) return viewTwoStep();
   if (!me.person.isAdmin) return go('#/');
   const [queue, requests] = await Promise.all([api('/admin/queue'), api('/admin/qualification-requests')]);
   const openReqs = requests.filter((q) => q.status === 'open');

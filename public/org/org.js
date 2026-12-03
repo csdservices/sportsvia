@@ -69,7 +69,7 @@ function shell(content, active) {
       ${orgs.length > 1 ? `<label class="sr" for="orgsel">Switch organisation</label><select id="orgsel">${orgs.map((x) => `<option value="${esc(x.id)}" ${x.id === orgId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
 </nav>
-      <a class="nav passport-link" href="/" style="margin-top:16px">My passport</a>
+      <a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>
       <div class="powered"><span>${check}</span> Powered by SportsVIA</div>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
@@ -141,6 +141,7 @@ async function render() {
 // ------------------------------------------------------------ shared bits
 const ICON = {
   ok: '<path d="m5 12 5 5 9-10"/>', bad: '<path d="M6 6l12 12M18 6 6 18"/>', warn: '<path d="M12 7v6M12 17h.01"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  exit: '<path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
 };

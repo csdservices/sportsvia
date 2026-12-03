@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import worker from '../src/worker.js';
 import { d1, r2 } from '../dev/shims.js';
+import { totp, unbase32 } from '../src/security.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const env = {
@@ -44,7 +45,7 @@ async function submit(cookie, fields) {
 const makeOrgUser = (email, role) => env.DB._raw.prepare(
   "INSERT INTO org_users (org_id, person_id, role) SELECT 'gsa', id, ? FROM people WHERE email = ?").run(role, email);
 
-let sam, admin, owner, approver;
+let sam, admin, owner, approver, adminSecret, adminRecovery;
 const rec = {}; // qualTypeId -> record id for Sam
 
 // ---------------------------------------------------------------- sign-in
@@ -106,6 +107,16 @@ test('free user uploads; SportsVIA verifies; passport shows current', async () =
   assert.equal((await call('/api/admin/queue', { cookie: sam })).status, 403);
 
   admin = await signIn('admin@example.com', 'Cal', 'Admin');
+  // SportsVIA admins have no admin powers until they pass the second step
+  assert.equal((await get('/api/me', admin)).person.adminStep, 'setup');
+  assert.equal((await call('/api/admin/queue', { cookie: admin })).status, 403);
+  adminSecret = (await (await post('/api/two-step/setup', admin, {})).json()).secret;
+  const code = await totp(unbase32(adminSecret), Math.floor(Date.now() / 30000));
+  assert.equal((await post('/api/two-step/enable', admin, { code: '000000' === code ? '111111' : '000000' })).status, 400);
+  const en = await (await post('/api/two-step/enable', admin, { code })).json();
+  assert.equal(en.recoveryCodes.length, 10);
+  adminRecovery = en.recoveryCodes;
+  assert.equal((await get('/api/me', admin)).person.isAdmin, true);
   const queue = await get('/api/admin/queue', admin);
   assert.equal(queue.length, 4);
   assert.equal((await post(`/api/admin/records/${rec.cpr}/review`, admin, { decision: 'rejected' })).status, 400, 'reason required');
@@ -866,4 +877,47 @@ test('a photo can be cropped while waiting, and by SportsVIA; the original is ke
   const again = env.DB._raw.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id);
   assert.equal(again.original_key, row.original_key, 'still points at the very first upload');
   assert.equal(await env.DOCS.get(row.storage_key), null, 'earlier crop removed');
+});
+
+// ---------------------------------------------------------------- security
+test('a new admin session needs the code again; recovery codes work once', async () => {
+  const s2 = await signIn('admin@example.com');
+  assert.equal((await get('/api/me', s2)).person.adminStep, 'verify');
+  assert.equal((await call('/api/admin/queue', { cookie: s2 })).status, 403);
+  assert.equal((await call('/api/documents/anything', { cookie: s2 })).status, 404, 'no admin access to documents either');
+  assert.equal((await post('/api/two-step/verify', s2, { code: '123456' })).status, 400);
+  const code = await totp(unbase32(adminSecret), Math.floor(Date.now() / 30000));
+  assert.equal((await post('/api/two-step/verify', s2, { code })).status, 200);
+  assert.equal((await call('/api/admin/queue', { cookie: s2 })).status, 200);
+  // Recovery code (lost phone)
+  const s3 = await signIn('admin@example.com');
+  const r = await (await post('/api/two-step/verify', s3, { code: adminRecovery[0].toLowerCase() })).json();
+  assert.equal(r.recoveryCodesLeft, 9);
+  const s4 = await signIn('admin@example.com');
+  assert.equal((await post('/api/two-step/verify', s4, { code: adminRecovery[0] })).status, 400, 'used codes don’t work again');
+  // Too many wrong tries are refused
+  for (let i = 0; i < 6; i++) await post('/api/two-step/verify', s4, { code: '000001' });
+  assert.equal((await post('/api/two-step/verify', s4, { code })).status, 429);
+  // Staff never see the two-step prompt
+  assert.equal((await get('/api/me', await signIn('plain@example.com'))).person.adminStep, null);
+});
+
+test('sign-in links are rate limited per email and per network', async () => {
+  for (let i = 0; i < 5; i++) assert.equal((await post('/api/auth/request', null, { email: 'spam@example.com' })).status, 200);
+  assert.equal((await post('/api/auth/request', null, { email: 'spam@example.com' })).status, 429);
+  const fromIp = (email) => call('/api/auth/request', { method: 'POST', json: { email }, headers: { 'cf-connecting-ip': '203.0.113.9' } });
+  for (let i = 0; i < 30; i++) await fromIp(`n${i}@example.com`);
+  assert.equal((await fromIp('fresh@example.com')).status, 429);
+});
+
+test('when someone else opens a document, it shows in the owner’s history', async () => {
+  const p = await signIn('viewed@example.com', 'Vic', 'Viewed');
+  const id = (await (await submit(p, { qualTypeId: 'cpr', issueDate: '2026-06-01' })).json()).id;
+  const doc = (await get('/api/records/' + id, p)).documents[0];
+  await call(`/api/documents/${doc.id}`, { cookie: p });
+  await call(`/api/documents/${doc.id}`, { cookie: admin });
+  await call(`/api/documents/${doc.id}`, { cookie: admin }); // within 30 minutes: one entry
+  const trail = (await get('/api/records/' + id, p)).trail.filter((t) => t.action === 'document_viewed');
+  assert.equal(trail.length, 1);
+  assert.equal(trail[0].detail.by, 'sportsvia');
 });

@@ -4,6 +4,21 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.9 – 4 December 2026
+Security.
+- **Two-step sign-in for SportsVIA admins.** Admin powers (verification queue,
+  seeing everyone's documents, cropping) only switch on after a 6-digit code
+  from an authenticator app, once per sign-in. First time: scan a QR code and
+  save 10 one-time recovery codes. The secret is stored encrypted. Six wrong
+  codes in 15 minutes locks attempts for 15 minutes.
+- **Document views are recorded.** When an organisation or SportsVIA opens
+  someone's document, it's logged and shown in that qualification's history
+  for the owner ("Document viewed by Genesis Sport & Aquatics").
+- **Sign-in limits:** 5 links per email address per 15 minutes and 30 per
+  network per hour.
+- **Organisation portal:** a clear "Exit organisation view · Go back to my
+  passport" button, now also shown on phones (top of the page).
+
 ## v0.8.3 – 4 December 2026
 - **"Waiting on SportsVIA" is its own state in the organisation portal.** When
   the organisation has approved everything and only SportsVIA's check is left,

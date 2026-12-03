@@ -13,6 +13,7 @@ import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
+import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents } from './security.js';
 
 const SESSION_COOKIE = 'sv_session';
 const SESSION_DAYS = 30;
@@ -34,7 +35,7 @@ export default {
   },
   // Daily at 7am Brisbane (see [triggers] in wrangler.toml): expiry reminders and organisation summaries
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -87,6 +88,48 @@ async function api(request, env, url) {
   }
 
   if (p === '/me' && m === 'GET') return json(await personSummary(db, person));
+
+  // ---- two-step sign-in (SportsVIA admins) ----
+  if (p.startsWith('/two-step/') && m === 'POST') {
+    if (!person.admin_step) throw new HttpError(400, 'Two-step sign-in isn’t needed for this account right now');
+    const body = await request.json().catch(() => ({}));
+    if (p === '/two-step/setup') {
+      if (person.admin_step !== 'setup') throw new HttpError(409, 'Two-step sign-in is already set up');
+      const secret = crypto.getRandomValues(new Uint8Array(20));
+      await run(db, 'UPDATE people SET totp_secret = ? WHERE id = ?', await sealSecret(env, secret), person.id);
+      const key = base32(secret);
+      return json({ secret: key.replace(/(.{4})/g, '$1 ').trim(), uri: `otpauth://totp/SportsVIA:${encodeURIComponent(person.email)}?secret=${key}&issuer=SportsVIA&digits=6&period=30` });
+    }
+    await limit(db, `two-step:${person.id}`, 6, 15, 'Too many tries. Please wait 15 minutes and try again.');
+    if (p === '/two-step/enable') {
+      if (person.admin_step !== 'setup' || !person.totp_secret) throw new HttpError(409, 'Start the setup again');
+      if (!(await checkTotp(await openSecret(env, person.totp_secret), body.code))) throw new HttpError(400, 'That code didn’t work. Check the time on your phone is set automatically, and try the newest code.');
+      const codes = newRecoveryCodes();
+      await run(db, "UPDATE people SET totp_enabled_at = datetime('now'), recovery_codes = ? WHERE id = ?", JSON.stringify(await Promise.all(codes.map(recoveryHash))), person.id);
+      await run(db, "UPDATE sessions SET mfa_at = datetime('now') WHERE token_hash = ?", person.session_hash);
+      await audit(db, person.id, 'two_step_enabled', 'person', person.id);
+      return json({ ok: true, recoveryCodes: codes });
+    }
+    if (p === '/two-step/verify') {
+      if (person.admin_step !== 'verify') throw new HttpError(409, 'Set up two-step sign-in first');
+      let how = null;
+      if (await checkTotp(await openSecret(env, person.totp_secret), body.code)) how = 'app';
+      else {
+        const hashes = parseJSON(person.recovery_codes, []);
+        const h = await recoveryHash(body.code || '');
+        if (String(body.code || '').replace(/[^A-Za-z0-9]/g, '').length === 8 && hashes.includes(h)) {
+          await run(db, 'UPDATE people SET recovery_codes = ? WHERE id = ?', JSON.stringify(hashes.filter((x) => x !== h)), person.id);
+          how = 'recovery';
+        }
+      }
+      if (!how) { await audit(db, person.id, 'two_step_failed', 'person', person.id); throw new HttpError(400, 'That code didn’t work. Try the newest code in your authenticator app.'); }
+      await run(db, "UPDATE sessions SET mfa_at = datetime('now') WHERE token_hash = ?", person.session_hash);
+      await audit(db, person.id, 'two_step_passed', 'person', person.id, { how });
+      const left = how === 'recovery' ? parseJSON(person.recovery_codes, []).length - 1 : null;
+      return json({ ok: true, recoveryCodesLeft: left });
+    }
+    throw new HttpError(404, 'Not found');
+  }
 
   if (p === '/profile' && m === 'POST') {
     const body = await request.json();
@@ -187,7 +230,14 @@ async function api(request, env, url) {
 
   if ((match = p.match(/^\/documents\/([^/]+)$/)) && m === 'GET') {
     const doc = await first(db, `SELECT d.*, r.person_id, r.qual_type_id FROM documents d JOIN qualification_records r ON r.id = d.record_id WHERE d.id = ?`, match[1]);
-    if (!doc || !(await canViewRecord(db, person, { id: doc.record_id, person_id: doc.person_id, qual_type_id: doc.qual_type_id }))) throw new HttpError(404, 'Not found');
+    const via = doc && await canViewRecord(db, person, { id: doc.record_id, person_id: doc.person_id, qual_type_id: doc.qual_type_id });
+    if (!via) throw new HttpError(404, 'Not found');
+    // Anyone other than the owner opening a document is recorded, and the owner can see it
+    // in the qualification's history. One entry per person per record every 30 minutes.
+    if (doc.person_id !== person.id) {
+      const recent = await first(db, `SELECT 1 AS x FROM audit_log WHERE entity = 'record' AND entity_id = ? AND action = 'document_viewed' AND actor_id = ? AND at > datetime('now', '-30 minutes')`, doc.record_id, person.id);
+      if (!recent) await audit(db, person.id, 'document_viewed', 'record', doc.record_id, via === 'sportsvia' ? { by: 'sportsvia', documentId: doc.id } : { orgId: via, documentId: doc.id });
+    }
     const obj = await env.DOCS.get(doc.storage_key);
     if (!obj) throw new HttpError(404, 'File missing');
     return new Response(obj.body, { headers: {
@@ -426,6 +476,10 @@ async function requestLogin(request, env, url) {
   const body = await request.json().catch(() => ({}));
   const email = String(body.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw new HttpError(400, 'Please enter a valid email address');
+  // Limits: 5 links per email address per 15 minutes, 30 per network per hour
+  const ip = request.headers.get('cf-connecting-ip');
+  if (ip) await limit(env.DB, `signin-ip:${ip}`, 30, 60, 'Too many sign-in requests from this network. Please try again in an hour.');
+  await limit(env.DB, `signin:${email}`, 5, 15, 'Too many sign-in links for this email. Please wait 15 minutes, or use the most recent link.');
   // Pilot: the link is shown on screen, so only people on the list may sign in
   if (env.AUTH_MODE === 'pilot' && !pilotEmails(env).has(email) && !(await first(env.DB, 'SELECT 1 AS x FROM pilot_emails WHERE email = ?', email))) {
     throw new HttpError(403, 'SportsVIA is in a private pilot. If you’ve been invited to test it, use the email address you gave us.');
@@ -485,8 +539,15 @@ async function verifyLogin(request, env, url) {
 async function currentPerson(request, env) {
   const token = getCookie(request, SESSION_COOKIE);
   if (!token) return null;
-  return first(env.DB, `SELECT p.* FROM sessions s JOIN people p ON p.id = s.person_id WHERE s.token_hash = ? AND s.expires_at > ?`,
+  const p = await first(env.DB, `SELECT p.*, s.token_hash AS session_hash, s.mfa_at AS session_mfa_at FROM sessions s JOIN people p ON p.id = s.person_id WHERE s.token_hash = ? AND s.expires_at > ?`,
     await sha256(token), new Date().toISOString());
+  // SportsVIA admins can see everyone's documents, so their admin powers only switch on
+  // after the second sign-in step (a code from an authenticator app) in this session.
+  if (p?.is_platform_admin && !p.session_mfa_at) {
+    p.is_platform_admin = 0;
+    p.admin_step = p.totp_enabled_at ? 'verify' : 'setup';
+  }
+  return p;
 }
 
 // ------------------------------------------------------------------ Digital ID
@@ -562,14 +623,16 @@ async function addAppointment(db, { membership, positionId, unitId = null, start
 // Who may see a qualification record (and its documents)?
 // The owner, a SportsVIA verifier, or an organisation the person is actively
 // linked to, and only if one of their roles there requires or desires it.
+// Returns false, or how they can see it: 'owner', 'sportsvia', or the organisation's id.
 async function canViewRecord(db, viewer, rec) {
-  if (rec.person_id === viewer.id || viewer.is_platform_admin) return true;
+  if (rec.person_id === viewer.id) return 'owner';
+  if (viewer.is_platform_admin) return 'sportsvia';
   const mems = await all(db, `SELECT m.* FROM memberships m JOIN org_users u ON u.org_id = m.org_id AND u.person_id = ?
     WHERE m.person_id = ? AND m.status IN ('active','ended')`, viewer.id, rec.person_id);
   if (!mems.length) return false;
   const catalogue = await loadCatalogue(db);
   for (const m of mems) {
-    if ((await orgAccessibleRecords(db, m.org_id, m, catalogue)).some((r) => r.id === rec.id)) return true;
+    if ((await orgAccessibleRecords(db, m.org_id, m, catalogue)).some((r) => r.id === rec.id)) return m.org_id;
   }
   return false;
 }
