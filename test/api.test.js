@@ -838,3 +838,32 @@ test('the assistant reads a certificate photo, flags problems, and the reviewer 
   const fd = new FormData(); fd.append('file', jpg());
   assert.equal((await (await call('/api/records/read', { cookie: reader, method: 'POST', form: fd })).json()).available, false);
 });
+
+// ---------------------------------------------------------------- cropping evidence
+test('a photo can be cropped while waiting, and by SportsVIA; the original is kept', async () => {
+  const p = await signIn('cropper@example.com', 'Cara', 'Cropper');
+  const id = (await (await submit(p, { qualTypeId: 'cpr', issueDate: '2026-06-01' })).json()).id;
+  const docs = (await get('/api/records/' + id, p)).documents;
+  const doc = docs[0];
+  const crop = async (cookie, type = 'image/jpeg') => {
+    const fd = new FormData();
+    fd.append('file', new File([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])], 'crop.jpg', { type }));
+    return call(`/api/documents/${doc.id}/crop`, { cookie, method: 'POST', form: fd });
+  };
+  assert.equal((await crop(await signIn('nosy@example.com', 'Nora', 'Nosy'))).status, 404, 'someone else can’t');
+  assert.equal((await crop(p, 'image/png')).status, 400);
+  const r = await crop(p);
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).size, 6);
+  const row = env.DB._raw.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id);
+  assert.ok(row.original_key && row.original_key !== row.storage_key);
+  assert.ok(await env.DOCS.get(row.original_key), 'original upload kept');
+  assert.equal((await call(`/api/documents/${doc.id}`, { cookie: p })).headers.get('content-type'), 'image/jpeg');
+  // Once it's checked, only SportsVIA can change it
+  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' });
+  assert.equal((await crop(p)).status, 409);
+  assert.equal((await crop(admin)).status, 200);
+  const again = env.DB._raw.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id);
+  assert.equal(again.original_key, row.original_key, 'still points at the very first upload');
+  assert.equal(await env.DOCS.get(row.storage_key), null, 'earlier crop removed');
+});

@@ -1,3 +1,4 @@
+import { openViewer } from '../viewer.js';
 // SportsVIA organisation app: overview, members, approvals and reports.
 const root = document.getElementById('org');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -564,8 +565,8 @@ function approvalCard(a) {
     <div class="abody">
       <dl class="afields">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       <div class="evidence">${a.documents.map((doc) => doc.contentType.startsWith('image/')
-        ? `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev"><img src="/api/documents/${esc(doc.id)}" alt="Evidence: ${esc(doc.filename)}" loading="lazy"></a>`
-        : `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev file">${svg('doc', 26, 2)}<span>${esc(doc.filename)}</span></a>`).join('') || '<p class="muted small">No evidence uploaded.</p>'}</div>
+        ? `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev" data-doc="${esc(doc.id)}"><img src="/api/documents/${esc(doc.id)}" alt="Evidence: ${esc(doc.filename)}" loading="lazy"></a>`
+        : `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev file" data-doc="${esc(doc.id)}">${svg('doc', 26, 2)}<span>${esc(doc.filename)}</span></a>`).join('') || '<p class="muted small">No evidence uploaded.</p>'}</div>
     </div>
     ${a.evidence ? `<p class="small muted" style="margin:10px 0 0"><b>What we asked for:</b> ${esc(a.evidence)}</p>` : ''}
     ${a.decision?.note ? `<p class="small" style="margin:8px 0 0">Your note: ${esc(a.decision.note)}</p>` : ''}
@@ -578,6 +579,12 @@ function approvalCard(a) {
   </article>`;
 }
 function bindApproval(card, ap) {
+  const a0 = ap.find((x) => x.recordId === card.dataset.r);
+  for (const el of card.querySelectorAll('[data-doc]')) el.onclick = (e) => {
+    e.preventDefault();
+    const d = a0?.documents.find((x) => x.id === el.dataset.doc);
+    if (d) openViewer({ src: `/api/documents/${d.id}`, filename: d.filename, contentType: d.contentType });
+  };
   const id = card.dataset.r, nb = card.querySelector('.noteblock'), btns = card.querySelector('.row-btns');
   const decide = async (decision, note) => {
     btns.querySelectorAll('button').forEach((b) => { b.disabled = true; });

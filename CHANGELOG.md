@@ -4,6 +4,16 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.8.2 – 4 December 2026
+- **Evidence opens in a pop-up** (staff app, review queue, organisation
+  approvals) with a close button, instead of taking over the page. Tap outside
+  or press Esc to close; "Open full size" is still there for zooming.
+- **Crop and rotate photos:** staff can crop before uploading, and while a
+  submission is waiting to be checked. SportsVIA reviewers can crop any time.
+  The cropped copy replaces what organisations and reports see; the original
+  upload is kept for the audit trail.
+- Review queue shows photo thumbnails with their file size.
+
 ## v0.8.1 – 4 December 2026
 - **Ending a role takes effect straight away.** Before, a role ended today
   still showed (and still counted) until the next day.

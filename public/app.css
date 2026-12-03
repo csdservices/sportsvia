@@ -367,3 +367,11 @@ nav.tabbar[hidden] { display: none; }
 .readnote .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rd 0.8s linear infinite; }
 @keyframes rd { to { transform: rotate(360deg); } }
 .field.autofilled input, .field.autofilled select { border-color: rgba(76, 195, 255, 0.8); box-shadow: 0 0 0 3px rgba(76, 195, 255, 0.18); }
+
+/* Review queue thumbnails */
+.qdocs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.qthumb { display: flex; flex-direction: column; width: 128px; border-radius: 12px; overflow: hidden; background: rgba(255, 255, 255, 0.08); color: var(--text); text-decoration: none; font-size: 11px; }
+.qthumb img { width: 100%; height: 90px; object-fit: cover; display: block; }
+.qthumb span { padding: 5px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.thumb img { cursor: zoom-in; }
+.thumb-edit { position: absolute; left: 6px; bottom: 6px; padding: 4px 9px; border-radius: 999px; border: 0; background: rgba(0, 0, 0, 0.6); color: #fff; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }

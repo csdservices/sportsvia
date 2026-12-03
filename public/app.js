@@ -1,6 +1,7 @@
 // SportsVIA staff app. Plain JavaScript, no build step.
 // Screens: sign in, welcome, home, Digital ID, qualifications, add, detail, roles, profile, verifier queue.
 import { qrSVG } from './qr.js';
+import { openViewer } from './viewer.js';
 
 const app = document.getElementById('app');
 const MOTION = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -614,8 +615,9 @@ async function viewRecord(id) {
     </ul></section>
     ${r.source === 'organisation' ? '' : `<section class="glass card"><h2>Evidence</h2>
       <div class="doc-grid">${extra.documents.map((d) => d.content_type.startsWith('image/') && d.content_type !== 'image/heic' && d.content_type !== 'image/heif'
-        ? `<a class="doc-img" href="/api/documents/${d.id}" target="_blank" rel="noopener" aria-label="Open ${esc(d.filename)}"><img src="/api/documents/${d.id}" alt="Evidence: ${esc(d.filename)}" loading="lazy"></a>`
-        : `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('') || '<p class="muted small">No files</p>'}</div>
+        ? `<a class="doc-img" href="/api/documents/${d.id}" target="_blank" rel="noopener" data-doc="${esc(d.id)}" aria-label="Open ${esc(d.filename)}"><img src="/api/documents/${d.id}" alt="Evidence: ${esc(d.filename)}" loading="lazy"></a>`
+        : `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener" data-doc="${esc(d.id)}">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('') || '<p class="muted small">No files</p>'}</div>
+      ${r.status === 'submitted' && extra.documents.some((d) => d.content_type.startsWith('image/')) ? '<p class="small muted" style="margin:8px 0 0">Tap a photo to view it. You can crop or rotate it while it’s waiting to be checked.</p>' : ''}
     </section>`}
     ${extra.trail.length ? `<section class="glass card"><h2>History</h2><ul class="list">
       ${extra.trail.filter((t) => t.action !== 'sportsvia_overturned').map((t) => `<li class="row">${dot(['rejected', 'org_rejected'].includes(t.action) ? 'bad' : t.action === 'submitted' ? 'info' : 'ok')}<div class="grow"><div class="title">${esc((trailWords[t.action] || t.action) + (t.orgName ? ' by ' + t.orgName : ''))}</div>
@@ -624,11 +626,35 @@ async function viewRecord(id) {
     ${r.status === 'submitted' ? `<button class="btn ghost block" id="withdraw" style="margin-top:14px">Withdraw this submission</button>` : ''}
     ${['expiring', 'grace', 'expired'].includes(r.state) && r.source !== 'organisation' ? `<a class="btn block" style="margin-top:14px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Upload renewal</a>` : ''}
   `);
+  bindDocs(app, extra.documents, { canCrop: r.status === 'submitted' });
   const w = document.getElementById('withdraw');
   if (w) w.onclick = async () => {
     if (!(await confirmSheet({ title: 'Withdraw this submission?', text: 'It hasn’t been checked yet. You can upload it again later.', ok: 'Withdraw', danger: true }))) return;
     await api('/records/' + id, { method: 'DELETE' }); await refresh(); toast('Submission withdrawn', 'none'); go('#/quals');
   };
+}
+
+// Evidence files open in a pop-up. canCrop lets the person crop / rotate a photo, which
+// replaces the stored copy (SportsVIA keeps the original upload).
+function bindDocs(root, docs, { canCrop = false } = {}) {
+  for (const a of root.querySelectorAll('[data-doc]')) {
+    a.onclick = (e) => {
+      e.preventDefault();
+      const d = docs.find((x) => x.id === a.dataset.doc);
+      const type = d.content_type || d.contentType;
+      openViewer({ src: a.querySelector('img')?.src || `/api/documents/${d.id}`, filename: d.filename, contentType: type, size: d.size_bytes,
+        onCrop: canCrop ? async (blob) => {
+          const fd = new FormData();
+          fd.append('file', blob, 'crop.jpg');
+          const res = await api(`/documents/${d.id}/crop`, { method: 'POST', body: fd });
+          const src = `/api/documents/${d.id}?v=${Date.now()}`;
+          for (const img of root.querySelectorAll(`[data-doc="${d.id}"] img`)) img.src = src;
+          Object.assign(d, { size_bytes: res.size, filename: res.filename, content_type: 'image/jpeg', contentType: 'image/jpeg' });
+          toast('Photo updated');
+          return src;
+        } : null });
+    };
+  }
 }
 
 // What the automated assistant read from the photo (a suggestion only; the reviewer decides)
@@ -688,8 +714,14 @@ async function viewAdd(typeId) {
     const box = document.getElementById('files');
     box.querySelectorAll('img').forEach((img) => URL.revokeObjectURL(img.src));
     box.innerHTML = chosen.map((file, i) => `<div class="thumb">
-      ${file.type.startsWith('image/') ? `<img src="${URL.createObjectURL(file)}" alt="">` : `<div class="thumb-doc">${icon('doc', 26)}<span>${esc(file.name)}</span></div>`}
+      ${file.type.startsWith('image/') ? `<img src="${URL.createObjectURL(file)}" alt="" data-v="${i}">` : `<div class="thumb-doc">${icon('doc', 26)}<span>${esc(file.name)}</span></div>`}
+      ${file.type.startsWith('image/') && !/hei[cf]/.test(file.type) ? `<button type="button" class="thumb-edit" data-v="${i}">Crop</button>` : ''}
       <button type="button" class="thumb-x" data-i="${i}" aria-label="Remove ${esc(file.name)}">${icon('x', 14, 3)}</button></div>`).join('');
+    box.querySelectorAll('[data-v]').forEach((el) => { el.onclick = () => {
+      const i = Number(el.dataset.v), file = chosen[i];
+      openViewer({ src: box.querySelector(`img[data-v="${i}"]`).src, filename: file.name, contentType: file.type, size: file.size,
+        onCrop: async (blob) => { chosen[i] = new File([blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', { type: 'image/jpeg' }); drawFiles(); } });
+    }; });
     box.querySelectorAll('img').forEach((img) => { img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { className: 'thumb-doc', textContent: 'Photo' })); }; });
     box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { chosen.splice(Number(b.dataset.i), 1); drawFiles(); }; });
     document.querySelector('#drop strong').lastChild.textContent = chosen.length ? ' Add another' : ' Add photo or PDF';
@@ -929,7 +961,9 @@ async function viewAdmin() {
         ${r.review_note ? `<div class="notice">${esc(r.review_note)}</div>` : ''}
         ${autoReadBox(r.autoRead)}
         <div class="small muted" style="margin-top:8px">Required evidence: ${esc(r.evidence)}</div>
-        <div>${r.documents.map((d) => `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('')}</div>
+        <div class="qdocs">${r.documents.map((d) => d.content_type.startsWith('image/') && !/hei[cf]/.test(d.content_type)
+          ? `<a class="qthumb" href="/api/documents/${d.id}" target="_blank" rel="noopener" data-doc="${esc(d.id)}" aria-label="Open ${esc(d.filename)}"><img src="/api/documents/${d.id}" alt="" loading="lazy"><span>${esc(d.filename)}${d.size_bytes ? ` · ${d.size_bytes > 1048576 ? (d.size_bytes / 1048576).toFixed(1) + ' MB' : Math.round(d.size_bytes / 1024) + ' KB'}` : ''}</span></a>`
+          : `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener" data-doc="${esc(d.id)}">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('')}</div>
         <div class="two">
           <label class="field">Issued<input type="date" name="issue_date" value="${esc(r.issue_date || '')}"></label>
           <label class="field">Expiry printed<input type="date" name="expiry_date" value="${esc(r.expiry_date || '')}"></label>
@@ -1032,6 +1066,7 @@ async function viewAdmin() {
     catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
   for (const f of document.querySelectorAll('form[data-id]')) {
+    bindDocs(f, queue.find((x) => x.id === f.dataset.id)?.documents || [], { canCrop: true });
     f.onsubmit = async (ev) => {
       ev.preventDefault();
       const decision = ev.submitter?.value;

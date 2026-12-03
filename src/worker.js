@@ -196,6 +196,30 @@ async function api(request, env, url) {
     } });
   }
 
+  // Replace an evidence photo with a cropped / rotated version. The person can do this
+  // while it's waiting to be checked; SportsVIA reviewers can do it any time.
+  if ((match = p.match(/^\/documents\/([^/]+)\/crop$/)) && m === 'POST') {
+    const doc = await first(db, `SELECT d.*, r.person_id, r.status FROM documents d JOIN qualification_records r ON r.id = d.record_id WHERE d.id = ?`, match[1]);
+    if (!doc) throw new HttpError(404, 'Not found');
+    const own = doc.person_id === person.id;
+    if (!person.is_platform_admin && !own) throw new HttpError(404, 'Not found');
+    if (!person.is_platform_admin && doc.status !== 'submitted') throw new HttpError(409, 'This has already been checked, so it can’t be changed');
+    if (!doc.content_type.startsWith('image/')) throw new HttpError(400, 'Only photos can be cropped');
+    const form = await request.formData();
+    const f = form.get('file');
+    if (!f || typeof f === 'string' || f.type !== 'image/jpeg') throw new HttpError(400, 'Expected a JPEG');
+    if (f.size > 5 * 1024 * 1024) throw new HttpError(400, 'Cropped photo is too large');
+    const key = `${doc.storage_key.replace(/(\.crop\d+)?(\.[a-z0-9]+)?$/i, '')}.crop${Date.now()}.jpg`;
+    await env.DOCS.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } });
+    const filename = doc.filename.replace(/\.[a-z0-9]+$/i, '') + '.jpg';
+    await run(db, `UPDATE documents SET storage_key = ?, content_type = 'image/jpeg', size_bytes = ?, filename = ?, original_key = coalesce(original_key, ?), cropped_by = ?, cropped_at = datetime('now') WHERE id = ?`,
+      key, f.size, filename, doc.storage_key, person.id, doc.id);
+    // Drop an earlier crop (the original upload is always kept)
+    if (doc.original_key) await env.DOCS.delete(doc.storage_key).catch(() => {});
+    await audit(db, person.id, 'document_cropped', 'document', doc.id, { recordId: doc.record_id, before: doc.size_bytes, after: f.size });
+    return json({ ok: true, size: f.size, filename });
+  }
+
   if (p === '/id/code' && m === 'GET') {
     const now = Date.now();
     const window = Math.floor(now / ID_WINDOW_MS);
@@ -297,7 +321,7 @@ async function api(request, env, url) {
       const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, t.name AS qual_name, t.evidence, t.allows_provisional
         FROM qualification_records r JOIN people p ON p.id = r.person_id JOIN qualification_types t ON t.id = r.qual_type_id
         WHERE r.status = 'submitted' ORDER BY r.created_at`);
-      const docs = rows.length ? await all(db, `SELECT id, record_id, filename, content_type FROM documents WHERE record_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id)) : [];
+      const docs = rows.length ? await all(db, `SELECT id, record_id, filename, content_type, size_bytes FROM documents WHERE record_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id)) : [];
       return json(rows.map((r) => ({ ...r, autoRead: parseJSON(r.auto_read, null), documents: docs.filter((d) => d.record_id === r.id) })));
     }
     if ((match = p.match(/^\/admin\/records\/([^/]+)\/review$/)) && m === 'POST') {
