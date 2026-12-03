@@ -4,6 +4,18 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.8.3 – 4 December 2026
+- **"Waiting on SportsVIA" is its own state in the organisation portal.** When
+  the organisation has approved everything and only SportsVIA's check is left,
+  the person shows as **SportsVIA checking** (blue) instead of red
+  Non-compliant, with "Nothing for you to do" in their details. They still
+  don't count as compliant until the check is done.
+  - Overview: a separate tile and a "Being checked by SportsVIA" list; the
+    banner turns blue when that's the only thing outstanding.
+  - Members: new "Being checked by SportsVIA" filter; requirement lines say
+    "you approved · SportsVIA is double-checking".
+  - Structure: counts people waiting on SportsVIA separately.
+
 ## v0.8.2 – 4 December 2026
 - **Evidence opens in a pop-up** (staff app, review queue, organisation
   approvals) with a close button, instead of taking over the page. Tap outside

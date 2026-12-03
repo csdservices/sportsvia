@@ -65,7 +65,7 @@ function shell(content, active) {
     <aside class="glass side" aria-label="Organisation menu">
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
         <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
-      ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : ''} ${esc(comp.word)}</a>` : ''}
+      ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : comp.tone === 'info' ? '⧗' : ''} ${esc(comp.word)}</a>` : ''}
       ${orgs.length > 1 ? `<label class="sr" for="orgsel">Switch organisation</label><select id="orgsel">${orgs.map((x) => `<option value="${esc(x.id)}" ${x.id === orgId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
 </nav>
@@ -141,6 +141,7 @@ async function render() {
 // ------------------------------------------------------------ shared bits
 const ICON = {
   ok: '<path d="m5 12 5 5 9-10"/>', bad: '<path d="M6 6l12 12M18 6 6 18"/>', warn: '<path d="M12 7v6M12 17h.01"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 const svg = (n, size = 16, sw = 2.4) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
@@ -151,8 +152,16 @@ const OVERALL = {
   partly_cleared: ['warn', 'Partly cleared'], no_roles: ['none', 'No role yet'],
 };
 const ROLE = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['warn', 'Compliant · due soon'], not_cleared: ['bad', 'Non-compliant'] };
+// Everything stopping this role is approved by the organisation and only waiting on SportsVIA's check
+const roleWithSportsVIA = (r) => r.status === 'not_cleared' && r.blocking.length > 0 && r.blocking.every((q) => q.result === 'pending' && q.pendingWith === 'sportsvia');
+const roleTone = (r) => (roleWithSportsVIA(r) ? ['info', 'With SportsVIA'] : ROLE[r.status]);
+// The person isn't compliant yet, but there's nothing the organisation (or the person) can do: SportsVIA is checking
+const withSportsVIA = (m) => m.status === 'active' && ['not_cleared', 'partly_cleared'].includes(m.overall)
+  && m.roles.filter((r) => !r.ended && r.status === 'not_cleared').every(roleWithSportsVIA);
+const needsAction = (m) => m.status === 'active' && ['not_cleared', 'partly_cleared'].includes(m.overall) && !withSportsVIA(m);
+const memberPill = (m) => (m.status === 'invited' ? ['info', 'Invited'] : withSportsVIA(m) ? ['info', 'SportsVIA checking'] : COMPLIANCE[m.overall] || ['none', m.overall]);
 function reqText(q) {
-  const w = q.pendingWith === 'organisation' ? 'waiting for your approval' : q.pendingWith === 'sportsvia' ? 'SportsVIA is checking' : q.pendingWith === 'both' ? 'waiting for you and SportsVIA' : 'being checked';
+  const w = q.pendingWith === 'organisation' ? 'waiting for your approval' : q.pendingWith === 'sportsvia' ? 'you approved · SportsVIA is double-checking' : q.pendingWith === 'both' ? 'waiting for you and SportsVIA' : 'being checked';
   return {
     missing: 'not provided', expired: 'expired', incomplete: 'details missing', pending: w, expiring: 'expires soon', grace: 'in grace period',
     due_after_start: q.dueBy ? `due by ${dmy(q.dueBy)}` : 'due after starting', provisional: 'provisional', met: 'current', manual_check: 'check manually',
@@ -197,11 +206,13 @@ const COMPLIANCE = {
 };
 function orgCompliance(members) {
   const withRoles = members.filter((m) => m.status === 'active' && m.overall !== 'no_roles');
-  const non = withRoles.filter((m) => ['not_cleared', 'partly_cleared'].includes(m.overall));
+  const non = withRoles.filter(needsAction), checking = withRoles.filter(withSportsVIA);
   const due = withRoles.filter((m) => m.overall === 'cleared_due_soon');
   if (!withRoles.length) return { tone: 'none', word: 'Nothing to check yet', sub: 'Compliance shows once people accept their roles.', total: 0, non: 0, pct: null };
-  const pct = Math.round(((withRoles.length - non.length) / withRoles.length) * 100);
-  if (non.length) return { tone: 'bad', word: 'Non-compliant', sub: `${non.length} of ${withRoles.length} ${withRoles.length === 1 ? 'person isn’t' : 'people aren’t'} compliant for their roles`, total: withRoles.length, non: non.length, pct };
+  const pct = Math.round(((withRoles.length - non.length - checking.length) / withRoles.length) * 100);
+  const also = checking.length ? ` · ${checking.length} more waiting on SportsVIA` : '';
+  if (non.length) return { tone: 'bad', word: 'Non-compliant', sub: `${non.length} of ${withRoles.length} ${non.length === 1 ? 'person isn’t' : 'people aren’t'} compliant for their roles${also}`, total: withRoles.length, non: non.length, pct };
+  if (checking.length) return { tone: 'info', word: 'Waiting on SportsVIA', sub: `${checking.length === 1 ? '1 person isn’t' : `${checking.length} people aren’t`} compliant yet. You’ve approved everything; SportsVIA is double-checking. Nothing for you to do.`, total: withRoles.length, non: 0, pct };
   return { tone: 'ok', word: 'Compliant', sub: due.length ? `Everyone is compliant · ${due.length} due for renewal soon` : `All ${withRoles.length} ${withRoles.length === 1 ? 'person is' : 'people are'} compliant for their roles`, total: withRoles.length, non: 0, pct };
 }
 
@@ -223,19 +234,20 @@ function drawOverview(members, approvals) {
     return;
   }
   const active = members.filter((m) => m.status === 'active'), invited = members.filter((m) => m.status === 'invited');
-  const notCleared = active.filter((m) => m.overall === 'not_cleared' || m.overall === 'partly_cleared');
+  const notCleared = active.filter(needsAction), checking = active.filter(withSportsVIA);
   const cleared = active.filter((m) => m.overall === 'cleared' || m.overall === 'cleared_due_soon');
   const dueSoon = active.filter((m) => m.overall === 'cleared_due_soon');
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
     ${(() => { const c = orgCompliance(members); return `<section class="comp-banner ${c.tone}" role="status">
-      <span class="comp-badge">${c.tone === 'ok' ? svg('ok', 40, 3) : c.tone === 'bad' ? svg('x', 38, 3) : svg('info', 38, 2.4)}</span>
+      <span class="comp-badge">${c.tone === 'ok' ? svg('ok', 40, 3) : c.tone === 'bad' ? svg('x', 38, 3) : c.tone === 'info' ? svg('clock', 36, 2.4) : svg('info', 38, 2.4)}</span>
       <div class="grow"><div class="comp-word">${esc(c.word.toUpperCase())}</div><div class="comp-sub">${esc(c.sub)}</div></div>
       ${c.pct !== null ? `<div class="comp-pct"><div class="n">${c.pct}%</div><div class="l">compliant</div></div>` : ''}</section>`; })()}
     <div class="tiles">
       ${tile(cleared.length, 'Compliant', 'ok', '#/members')}
       ${tile(notCleared.length, 'Non-compliant', notCleared.length ? 'bad' : 'none', '#/members')}
+      ${checking.length ? tile(checking.length, 'With SportsVIA · nothing for you to do', 'info', '#/members') : ''}
       ${tile(approvals.waiting.length, 'Waiting for your approval', approvals.waiting.length ? 'warn' : 'none', '#/approvals')}
       ${tile(invited.length, 'Invitations not yet accepted', 'none', '#/members')}
     </div>
@@ -243,7 +255,7 @@ function drawOverview(members, approvals) {
       <section class="glass panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Non-compliant</h2>${canManage() && notCleared.length ? '<button class="btn ghost sm" id="remindall">Remind them all</button>' : ''}</div>
         ${notCleared.length ? `<ul class="olist">${notCleared.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
           <div class="meta">${esc(m.roles.filter((r) => r.status === 'not_cleared').map((r) => `${r.positionName}: ${r.blocking.map((q) => `${q.label} ${reqText(q)}`).join('; ')}`).join(' · '))}</div></div>${pill('bad', 'Non-compliant')}</button></li>`).join('')}</ul>`
-          : `<p class="muted small">Everyone with a role is compliant.</p>`}
+          : `<p class="muted small">${checking.length ? 'No one needs action from you.' : 'Everyone with a role is compliant.'}</p>`}
       </section>
       <section class="glass panel"><h2>Due soon</h2>
         ${dueSoon.length ? `<ul class="olist">${dueSoon.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
@@ -251,6 +263,10 @@ function drawOverview(members, approvals) {
           : `<p class="muted small">Nothing expiring in the next 30 days.</p>`}
       </section>
     </div>
+      ${checking.length ? `<section class="glass panel sv-panel" style="margin-top:16px"><h2>Being checked by SportsVIA</h2>
+        <p class="small muted" style="margin-top:-4px">You’ve approved these. SportsVIA is double-checking the documents, so there’s nothing for you or them to do. They’ll be compliant as soon as the check is finished.</p>
+        <ul class="olist">${checking.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
+          <div class="meta">${esc([...new Set(m.roles.flatMap((r) => r.blocking.map((q) => q.label)))].join(' · '))}</div></div>${pill('info', 'SportsVIA checking')}</button></li>`).join('')}</ul></section>` : ''}
     ${approvals.waiting.length ? `<a class="glass summary" href="#/approvals" style="color:inherit"><div class="grow"><div class="big">${approvals.waiting.length} qualification${approvals.waiting.length === 1 ? '' : 's'} waiting for your approval</div>
       <div class="small muted">A qualification only counts towards compliance once SportsVIA has verified it and you have approved it.</div></div><span class="btn">Review now</span></a>` : ''}`;
   bindMemberButtons(members);
@@ -262,7 +278,7 @@ const mfilter = { text: '', status: 'all', place: '' };
 function drawMembers(members) {
   const t = mfilter.text.toLowerCase();
   const list = members.filter((m) => (!t || (m.name || '').toLowerCase().includes(t) || m.email.includes(t) || (m.roles || []).some((r) => r.positionName.toLowerCase().includes(t)))
-    && (mfilter.status === 'all' || (mfilter.status === 'invited' ? m.status === 'invited' : mfilter.status === 'not' ? ['not_cleared', 'partly_cleared'].includes(m.overall) : ['cleared', 'cleared_due_soon'].includes(m.overall)))
+    && (mfilter.status === 'all' || (mfilter.status === 'invited' ? m.status === 'invited' : mfilter.status === 'not' ? needsAction(m) : mfilter.status === 'checking' ? withSportsVIA(m) : ['cleared', 'cleared_due_soon'].includes(m.overall)))
     && (!mfilter.place || (() => { const ids = subtreeIds(mfilter.place); return (m.roles || []).some((r) => ids.has(r.unitId)) || (m.invitedTo || []).some((x) => ids.has(x.unitId)); })()));
   const main = document.querySelector('main');
   main.innerHTML = `
@@ -270,16 +286,16 @@ function drawMembers(members) {
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
-        ${[['all', 'Everyone'], ['not', 'Non-compliant'], ['ok', 'Compliant'], ['invited', 'Invited']].map(([v, l]) => `<option value="${v}" ${mfilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}
+        ${[['all', 'Everyone'], ['not', 'Non-compliant'], ['checking', 'Being checked by SportsVIA'], ['ok', 'Compliant'], ['invited', 'Invited']].map(([v, l]) => `<option value="${v}" ${mfilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
       ${cache.units?.units.length ? `<select id="mplace" aria-label="Place"><option value="">All places</option>${(cache.units.units).filter((u) => !u.archived).sort((a, b) => a.path.localeCompare(b.path)).map((u) => `<option value="${esc(u.id)}" ${mfilter.place === u.id ? 'selected' : ''}>${esc(u.path)}</option>`).join('')}</select>` : ''}
     </div>
     <section class="glass panel" style="padding:6px 8px">
       <table class="otable"><thead><tr><th>Name</th><th>Roles</th><th>Compliance</th><th class="hide-sm">Contact</th></tr></thead><tbody>
       ${list.map((m) => {
-        const [tone, label] = m.status === 'invited' ? ['info', 'Invited'] : COMPLIANCE[m.overall] || ['none', m.overall];
+        const [tone, label] = memberPill(m);
         return `<tr data-m="${esc(m.membershipId)}" tabindex="0"><td><div class="title">${esc(m.name || m.email)}</div>${m.publicId ? `<div class="meta">${esc(m.publicId)}</div>` : ''}</td>
-          <td>${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${ROLE[r.status][0]}"></span><span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
+          <td>${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${roleTone(r)[0]}"></span><span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
           <td>${pill(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
       }).join('') || `<tr><td colspan="4" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
       </tbody></table>
@@ -472,12 +488,13 @@ function memberDrawer(m) {
   const d = modal(`
     <div class="dhead"><span class="oavatar">${esc((m.name || '?').split(' ').map((x) => x[0]).join('').slice(0, 2))}</span>
       <div><h2 style="margin:0">${esc(m.name)}</h2><div class="meta">${esc([m.publicId, m.email, m.phone].filter(Boolean).join(' · '))}</div></div></div>
-    <div style="margin-top:12px">${pill(...(COMPLIANCE[m.overall] || ['none', m.overall]))}</div>
+    <div style="margin-top:12px">${pill(...memberPill(m))}</div>
+    ${withSportsVIA(m) ? `<div class="sv-note">${svg('clock', 18, 2.4)}<div><b>Nothing for you to do.</b> You’ve approved ${m.name ? esc(m.name.split(' ')[0]) + '’s' : 'their'} qualifications. SportsVIA is double-checking the documents, and they’ll be compliant as soon as that’s done.</div></div>` : ''}
     <h3>Roles</h3>
-    ${roles.map((r) => `<div class="rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div></div>${pill(...ROLE[r.status])}
+    ${roles.map((r) => `<div class="rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div></div>${pill(...roleTone(r))}
         ${canManage() ? `<button class="link" data-end="${esc(r.appointmentId)}" data-name="${esc(r.positionName)}">End role</button>` : ''}</div>
       <ul class="reqs">${r.requirements.filter((q) => q.level === 'mandatory').map((q) => {
-        const tone = ['met', 'manual_check'].includes(q.result) ? 'ok' : ['expiring', 'grace', 'due_after_start', 'provisional', 'pending'].includes(q.result) && !q.blocks ? 'warn' : q.blocks ? 'bad' : 'warn';
+        const tone = ['met', 'manual_check'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info' : ['expiring', 'grace', 'due_after_start', 'provisional', 'pending'].includes(q.result) && !q.blocks ? 'warn' : q.blocks ? 'bad' : 'warn';
         return `<li><span class="dot ${tone}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${esc(reqText(q))}</span></li>`;
       }).join('')}</ul>
       ${r.requirements.some((q) => q.level === 'desired') ? `<div class="label" style="margin:10px 0 2px">Desirable · doesn’t affect compliance</div><ul class="reqs">${r.requirements.filter((q) => q.level === 'desired').map((q) => {
@@ -1091,7 +1108,9 @@ const CHILD_KINDS = { null: ['site', 'sport', 'club'], site: ['sport', 'club'], 
 const KIND_HELP = { site: 'A venue or location, e.g. a pool or centre', sport: 'e.g. Swimming or Tennis', club: 'A club that runs under your organisation' };
 function compChip(u) {
   if (!u.people) return pill('none', 'No one yet');
-  return u.nonCompliant ? pill('bad', `Non-compliant · ${u.nonCompliant} of ${u.people}`) : pill('ok', `Compliant · ${u.people} ${u.people === 1 ? 'person' : 'people'}`);
+  if (u.nonCompliant) return pill('bad', `Non-compliant · ${u.nonCompliant} of ${u.people}`) + (u.withSportsVIA ? ' ' + pill('info', `${u.withSportsVIA} with SportsVIA`) : '');
+  if (u.withSportsVIA) return pill('info', `Waiting on SportsVIA · ${u.withSportsVIA} of ${u.people}`);
+  return pill('ok', `Compliant · ${u.people} ${u.people === 1 ? 'person' : 'people'}`);
 }
 function teamList(team, manage) {
   if (!team.length) return '<div class="meta">No admins here yet</div>';

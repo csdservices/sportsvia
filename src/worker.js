@@ -810,14 +810,17 @@ async function orgApi(request, env, person, orgId, p) {
       const { records, appts, approvals } = bulk.get(mem.person_id);
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
       const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
-      for (const r of ev.roles) if (!r.ended) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId], status: r.status });
+      // A role only waiting on SportsVIA's check (the organisation has approved everything) is counted separately
+      for (const r of ev.roles) if (!r.ended) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId],
+        status: r.status === 'not_cleared' && r.blocking.length && r.blocking.every((q) => q.result === 'pending' && q.pendingWith === 'sportsvia') ? 'with_sportsvia' : r.status });
     }
     const stats = (ids) => {
       const byPerson = {};
       for (const x of placed) if (ids === null ? true : ids.has(x.unitId)) (byPerson[x.personId] ||= []).push(x.status);
       const people = Object.values(byPerson);
       const non = people.filter((st) => st.includes('not_cleared')).length;
-      return { people: people.length, compliant: people.length - non, nonCompliant: non };
+      const checking = people.filter((st) => !st.includes('not_cleared') && st.includes('with_sportsvia')).length;
+      return { people: people.length, compliant: people.length - non - checking, nonCompliant: non, withSportsVIA: checking };
     };
     const team = await all(db, `SELECT u.person_id, u.role, u.unit_id, pe.given_name, pe.family_name, pe.email FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = ?`, orgId);
     const visible = units.filter((u) => orgLevel || scope.has(u.id));
