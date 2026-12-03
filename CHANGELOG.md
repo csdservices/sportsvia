@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.4.4 – 3 December 2026
+- **Branding colours that don't clash with status colours:** Blue, Light green,
+  Light blue, Navy, Teal, Slate grey. Red, Orange and Yellow were removed because
+  they looked like non-compliant / due-soon warnings. Any organisation using a
+  removed colour goes back to Light green.
+
 ## v0.4.3 – 3 December 2026
 - **Simpler branding colours:** organisations choose from six named colours
   (Blue, Light green, Light blue, Red, Orange, Yellow). The custom colour picker

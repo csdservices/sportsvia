@@ -887,8 +887,9 @@ async function saveRequirements(db, positionId, requirements) {
   ]);
 }
 
-// The six branding colours organisations can choose (Blue, Light green, Light blue, Red, Orange, Yellow)
-const ACCENTS = ['#1e66f5', '#c8f55a', '#4cc3ff', '#e5392d', '#f08c2e', '#f5c400'];
+// The six branding colours organisations can choose (Blue, Light green, Light blue, Navy, Teal, Slate grey).
+// None of them clash with the status colours.
+const ACCENTS = ['#1e66f5', '#c8f55a', '#4cc3ff', '#1b3a8c', '#14a39a', '#64748b'];
 
 function cleanTraining(body) {
   const name = String(body.name || '').trim().slice(0, 100);

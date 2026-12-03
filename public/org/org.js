@@ -542,7 +542,8 @@ async function generate() {
 
 // ------------------------------------------------------------ branding settings
 // Keep it simple: six colours. Must match ACCENTS in src/worker.js.
-const SWATCHES = [['#1e66f5', 'Blue'], ['#c8f55a', 'Light green'], ['#4cc3ff', 'Light blue'], ['#e5392d', 'Red'], ['#f08c2e', 'Orange'], ['#f5c400', 'Yellow']];
+// Chosen so they don't clash with the status colours (green, amber, red, lavender).
+const SWATCHES = [['#1e66f5', 'Blue'], ['#c8f55a', 'Light green'], ['#4cc3ff', 'Light blue'], ['#1b3a8c', 'Navy'], ['#14a39a', 'Teal'], ['#64748b', 'Slate grey']];
 function drawSettings() {
   const o = currentOrg();
   let accent = o.accent || DEFAULT_ACCENT, logoFile = null, removeLogo = false;
