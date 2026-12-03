@@ -15,6 +15,8 @@ const env = {
   ID_SECRET: process.env.ID_SECRET || 'local-dev-secret-not-for-production',
   ADMIN_EMAILS: process.env.ADMIN_EMAILS || 'admin@example.com',
 };
+// FAKE_AI=1 pretends to read certificate photos, to try the form without Cloudflare
+if (process.env.FAKE_AI) env.AI = { run: async () => ({ response: JSON.stringify({ holder_name: process.env.FAKE_AI_NAME || 'Ben Walker', qualification: 'Blue Card', number: '1234567/2', issued: '2025-03-14', expires: '2028-03-14', provider: 'Blue Card Services', readable: true }) }) };
 const port = Number(process.env.PORT || 8787);
 
 createServer(async (req, res) => {

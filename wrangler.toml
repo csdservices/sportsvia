@@ -35,6 +35,10 @@ PILOT_EMAILS = "dippcal@gmail.com, bp_k@ymail.com"
 #   ID_SECRET       – long random text used to sign Digital ID QR codes
 #   RESEND_API_KEY  – only when AUTH_MODE = "email"
 
+# Workers AI: reads certificate photos to suggest details (free allowance: 10,000 Neurons a day)
+[ai]
+binding = "AI"
+
 # Reminder emails every day at 7am Brisbane time (21:00 UTC the day before)
 [triggers]
 crons = ["0 21 * * *"]

@@ -4,6 +4,29 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.8 – 4 December 2026
+Less typing for organisations and for SportsVIA.
+- **Invite from a spreadsheet** (organisation portal › Members): download the
+  template, then upload a CSV or paste cells straight from Excel or Google
+  Sheets. Columns: Email, Name, Role, Place (several roles separated by `;`).
+  A preview checks every row first: bad emails, duplicates, unknown roles or
+  places, and places outside a site admin's part. People already linked get
+  the roles added; people already invited are skipped. Up to 500 at a time,
+  in a fixed handful of database queries.
+- **Names on invitations:** organisations can type a name when inviting. It
+  shows in Members until the person signs up, and fills in their welcome screen.
+- **Invitation emails** go out for single and spreadsheet invites (logged in
+  the email history; sent once email is switched on).
+- **Reads certificate photos:** when staff add a photo, an assistant (Cloudflare
+  Workers AI, Llama 3.2 Vision) reads it and fills in the empty fields — number,
+  dates, provider — highlighted for the person to check. It warns if the name
+  on the card doesn't match, or if the card has already expired. Limited to 25
+  reads per person a day.
+- **Review queue:** SportsVIA reviewers see what the assistant read and any
+  differences from what the person entered (e.g. a changed card number). The
+  reviewer still makes the decision.
+- Privacy policy: explains photo reading and names given by organisations.
+
 ## v0.7.1 – 4 December 2026
 - **Phones with dark mode on:** every page now tells the browser which colour
   scheme it's designed for (`<meta name="color-scheme">`), so browsers such as

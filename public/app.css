@@ -356,3 +356,14 @@ nav.tabbar[hidden] { display: none; }
 .switch:checked { background: var(--ok); }
 .switch:checked::after { transform: translateX(20px); }
 .switch:focus-visible { outline: 3px solid var(--ok); outline-offset: 2px; }
+
+/* Details read from a photo */
+.readnote { margin: 12px 0 4px; padding: 12px 14px; border-radius: 16px; font-size: 13px; background: rgba(76, 195, 255, 0.12); border: 1px solid rgba(76, 195, 255, 0.4); }
+.readnote p { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
+.readnote p + p, .readnote ul + p { margin-top: 8px; }
+.readnote ul { margin: 0 0 0 18px; padding: 0; font-weight: 700; }
+.readnote.warn { background: rgba(255, 184, 77, 0.14); border-color: rgba(255, 184, 77, 0.5); }
+.readnote.busy { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.readnote .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rd 0.8s linear infinite; }
+@keyframes rd { to { transform: rotate(360deg); } }
+.field.autofilled input, .field.autofilled select { border-color: rgba(76, 195, 255, 0.8); box-shadow: 0 0 0 3px rgba(76, 195, 255, 0.18); }

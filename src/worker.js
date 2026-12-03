@@ -7,7 +7,8 @@ import { reportOptions, buildReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder } from './reminders.js';
-import { sendEmails, emailReady } from './email.js';
+import { sendEmails, emailReady, invitationEmail } from './email.js';
+import { readCertificate, flagsFor, compareWithEntered, READS_PER_DAY } from './reader.js';
 import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS } from './structure.js';
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
@@ -146,6 +147,25 @@ async function api(request, env, url) {
   }
 
   if (p === '/records' && m === 'POST') return createRecord(request, env, person);
+  // Read a certificate photo and suggest the details (the person checks them before submitting)
+  if (p === '/records/read' && m === 'POST') {
+    if (person.data_notice_version !== DATA_NOTICE_VERSION) throw new HttpError(409, 'Please read and agree to the data notice first');
+    if (!env.AI) return json({ available: false });
+    const used = await first(db, "SELECT count(*) AS n FROM ai_reads WHERE person_id = ? AND created_at >= datetime('now', '-1 day')", person.id);
+    if (used.n >= READS_PER_DAY) return json({ available: false, reason: 'limit' });
+    const form = await request.formData();
+    const f = form.get('file');
+    if (!f || typeof f === 'string' || !/^image\/(jpeg|png|webp)$/.test(f.type)) throw new HttpError(400, 'Choose a photo to read');
+    if (f.size > 3 * 1024 * 1024) throw new HttpError(400, 'Photo is too large to read');
+    let fields;
+    try { fields = await readCertificate(env, new Uint8Array(await f.arrayBuffer()), f.type); }
+    catch (e) { console.error('reader', e); return json({ available: false, reason: 'error' }); }
+    if (!fields) return json({ available: true, fields: null, flags: [{ code: 'unreadable', text: 'We couldn’t read this photo' }] });
+    const flags = flagsFor(fields, { person, today: todayBrisbane() });
+    const id = newId();
+    await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', id, person.id, String(form.get('qualTypeId') || '').slice(0, 60) || null, JSON.stringify({ fields, flags }));
+    return json({ available: true, readId: id, fields, flags });
+  }
 
   if ((match = p.match(/^\/records\/([^/]+)$/))) {
     const rec = await first(db, 'SELECT * FROM qualification_records WHERE id = ?', match[1]);
@@ -278,7 +298,7 @@ async function api(request, env, url) {
         FROM qualification_records r JOIN people p ON p.id = r.person_id JOIN qualification_types t ON t.id = r.qual_type_id
         WHERE r.status = 'submitted' ORDER BY r.created_at`);
       const docs = rows.length ? await all(db, `SELECT id, record_id, filename, content_type FROM documents WHERE record_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id)) : [];
-      return json(rows.map((r) => ({ ...r, documents: docs.filter((d) => d.record_id === r.id) })));
+      return json(rows.map((r) => ({ ...r, autoRead: parseJSON(r.auto_read, null), documents: docs.filter((d) => d.record_id === r.id) })));
     }
     if ((match = p.match(/^\/admin\/records\/([^/]+)\/review$/)) && m === 'POST') {
       const body = await request.json();
@@ -345,10 +365,20 @@ async function createRecord(request, env, person) {
   const id = newId();
   const licence = get('licenceNumber');
   const note = get('note');
-  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?)`,
+  // What the automated assistant read from the photo, compared with what was entered, for the reviewer
+  let autoRead = null;
+  const readId = get('readId');
+  if (readId) {
+    const r = await first(db, "SELECT result FROM ai_reads WHERE id = ? AND person_id = ? AND created_at >= datetime('now', '-1 day')", readId, person.id);
+    if (r) {
+      const res = parseJSON(r.result, {});
+      autoRead = JSON.stringify({ ...res, differences: compareWithEntered(res.fields || {}, { licenceNumber: licence, issueDate: fields.issue_date, expiryDate: fields.expiry_date }) });
+    }
+  }
+  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?)`,
     id, person.id, type.id, licence ? licence.slice(0, 40) : null, (get('provider') || '').slice(0, 120) || null,
-    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null);
+    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead);
   for (const f of files) {
     const docId = newId();
     const safe = f.name.replace(/[^\w.\- ]+/g, '_').slice(-80) || 'evidence';
@@ -588,6 +618,60 @@ async function orgApi(request, env, person, orgId, p) {
     } });
   }
 
+  // Invite many people at once (e.g. from a spreadsheet). Each row: { email, name, positionIds, unitId }.
+  // People already linked get the roles added straight away. Uses a fixed number of queries.
+  if (p === '/invitations/bulk' && m === 'POST') {
+    needManage();
+    const body = await request.json();
+    const rows = Array.isArray(body.rows) ? body.rows : [];
+    if (!rows.length) throw new HttpError(400, 'There’s no one to invite');
+    if (rows.length > 500) throw new HttpError(400, 'Up to 500 people at a time, please');
+    const positions = Object.fromEntries((await all(db, 'SELECT id, name FROM positions WHERE org_id = ? AND active = 1', orgId)).map((x) => [x.id, x]));
+    const existing = Object.fromEntries((await all(db, "SELECT * FROM memberships WHERE org_id = ? AND status IN ('invited','active')", orgId)).map((x) => [x.email, x]));
+    const emails = [...new Set(rows.map((r) => String(r.email || '').trim().toLowerCase()))].filter(Boolean);
+    const people = {};
+    for (let i = 0; i < emails.length; i += 90) {
+      const c = emails.slice(i, i + 90);
+      for (const x of await all(db, `SELECT id, email FROM people WHERE email IN (${c.map(() => '?').join(',')})`, ...c)) people[x.email] = x.id;
+    }
+    const heldNow = new Set((await all(db, `SELECT membership_id || '|' || position_id || '|' || ifnull(unit_id, '') AS k FROM appointments WHERE org_id = ? AND end_date IS NULL`, orgId)).map((x) => x.k));
+    const results = [], stmts = [], emailsOut = [], seen = new Set();
+    for (const [i, r] of rows.entries()) {
+      const email = String(r.email || '').trim().toLowerCase();
+      const name = String(r.name || '').trim().slice(0, 100) || null;
+      const positionIds = [...new Set(Array.isArray(r.positionIds) ? r.positionIds : [])];
+      const unitId = r.unitId || null;
+      const fail = (reason) => results.push({ row: i, email, status: 'error', reason });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail('Email address doesn’t look right'); continue; }
+      if (seen.has(email)) { fail('Listed twice'); continue; }
+      seen.add(email);
+      if (!positionIds.length && !orgLevel) { fail('Choose at least one role'); continue; }
+      if (positionIds.some((pid) => !positions[pid])) { fail('Unknown role'); continue; }
+      if (!activeUnit(unitId)) { fail('Unknown place'); continue; }
+      if (!unitInScope(scope, unitId)) { fail('Place is outside the part you look after'); continue; }
+      const roleNames = positionIds.map((pid) => positions[pid].name + (unitId ? ` at ${unitPath(units, unitId)}` : ''));
+      const mem = existing[email];
+      if (mem?.status === 'invited') { results.push({ row: i, email, status: 'skipped', reason: 'Already invited' }); continue; }
+      if (mem?.status === 'active') {
+        const add = positionIds.filter((pid) => !heldNow.has(`${mem.id}|${pid}|${unitId || ''}`));
+        if (!add.length) { results.push({ row: i, email, status: 'skipped', reason: 'Already has these roles' }); continue; }
+        for (const pid of add) stmts.push(db.prepare('INSERT INTO appointments (id, person_id, org_id, position_id, unit_id, start_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(newId(), mem.person_id, orgId, pid, unitId, today, mem.id, person.id));
+        results.push({ row: i, email, status: 'added', reason: 'Already linked: roles added' });
+        continue;
+      }
+      const id = newId();
+      stmts.push(db.prepare("INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?)")
+        .bind(id, orgId, people[email] || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, name));
+      emailsOut.push(invitationEmail(env, { org, email, name, roles: roleNames, personId: people[email], sentBy: person.id }));
+      results.push({ row: i, email, status: 'invited' });
+    }
+    for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+    await sendEmails(env, emailsOut);
+    const count = (st) => results.filter((x) => x.status === st).length;
+    await audit(db, person.id, 'members_bulk_invited', 'organisation', orgId, { invited: count('invited'), added: count('added'), skipped: count('skipped'), errors: count('error') });
+    return json({ invited: count('invited'), added: count('added'), skipped: count('skipped'), errors: count('error'), results, emailReady: emailReady(env) }, 201);
+  }
   if (p === '/invitations' && m === 'POST') {
     needManage();
     const body = await request.json();
@@ -612,9 +696,12 @@ async function orgApi(request, env, person, orgId, p) {
     }
     const target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
     const id = newId();
-    await run(db, "INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by) VALUES (?, ?, ?, ?, 'invited', ?, ?)",
-      id, orgId, target?.id || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id);
+    const invitedName = String(body.name || '').trim().slice(0, 100) || null;
+    await run(db, "INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?)",
+      id, orgId, target?.id || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, invitedName);
     await audit(db, person.id, 'member_invited', 'membership', id, { orgId, email, unitId });
+    await sendEmails(env, [invitationEmail(env, { org, email, name: invitedName, personId: target?.id, sentBy: person.id,
+      roles: positionIds.map((pid) => valid[pid].name + (unitId ? ` at ${unitPath(units, unitId)}` : '')) })]);
     return json({ id }, 201);
   }
 
@@ -627,7 +714,7 @@ async function orgApi(request, env, person, orgId, p) {
     const bulk = await loadPeopleBulk(db, mems.filter((x) => x.status === 'active').map((x) => x.person_id), today);
     const out = [];
     for (const mem of mems) {
-      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: mem.person_id ? `${mem.given_name} ${mem.family_name}`.trim() : null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null };
+      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: (mem.person_id ? `${mem.given_name || ''} ${mem.family_name || ''}`.trim() : '') || mem.invited_name || null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null };
       if (mem.status !== 'active') {
         out.push({ ...base, invitedTo: proposals(mem).map((x) => ({ positionName: positionNames[x.positionId] || x.positionId, unitId: x.unitId, place: x.unitId ? unitPath(units, x.unitId) : null })) });
         continue;

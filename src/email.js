@@ -60,3 +60,16 @@ export function emailLayout(env, { heading, intro, items = [], button, footer })
   const text = [heading, '', intro, '', ...items.map((it) => `• ${it.name}: ${it.detail}`), '', `${button?.label || 'Open SportsVIA'}: ${url}${button?.path || '/'}`, '', footer || ''].join('\n');
   return { html, text };
 }
+
+// "You've been invited" email, sent when an organisation invites someone
+export function invitationEmail(env, { org, email, name, roles, personId, sentBy }) {
+  const first = String(name || '').trim().split(/\s+/)[0];
+  const { html, text } = emailLayout(env, {
+    heading: `${org.name} has invited you`,
+    intro: `Hi ${first || 'there'}, ${org.name} uses SportsVIA Passport to keep track of staff qualifications. Sign in with this email address to accept, then add your qualifications. It’s free, and your passport stays yours.`,
+    items: roles.map((r) => ({ name: r, detail: 'Role offered', tone: 'ok' })),
+    button: { label: 'Accept the invitation', path: '/' },
+    footer: `You can see exactly what ${org.name} will be able to see before you accept. If you weren’t expecting this, you can ignore it.`,
+  });
+  return { to: email, personId: personId || null, orgId: org.id, kind: 'invite', subject: `${org.name} has invited you to SportsVIA Passport`, html, text, items: roles.map((r) => ({ name: r })), sentBy };
+}

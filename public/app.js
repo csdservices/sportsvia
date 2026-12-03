@@ -301,12 +301,16 @@ function viewLogin(params) {
 }
 
 function viewWelcome() {
+  // Use the name an organisation typed when inviting them, if they haven't entered one
+  const invited = (me.invitations || []).find((i) => i.invitedName)?.invitedName || '';
+  const [ig, ...ifam] = invited.split(/\s+/);
+  const given = me.person.givenName || ig || '', family = me.person.familyName || ifam.join(' ');
   show(`
     <div class="login-hero" style="margin-top:30px"><h1>Welcome</h1><p class="muted">Let’s set up your SportsVIA Passport.</p></div>
     <form class="glass card" id="f">
       <div class="two">
-        <label class="field">First name<input name="g" autocomplete="given-name" required value="${esc(me.person.givenName)}"></label>
-        <label class="field">Last name<input name="f" autocomplete="family-name" required value="${esc(me.person.familyName)}"></label>
+        <label class="field">First name<input name="g" autocomplete="given-name" required value="${esc(given)}"></label>
+        <label class="field">Last name<input name="f" autocomplete="family-name" required value="${esc(family)}"></label>
       </div>
       <label class="field">Mobile <span class="hint">optional</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0412 345 678"></label>
       <p class="small muted">Use the name on your Blue Card and certificates so they can be matched.</p>
@@ -627,6 +631,16 @@ async function viewRecord(id) {
   };
 }
 
+// What the automated assistant read from the photo (a suggestion only; the reviewer decides)
+function autoReadBox(a) {
+  if (!a?.fields) return '';
+  const f = a.fields, d = (x) => (x ? x.split('-').reverse().join('/') : '—');
+  const issues = [...(a.flags || []).map((x) => x.text), ...(a.differences || [])];
+  return `<div class="readnote ${issues.length ? 'warn' : ''}"><p><b>Automated read of the photo</b></p>
+    <p class="small">${esc([f.holderName, f.qualification, f.number, f.provider].filter(Boolean).join(' · ') || 'Nothing read')}${f.issued || f.expires ? ` · issued ${d(f.issued)} · expires ${d(f.expires)}` : ''}</p>
+    ${issues.length ? `<ul>${issues.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small">Matches what was entered.</p>'}</div>`;
+}
+
 // ------------------------------------------------------------ add a qualification
 async function viewAdd(typeId) {
   if (!types) types = await api('/qualification-types');
@@ -652,6 +666,7 @@ async function viewAdd(typeId) {
       <div class="drop" id="drop"><strong>${icon('doc', 18)} Add photo or PDF</strong>Take a photo of your card or certificate${t.evidenceDocuments > 1 ? `, <b>${t.evidenceDocuments} documents needed</b>` : ''}
         <input type="file" accept="image/*,application/pdf" multiple aria-label="Evidence files"></div>
       <div class="thumbs" id="files"></div>
+      <div id="readbox"></div><input type="hidden" name="readId">
       ${providerField}
       <label class="field">Card / certificate number <span class="hint">optional</span><input name="licenceNumber" maxlength="40" autocomplete="off"></label>
       <div class="${dateRow.length > 1 ? 'two' : ''}">${dateRow.join('')}</div>
@@ -679,8 +694,46 @@ async function viewAdd(typeId) {
     box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { chosen.splice(Number(b.dataset.i), 1); drawFiles(); }; });
     document.querySelector('#drop strong').lastChild.textContent = chosen.length ? ' Add another' : ' Add photo or PDF';
   };
+  // Read the first photo and suggest the details. Only empty fields are filled; the person checks them.
+  let readStarted = false;
+  const readPhoto = async (file) => {
+    readStarted = true;
+    const box = document.getElementById('readbox');
+    box.innerHTML = `<div class="readnote busy"><span class="spin"></span> Reading your photo…</div>`;
+    try {
+      const fd = new FormData();
+      fd.append('qualTypeId', t.id);
+      fd.append('file', await toJpeg(file, 1280));
+      const r = await api('/records/read', { method: 'POST', body: fd });
+      if (!r.available) { box.innerHTML = ''; return; }
+      const filled = [];
+      const put = (name, value) => {
+        const el = f.elements[name];
+        if (!el || !value || el.value) return;
+        if (el.tagName === 'SELECT') {
+          const want = value.toLowerCase();
+          const opt = [...el.options].find((o) => o.value && (want.includes(o.value.toLowerCase()) || o.value.toLowerCase().includes(want)));
+          if (!opt) return; el.value = opt.value;
+        } else if (el.type === 'date') {
+          if ((el.max && value > el.max) || (el.min && value < el.min)) return; el.value = value;
+        } else el.value = value.slice(0, Number(el.maxLength) > 0 ? Number(el.maxLength) : 200);
+        el.closest('.field')?.classList.add('autofilled'); filled.push(name);
+        el.addEventListener('input', () => el.closest('.field')?.classList.remove('autofilled'), { once: true });
+      };
+      if (r.fields) {
+        put('licenceNumber', r.fields.number); put('issueDate', r.fields.issued); put('expiryDate', r.fields.expires); put('provider', r.fields.provider);
+        f.elements.readId.value = r.readId || '';
+      }
+      const flags = (r.flags || []).map((x) => `<li>${esc(x.text)}</li>`).join('');
+      box.innerHTML = filled.length || flags ? `<div class="readnote ${flags ? 'warn' : ''}">
+        ${filled.length ? `<p>${icon('check', 15)} <span>We filled in ${filled.length === 1 ? 'a detail' : 'some details'} from your photo (highlighted). <b>Please check they’re right</b> before you submit.</span></p>` : ''}
+        ${flags ? `<ul>${flags}</ul><p class="small">If that looks wrong, check you’ve chosen the right photo. You can still submit, and SportsVIA will look at it.</p>` : ''}</div>` : '';
+    } catch { box.innerHTML = ''; }
+  };
   input.onchange = () => {
     chosen = [...chosen, ...input.files].slice(0, 3);
+    const firstPhoto = chosen.find((x) => /^image\//.test(x.type));
+    if (firstPhoto && !readStarted) readPhoto(firstPhoto);
     if (input.files.length + chosen.length > 3 && chosen.length === 3) toast('Up to 3 files per qualification', 'warn');
     input.value = '';
     drawFiles();
@@ -706,11 +759,11 @@ async function viewAdd(typeId) {
 
 // Photos are converted to JPEG (max 2000px) before upload: smaller files, and
 // they can be placed straight into organisation PDF reports. PDFs are kept as-is.
-async function toJpeg(file) {
+async function toJpeg(file, max = 2000) {
   if (!file.type.startsWith('image/')) return file;
   try {
     const bmp = await createImageBitmap(file);
-    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale);
     const ctx = canvas.getContext('2d');
@@ -874,6 +927,7 @@ async function viewAdmin() {
         <div style="margin-top:10px;font-weight:700">${esc(r.qual_name)}</div>
         <div class="small muted">${esc([r.provider, r.licence_number].filter(Boolean).join(' · '))}</div>
         ${r.review_note ? `<div class="notice">${esc(r.review_note)}</div>` : ''}
+        ${autoReadBox(r.autoRead)}
         <div class="small muted" style="margin-top:8px">Required evidence: ${esc(r.evidence)}</div>
         <div>${r.documents.map((d) => `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('')}</div>
         <div class="two">

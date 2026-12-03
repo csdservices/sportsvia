@@ -193,7 +193,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
     const offered = proposals(m).filter((x) => proposed[x.positionId]);
     const pos = offered.map((x) => proposed[x.positionId]);
     return {
-      id: m.id, orgId: m.org_id, orgName: m.org_name, invitedAt: m.invited_at,
+      id: m.id, orgId: m.org_id, orgName: m.org_name, invitedAt: m.invited_at, invitedName: m.invited_name || null,
       ...brand({ id: m.org_id, accent_color: m.accent_color, logo_key: m.logo_key, logo_version: m.logo_version }),
       positions: offered.map((x) => proposed[x.positionId].name + (x.unitId ? ` (${unitPath(units, x.unitId)})` : '')),
       willSee: [...visibleQualTypes(pos, catalogue)].map((id) => catalogue[id]?.name || id).sort(),

@@ -265,7 +265,7 @@ function drawMembers(members) {
     && (!mfilter.place || (() => { const ids = subtreeIds(mfilter.place); return (m.roles || []).some((r) => ids.has(r.unitId)) || (m.invitedTo || []).some((x) => ids.has(x.unitId)); })()));
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head"><h1>Members</h1>${canManage() ? '<button class="btn" id="invite">Invite someone</button>' : ''}</div>
+    <div class="page-head"><h1>Members</h1>${canManage() ? '<div class="head-btns"><button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button></div>' : ''}</div>
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
@@ -288,6 +288,7 @@ function drawMembers(members) {
   document.getElementById('mstatus').onchange = (e) => { mfilter.status = e.target.value; drawMembers(members); };
   const mp = document.getElementById('mplace'); if (mp) mp.onchange = (e) => { mfilter.place = e.target.value; drawMembers(members); };
   document.getElementById('invite')?.addEventListener('click', inviteForm);
+  document.getElementById('bulkinv')?.addEventListener('click', bulkInviteForm);
   for (const tr of main.querySelectorAll('tr[data-m]')) {
     const open = () => memberDrawer(members.find((m) => m.membershipId === tr.dataset.m));
     tr.onclick = open; tr.onkeydown = (e) => { if (e.key === 'Enter') open(); };
@@ -317,6 +318,7 @@ function inviteForm() {
     <p class="muted small">They’ll see the invitation in their SportsVIA Passport and choose whether to accept. Once they do, you’ll see the qualifications their roles need.</p>
     <form id="inv">
       <label class="field">Email address<input type="email" name="email" required autocomplete="off" placeholder="name@example.com"></label>
+      <label class="field">Name <span class="meta">(optional, shown until they sign up)</span><input name="name" autocomplete="off" maxlength="100"></label>
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Where<select name="place">${placeOptions(currentOrg().unitId)}</select></label>` : ''}
       <div class="label" style="margin-top:16px">Roles</div>${positionPicker(cache.positions)}
       <button class="btn block" style="margin-top:16px">Send invitation</button><div id="iout"></div>
@@ -328,10 +330,131 @@ function inviteForm() {
     e.preventDefault();
     const positionIds = [...f.querySelectorAll('.opt input:checked')].map((c) => c.value);
     try {
-      const res = await (await api(`/org/${encodeURIComponent(orgId)}/invitations`, { method: 'POST', body: JSON.stringify({ email: f.email.value, positionIds, unitId: f.place?.value || null }) })).json();
+      const res = await (await api(`/org/${encodeURIComponent(orgId)}/invitations`, { method: 'POST', body: JSON.stringify({ email: f.email.value, name: f.name.value, positionIds, unitId: f.place?.value || null }) })).json();
       fresh(); flash(res.added ? 'They’re already linked to your organisation, so the roles were added straight away' : `Invitation sent to ${f.email.value.trim().toLowerCase()}`); render();
     } catch (err) { d.querySelector('#iout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };
+}
+// ---------------------------------------------------------------- invite from a spreadsheet
+// Reads CSV, or cells copied straight from Excel / Google Sheets (tab-separated)
+function parseTable(text) {
+  text = String(text || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const firstLine = text.split('\n', 1)[0];
+  const sep = firstLine.includes('\t') ? '\t' : firstLine.split(';').length > firstLine.split(',').length ? ';' : ',';
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"' && cell === '') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  row.push(cell); rows.push(row);
+  return rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some(Boolean));
+}
+const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function bulkRowsFrom(table) {
+  if (!table.length) return { error: 'There’s nothing in that file' };
+  const head = table[0].map(normName);
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const ci = { email: col('email', 'email address', 'e mail'), name: col('name', 'full name'), first: col('first name', 'given name', 'first'),
+    last: col('last name', 'family name', 'surname', 'last'), role: col('role', 'roles', 'position', 'positions'), place: col('place', 'where', 'site', 'location', 'club', 'sport') };
+  if (ci.email < 0) return { error: 'We couldn’t find an “Email” column. Start from the template, or make the first row the column names.' };
+  const positions = cache.positions || [];
+  const byName = new Map(positions.map((p) => [normName(p.name), p]));
+  const units = (cache.units?.units || []).filter((u) => !u.archived);
+  const unitBy = new Map();
+  for (const u of units) { unitBy.set(normName(u.path), u); if (!unitBy.has(normName(u.name))) unitBy.set(normName(u.name), u); }
+  const myScope = currentOrg().unitId;
+  const inScope = (id) => !myScope || subtreeIds(myScope).has(id);
+  const out = [], seen = new Set();
+  for (const [i, r] of table.slice(1).entries()) {
+    const email = (r[ci.email] || '').toLowerCase();
+    const name = ci.name >= 0 ? r[ci.name] : [r[ci.first], r[ci.last]].filter(Boolean).join(' ');
+    const roleText = ci.role >= 0 ? r[ci.role] || '' : '';
+    const placeText = ci.place >= 0 ? r[ci.place] || '' : '';
+    const row = { line: i + 2, email, name: name || '', roleText, placeText, positionIds: [], unitId: null, problems: [] };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) row.problems.push(email ? 'Email doesn’t look right' : 'No email');
+    else if (seen.has(email)) row.problems.push('Listed twice');
+    seen.add(email);
+    for (const part of roleText.split(/[;|\n]+/).map((x) => x.trim()).filter(Boolean)) {
+      const p = byName.get(normName(part));
+      if (p) row.positionIds.push(p.id); else row.problems.push(`No role called “${part}”`);
+    }
+    if (!roleText && !orgLevel()) row.problems.push('Needs a role');
+    if (placeText) {
+      const u = unitBy.get(normName(placeText)) || unitBy.get(normName(placeText.replace(/\s*[>/]\s*/g, ' › ')));
+      if (!u) row.problems.push(`No place called “${placeText}”`);
+      else if (!inScope(u.id)) row.problems.push('Outside the part you look after');
+      else row.unitId = u.id;
+    } else if (!orgLevel()) row.unitId = myScope;
+    const existing = (cache.members || []).find((m) => m.email === email);
+    if (!row.problems.length && existing?.status === 'invited') row.note = 'Already invited (skipped)';
+    else if (!row.problems.length && existing?.status === 'active') row.note = 'Already linked: roles will be added';
+    out.push(row);
+  }
+  return { rows: out };
+}
+function templateCsv() {
+  const roles = (cache.positions || []).slice(0, 2).map((p) => p.name);
+  const place = (cache.units?.units || []).find((u) => !u.archived)?.path || '';
+  const q = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const lines = [['Email', 'Name', 'Role', 'Place'], ['jordan.smith@example.com', 'Jordan Smith', roles[0] || '', place], ['sam.lee@example.com', 'Sam Lee', roles.join('; '), '']];
+  return lines.map((l) => l.map(q).join(',')).join('\r\n') + '\r\n';
+}
+async function bulkInviteForm() {
+  await load('members');
+  const d = modal(`<h2>Invite from a spreadsheet</h2>
+    <p class="muted small">One person per row, with columns <b>Email</b>, <b>Name</b>, <b>Role</b> and <b>Place</b>. Put more than one role in a cell with a semicolon between them. Leave Place blank for the whole organisation.</p>
+    <p><a href="#" id="tpl" class="btn ghost small-btn">Download the template</a></p>
+    <label class="field">Choose a file (CSV)<input type="file" id="bfile" accept=".csv,.txt,text/csv"></label>
+    <label class="field">…or copy the cells from Excel or Google Sheets and paste them here<textarea id="bpaste" rows="5" placeholder="Email\tName\tRole\tPlace"></textarea></label>
+    <p class="meta">Saving from Excel: File › Save a copy › CSV UTF-8.</p>
+    <div id="bprev"></div>`, { wide: true });
+  d.querySelector('#tpl').onclick = (e) => {
+    e.preventDefault();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + templateCsv()], { type: 'text/csv' }));
+    a.download = 'SportsVIA invite template.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const preview = (text) => {
+    const box = d.querySelector('#bprev');
+    const { rows, error } = bulkRowsFrom(parseTable(text));
+    if (error) { box.innerHTML = `<div class="error">${esc(error)}</div>`; return; }
+    if (rows.length > 500) { box.innerHTML = '<div class="error">Up to 500 people at a time, please. Split the file into smaller ones.</div>'; return; }
+    const good = rows.filter((r) => !r.problems.length), bad = rows.length - good.length;
+    const sendable = good.filter((r) => !r.note?.startsWith('Already invited'));
+    const roleName = (id) => cache.positions.find((p) => p.id === id)?.name;
+    const placeName = (id) => cache.units?.units.find((u) => u.id === id)?.path;
+    box.innerHTML = `<div class="bsum"><b>${good.length}</b> ready${bad ? ` · <b class="bad">${bad}</b> need fixing (they won’t be invited)` : ''}</div>
+      <div class="bwrap"><table class="otable btable"><thead><tr><th>Row</th><th>Person</th><th>Roles</th><th>Check</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr class="${r.problems.length ? 'bbad' : ''}"><td class="meta">${r.line}</td><td><div>${esc(r.name || '—')}</div><div class="meta">${esc(r.email)}</div></td>
+        <td>${r.positionIds.map((id) => esc(roleName(id))).join(', ') || '<span class="meta">No role</span>'}${r.unitId ? `<div class="meta">${esc(placeName(r.unitId))}</div>` : ''}</td>
+        <td>${r.problems.length ? pill('bad', r.problems.join('. ')) : r.note ? pill('info', r.note) : pill('ok', 'Ready')}</td></tr>`).join('')}
+      </tbody></table></div>
+      <button class="btn block" id="bsend" ${sendable.length ? '' : 'disabled'} style="margin-top:14px">${sendable.length ? `Invite ${sendable.length} ${sendable.length === 1 ? 'person' : 'people'}` : 'No one to invite yet'}</button>
+      <div id="bout"></div>`;
+    box.querySelector('#bsend').onclick = async (e) => {
+      const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const res = await (await api(`/org/${encodeURIComponent(orgId)}/invitations/bulk`, { method: 'POST',
+          body: JSON.stringify({ rows: good.map((r) => ({ email: r.email, name: r.name, positionIds: r.positionIds, unitId: r.unitId })) }) })).json();
+        fresh();
+        const parts = [res.invited && `${res.invited} invited`, res.added && `${res.added} already linked, roles added`, res.skipped && `${res.skipped} skipped`, res.errors && `${res.errors} not sent`].filter(Boolean);
+        box.innerHTML = `<div class="okbox"><b>Done.</b> ${esc(parts.join(' · '))}.${res.emailReady ? ' Everyone invited has been emailed.' : ' They’ll see the invitation when they sign in to SportsVIA Passport (emails aren’t switched on yet).'}</div>
+          ${res.results.filter((x) => x.status === 'error').map((x) => `<div class="meta">${esc(x.email)}: ${esc(x.reason)}</div>`).join('')}
+          <button class="btn block" id="bdone" style="margin-top:14px">Back to members</button>`;
+        box.querySelector('#bdone').onclick = () => { closeDrawer(); render(); };
+      } catch (err) { btn.disabled = false; btn.textContent = 'Try again'; box.querySelector('#bout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    };
+  };
+  d.querySelector('#bfile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    if (/\.xlsx?$/i.test(f.name)) { d.querySelector('#bprev').innerHTML = '<div class="error">That’s an Excel file. Save it as CSV first (File › Save a copy › CSV UTF-8), or copy the cells and paste them below.</div>'; return; }
+    preview(await f.text());
+  };
+  let t; d.querySelector('#bpaste').oninput = (e) => { clearTimeout(t); t = setTimeout(() => preview(e.target.value), 250); };
 }
 function memberDrawer(m) {
   if (!m) return;

@@ -758,3 +758,81 @@ test('organisations choose when admins get a summary, and can send reminders wit
   assert.equal(out.ready, false);
   assert.ok(out.emails.some((e) => e.kind === 'manual'));
 });
+
+// ---------------------------------------------------------------- bulk invites
+test('organisations invite many people at once from a spreadsheet', async () => {
+  const lts = 'gsa_lts_instructor';
+  const rows = [
+    { email: 'Zoe@Example.com', name: 'Zoe Park', positionIds: [lts] },
+    { email: 'not-an-email', name: 'Bad', positionIds: [lts] },
+    { email: 'zoe@example.com', name: 'Zoe again', positionIds: [lts] },
+    { email: 'yan@example.com', name: 'Yan Li', positionIds: ['made_up_role'] },
+    { email: 'jess@example.com', positionIds: [lts] },                      // already invited earlier
+    { email: 'ava@example.com', positionIds: ['gsa_swim_school_co_ordinator'] }, // already linked: role added
+  ];
+  await post('/api/org/gsa/invitations', owner, { email: 'jess@example.com', positionIds: [lts] });
+  for (let i = 0; i < 200; i++) rows.push({ email: `crew${i}@example.com`, name: `Crew ${i}`, positionIds: [lts] });
+  assert.equal((await post('/api/org/gsa/invitations/bulk', approver, { rows })).status, 403);
+  env.DB._queries.n = 0;
+  const r = await post('/api/org/gsa/invitations/bulk', owner, { rows });
+  assert.ok(env.DB._queries.n < 50, `used ${env.DB._queries.n} queries for 206 rows`);
+  assert.equal(r.status, 201);
+  const out = await r.json();
+  assert.equal(out.invited, 201);
+  assert.equal(out.added, 1);
+  assert.equal(out.skipped, 1);
+  assert.equal(out.errors, 3);
+  assert.deepEqual(out.results.filter((x) => x.status === 'error').map((x) => x.reason), ['Email address doesn’t look right', 'Listed twice', 'Unknown role']);
+  // Names show before people sign up, and everyone got an invitation email
+  const zoe = (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'zoe@example.com');
+  assert.equal(zoe.name, 'Zoe Park');
+  assert.equal(zoe.status, 'invited');
+  const emails = await get('/api/admin/emails', admin);
+  assert.ok(emails.emails.some((e) => e.kind === 'invite' && e.toEmail === 'zoe@example.com'));
+  // When Zoe signs up she sees the invitation with her name ready
+  const z = await signIn('zoe@example.com');
+  const me = await get('/api/me', z);
+  assert.equal(me.invitations[0].invitedName, 'Zoe Park');
+  // A site admin can only invite into their part
+  const kal = await signIn('kal.admin@example.com');
+  const k = await (await post('/api/org/gsa/invitations/bulk', kal, { rows: [{ email: 'q1@example.com', positionIds: [lts] }] })).json();
+  assert.equal(k.results[0].reason, 'Place is outside the part you look after');
+});
+
+// ---------------------------------------------------------------- reading certificates
+test('the assistant reads a certificate photo, flags problems, and the reviewer sees it', async () => {
+  const reader = await signIn('reader@example.com', 'Sam', 'Taylor');
+  const replies = [];
+  env.AI = { run: async (model, input) => {
+    replies.push(input);
+    if (replies.length === 1) throw new Error('5016: Prior to using this model, you must submit the prompt agree');
+    if (input.prompt === 'agree') return { response: 'Thank you' };
+    return { response: 'Here you go: {"holder_name":"Sam TAYLOR","qualification":"Blue Card","number":"1234567/1","issued":"2025-06-30","expires":"2028-06-30","provider":"Blue Card Services","readable":true}' };
+  } };
+  try {
+    const read = async (cookie) => { const fd = new FormData(); fd.append('qualTypeId', 'wwcc_paid'); fd.append('file', jpg()); return call('/api/records/read', { cookie, method: 'POST', form: fd }); };
+    const rr = await read(reader);
+    const r = await rr.json();
+    assert.equal(r.available, true);
+    assert.equal(r.fields.number, '1234567/1');
+    assert.equal(r.fields.expires, '2028-06-30');
+    assert.deepEqual(r.flags, [], 'name matches Sam Taylor, not expired');
+    assert.ok(replies.some((x) => x.prompt === 'agree'), 'accepted the model licence once');
+    // Sam changes the number: the reviewer sees the difference
+    const rec = await submit(reader, { qualTypeId: 'wwcc_paid', licenceNumber: '9999999/1', issueDate: '2025-06-30', expiryDate: '2028-06-30', readId: r.readId });
+    const id = (await rec.json()).id;
+    const q = (await get('/api/admin/queue', admin)).find((x) => x.id === id);
+    assert.equal(q.autoRead.fields.holderName, 'Sam TAYLOR');
+    assert.deepEqual(q.autoRead.differences, ['Number entered (9999999/1) differs from the card (1234567/1)']);
+    // Someone else's card is flagged
+    env.AI = { run: async () => ({ response: '{"holder_name":"Jordan Smith","qualification":"CPR","number":null,"issued":"2020-01-01","expires":"2021-01-01","provider":null,"readable":true}' }) };
+    const other = await (await read(reader)).json();
+    assert.deepEqual(other.flags.map((f) => f.code), ['name', 'expired']);
+    // A reply that isn't JSON
+    env.AI = { run: async () => ({ response: 'I cannot read this image.' }) };
+    assert.equal((await (await read(reader)).json()).flags[0].code, 'unreadable');
+  } finally { delete env.AI; }
+  // Without the AI service the app just says it isn't available
+  const fd = new FormData(); fd.append('file', jpg());
+  assert.equal((await (await call('/api/records/read', { cookie: reader, method: 'POST', form: fd })).json()).available, false);
+});
