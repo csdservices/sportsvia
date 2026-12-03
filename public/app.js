@@ -791,10 +791,6 @@ function myRoleBadges(orgAccess) {
     const level = o.unitKind ? KIND_WORD[o.unitKind] : 'Organisation';
     badges.push(['admin', `${level} ${ACCESS_WORD[o.role]} · ${o.scopeName || o.name}`]);
   }
-  if (!badges.length) {
-    for (const org of me.organisations) for (const r of org.roles.filter((x) => !x.ended)) badges.push(['staff', `${r.positionName} · ${r.place || org.orgName}`]);
-  }
-  if (!badges.length) badges.push(['staff', 'Personal passport']);
   return badges.map(([k, t]) => `<span class="role-badge ${k}">${esc(t)}</span>`).join('');
 }
 function viewProfile() {
@@ -804,6 +800,7 @@ function viewProfile() {
     <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
       <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
         <div class="role-badges" id="myroles">${myRoleBadges([])}</div></div></section>
+    <div id="portalbtn"></div>
     <section class="glass card" id="details">
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Your details</h2><button class="link-btn" id="editname">Edit</button></div>
       <ul class="list">
@@ -827,7 +824,6 @@ function viewProfile() {
     </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
-      <li id="orgapp" hidden><a class="row" href="/org/"><div class="grow"><div class="title">Organisation app</div><div class="meta">Members, approvals and reports</div></div>${icon('chev', 18)}</a></li>
       ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
@@ -842,7 +838,13 @@ function viewProfile() {
     catch (e) { document.getElementById('nameout').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
   api('/my-organisations').then((o) => {
-    if (o.length) document.getElementById('orgapp').hidden = false;
+    const pb = document.getElementById('portalbtn');
+    if (o.length && pb) {
+      const first = o[0];
+      pb.innerHTML = `<a class="portal-btn" href="/org/">
+        ${first.logoUrl ? `<img src="${esc(first.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic">${icon('id', 24)}</span>`}
+        <div class="grow"><div class="t">Open organisation portal</div><div class="s">${esc(o.length > 1 ? `${o.length} organisations` : (first.scopeName ? `${first.name} › ${first.scopeName}` : first.name))} · members, approvals and reports</div></div>${icon('chev', 20)}</a>`;
+    }
     const el = document.getElementById('myroles'); if (el) el.innerHTML = myRoleBadges(o);
   }).catch(() => {});
   document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); me = null; types = null; go('#/login'); };

@@ -334,6 +334,16 @@ nav.tabbar[hidden] { display: none; }
 
 /* Who you are in SportsVIA, under your name on Me */
 .role-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.role-badges:empty { display: none; }
 .role-badge { font-size: 12px; font-weight: 800; padding: 5px 10px; border-radius: 999px; background: rgba(255,255,255,0.12); color: var(--text); }
 .role-badge.god { background: var(--ok); color: var(--ok-ink); }
 .role-badge.admin { background: rgba(76,195,255,0.22); color: #bfeaff; }
+
+/* Big button to the organisation portal, for people who run an organisation (or part of one) */
+.portal-btn { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 16px 18px; border-radius: 24px; text-decoration: none;
+  background: radial-gradient(circle at 20% 20%, #f2ffc2, #a8e336); color: var(--ok-ink); box-shadow: 0 10px 26px rgba(184, 242, 58, 0.35); }
+.portal-btn .grow { flex: 1; min-width: 0; }
+.portal-btn .t { font-size: 17px; font-weight: 900; }
+.portal-btn .s { font-size: 13px; font-weight: 600; opacity: 0.8; margin-top: 2px; }
+.portal-ic { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: var(--ok-ink); color: var(--ok); flex: none; }
+.portal-btn:active { transform: scale(0.98); }

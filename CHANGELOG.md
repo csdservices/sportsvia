@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.6.2 – 3 December 2026
+- Badges under your name show only admin access (SportsVIA admin, organisation,
+  site, sport or club admin/approver). General users see no badge.
+- People with organisation access get a large **Open organisation portal**
+  button near the top of Me, with their organisation's logo and the part they
+  look after. It replaces the small link further down.
+
 ## v0.6.1 – 3 December 2026
 - **Your access under your name** on Me: badges such as "SportsVIA admin",
   "Organisation owner · GSA", "Site admin · Kallangur Aquatic Centre" or
