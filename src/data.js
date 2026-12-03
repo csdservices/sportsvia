@@ -48,6 +48,34 @@ export const loadRecords = (db, personId) =>
   all(db, `SELECT r.*, (SELECT count(*) FROM documents d WHERE d.record_id = r.id) AS document_count
     FROM qualification_records r WHERE r.person_id = ? AND r.status != 'withdrawn' ORDER BY r.created_at DESC`, personId);
 
+// The database allows at most 100 values per query, so long lists go in chunks
+const chunks = (arr, n = 90) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
+
+// Records, current roles and approvals for many people in a few queries, so
+// organisation pages stay within the free plan's 50 queries per request.
+export async function loadPeopleBulk(db, personIds, today = todayBrisbane(), { approvals: withApprovals = true } = {}) {
+  const ids = [...new Set(personIds)].filter(Boolean);
+  const out = new Map(ids.map((id) => [id, { records: [], appts: [], approvals: [] }]));
+  if (!ids.length) return out;
+  const records = [], appts = [];
+  for (const c of chunks(ids)) {
+    records.push(...await all(db, `SELECT r.*, (SELECT count(*) FROM documents d WHERE d.record_id = r.id) AS document_count
+      FROM qualification_records r WHERE r.person_id IN (${inList(c)}) AND r.status != 'withdrawn' ORDER BY r.created_at DESC`, ...c));
+    appts.push(...await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
+      FROM appointments a JOIN memberships m ON m.id = a.membership_id
+      WHERE a.person_id IN (${inList(c)}) AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?) ORDER BY a.created_at`, ...c, today));
+  }
+  const positions = {};
+  for (const c of chunks([...new Set(appts.map((a) => a.position_id))])) Object.assign(positions, await loadPositions(db, c));
+  const approvals = [];
+  if (withApprovals) for (const c of chunks(records.map((r) => r.id))) approvals.push(...await loadLatestApprovals(db, c));
+  const personOfRecord = Object.fromEntries(records.map((r) => [r.id, r.person_id]));
+  for (const r of records) out.get(r.person_id)?.records.push(r);
+  for (const a of appts) out.get(a.person_id)?.appts.push({ ...a, position: positions[a.position_id] });
+  for (const a of approvals) out.get(personOfRecord[a.record_id])?.approvals.push(a);
+  return out;
+}
+
 // Latest decision per (record, organisation)
 export async function loadLatestApprovals(db, recordIds) {
   if (!recordIds.length) return [];
@@ -204,6 +232,7 @@ export const publicPerson = (p) => ({
   id: p.id, publicId: p.public_id, email: p.email, givenName: p.given_name, familyName: p.family_name, phone: p.phone || null,
   isAdmin: !!p.is_platform_admin, needsProfile: !p.given_name || !p.family_name,
   dataNoticeAt: p.data_notice_version === DATA_NOTICE_VERSION ? p.data_notice_at : null,
+  emailReminders: p.email_reminders !== 0,
 });
 
 // Branding fields sent to the apps
@@ -237,6 +266,25 @@ export async function orgAccessibleRecords(db, orgId, membership, catalogue, tod
     return records.filter((r) => reviewed.has(r.id) && (!membership.ended_at || r.created_at <= membership.ended_at));
   }
   return [];
+}
+
+// Same rules as orgAccessibleRecords, for many memberships at once (a few queries in total).
+// Returns Map membershipId -> records.
+export async function orgAccessibleRecordsBulk(db, orgId, memberships, catalogue, today = todayBrisbane()) {
+  const bulk = await loadPeopleBulk(db, memberships.map((m) => m.person_id), today);
+  const reviewed = new Set((await all(db, 'SELECT DISTINCT record_id FROM record_approvals WHERE org_id = ?', orgId)).map((r) => r.record_id));
+  const out = new Map();
+  for (const m of memberships) {
+    const { records, appts } = bulk.get(m.person_id) || { records: [], appts: [] };
+    if (m.status === 'active') {
+      const visible = visibleQualTypes(appts.filter((a) => a.org_id === orgId).map((a) => a.position), catalogue);
+      for (const r of records) if (catalogue[r.qual_type_id]?.org_id === orgId) visible.add(r.qual_type_id);
+      out.set(m.id, { records: records.filter((r) => visible.has(r.qual_type_id) || reviewed.has(r.id)), appts: appts.filter((a) => a.org_id === orgId) });
+    } else if (m.status === 'ended' && retained(m.ended_at, today)) {
+      out.set(m.id, { records: records.filter((r) => reviewed.has(r.id) && (!m.ended_at || r.created_at <= m.ended_at)), appts: [] });
+    } else out.set(m.id, { records: [], appts: [] });
+  }
+  return out;
 }
 
 export function retained(endedAt, today = todayBrisbane()) {

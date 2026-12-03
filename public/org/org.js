@@ -57,7 +57,7 @@ function applyBrand(accent = currentOrg()?.accent) {
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 
 function shell(content, active) {
-  const nav = [['overview', 'Overview'], ['structure', 'Structure'], ['members', 'Members'], ['approvals', 'Approvals'], ['roles', 'Roles'], ['training', 'Training'], ['reports', 'Reports'], ['settings', 'Branding']];
+  const nav = [['overview', 'Overview'], ['structure', 'Structure'], ['members', 'Members'], ['approvals', 'Approvals'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
   const o = currentOrg();
   const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
@@ -66,12 +66,15 @@ function shell(content, active) {
         <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
       ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : ''} ${esc(comp.word)}</a>` : ''}
       ${orgs.length > 1 ? `<label class="sr" for="orgsel">Switch organisation</label><select id="orgsel">${orgs.map((x) => `<option value="${esc(x.id)}" ${x.id === orgId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
-      ${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
-      <a class="nav" href="/" style="margin-top:16px">My passport</a>
+      <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
+</nav>
+      <a class="nav passport-link" href="/" style="margin-top:16px">My passport</a>
       <div class="powered"><span>${check}</span> Powered by SportsVIA</div>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>`;
+  // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view
+  root.querySelector('.navlist a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `v${c.version}`; }).catch(() => {});
   const os = document.getElementById('orgsel');
   if (os) os.onchange = () => { orgId = os.value; localStorage.setItem('sv_org', orgId); options = null; cache = {}; applyBrand(); sel.people.clear(); sel.quals.clear(); render(); };
@@ -106,7 +109,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'structure', 'members', 'approvals', 'roles', 'training', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'structure', 'members', 'approvals', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   shell('<div class="spinner"></div>', page);
   try {
     if (page === 'reports') {
@@ -121,6 +124,10 @@ async function render() {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
       if (tid) return drawTrainingDetail(await (await api(`/org/${encodeURIComponent(orgId)}/training/${encodeURIComponent(tid)}`)).json(), await load('roles'));
       return drawTraining(await load('training'));
+    }
+    if (page === 'reminders') {
+      const [settings, history] = await Promise.all([api(`/org/${encodeURIComponent(orgId)}/notifications`).then((r) => r.json()), api(`/org/${encodeURIComponent(orgId)}/reminders`).then((r) => r.json())]);
+      return drawReminders(settings, history, members);
     }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
@@ -232,7 +239,7 @@ function drawOverview(members, approvals) {
       ${tile(invited.length, 'Invitations not yet accepted', 'none', '#/members')}
     </div>
     <div class="cols" style="margin-top:16px">
-      <section class="glass panel"><h2>Non-compliant</h2>
+      <section class="glass panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Non-compliant</h2>${canManage() && notCleared.length ? '<button class="btn ghost sm" id="remindall">Remind them all</button>' : ''}</div>
         ${notCleared.length ? `<ul class="olist">${notCleared.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
           <div class="meta">${esc(m.roles.filter((r) => r.status === 'not_cleared').map((r) => `${r.positionName}: ${r.blocking.map((q) => `${q.label} ${reqText(q)}`).join('; ')}`).join(' · '))}</div></div>${pill('bad', 'Non-compliant')}</button></li>`).join('')}</ul>`
           : `<p class="muted small">Everyone with a role is compliant.</p>`}
@@ -246,6 +253,7 @@ function drawOverview(members, approvals) {
     ${approvals.waiting.length ? `<a class="glass summary" href="#/approvals" style="color:inherit"><div class="grow"><div class="big">${approvals.waiting.length} qualification${approvals.waiting.length === 1 ? '' : 's'} waiting for your approval</div>
       <div class="small muted">A qualification only counts towards compliance once SportsVIA has verified it and you have approved it.</div></div><span class="btn">Review now</span></a>` : ''}`;
   bindMemberButtons(members);
+  document.getElementById('remindall')?.addEventListener('click', remindAll);
 }
 
 // ------------------------------------------------------------ members
@@ -270,7 +278,7 @@ function drawMembers(members) {
       ${list.map((m) => {
         const [tone, label] = m.status === 'invited' ? ['info', 'Invited'] : COMPLIANCE[m.overall] || ['none', m.overall];
         return `<tr data-m="${esc(m.membershipId)}" tabindex="0"><td><div class="title">${esc(m.name || m.email)}</div>${m.publicId ? `<div class="meta">${esc(m.publicId)}</div>` : ''}</td>
-          <td>${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${ROLE[r.status][0]}"></span>${esc(r.positionName)}${r.place ? `<span class="meta">&nbsp;· ${esc(r.place)}</span>` : ''}</div>`).join('') || '<span class="meta">No role</span>')}</td>
+          <td>${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${ROLE[r.status][0]}"></span><span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
           <td>${pill(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
       }).join('') || `<tr><td colspan="4" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
       </tbody></table>
@@ -360,6 +368,8 @@ function memberDrawer(m) {
       <span class="stack">${r.source === 'organisation' ? pill('ok', 'Staff training · recorded by you') : `${pill(r.sportsviaStatus === 'verified' ? 'ok' : r.sportsviaStatus === 'provisional' ? 'warn' : r.sportsviaStatus === 'rejected' ? 'bad' : 'info', 'SportsVIA: ' + ({ submitted: 'checking', verified: 'verified', provisional: 'provisional', rejected: 'not accepted', withdrawn: 'withdrawn' }[r.sportsviaStatus] || r.sportsviaStatus))}
       ${pill(r.orgDecision === 'approved' ? 'ok' : r.orgDecision === 'rejected' ? 'bad' : 'warn', 'You: ' + ({ approved: 'approved', rejected: 'not approved', pending: 'to review' }[r.orgDecision]))}`}</span></li>`).join('') || '<li class="muted small">Nothing yet.</li>'}</ul>
     ${m.records.some((r) => r.source !== 'organisation' && r.orgDecision === 'pending' && r.sportsviaStatus !== 'rejected') ? '<a class="btn block" href="#/approvals" style="margin-top:10px">Review in Approvals</a>' : ''}
+    ${canManage() ? `<button class="btn ghost block" id="remindone" style="margin-top:18px">Send reminder</button>` : ''}
+    <h3>Reminder history</h3><div id="remhist" class="small muted">Loading…</div>
     ${isOrgAdmin() ? `<button class="btn danger ghost-danger block" id="endmem" style="margin-top:22px">Remove from ${esc(orgs.find((o) => o.id === orgId)?.name || 'organisation')}</button>` : ''}`, { wide: true });
   for (const b of d.querySelectorAll('[data-end]')) b.onclick = async () => {
     if (!(await confirmBox(`End ${b.dataset.name}?`, `${m.name} will no longer hold this role from today.`, 'End role', true))) return;
@@ -377,6 +387,16 @@ function memberDrawer(m) {
       fresh(); flash(ids.length === 1 ? 'Role added' : `${ids.length} roles added`); await reopen(m.membershipId);
     };
   }
+  loadHistory(m.membershipId, d.querySelector('#remhist'));
+  d.querySelector('#remindone')?.addEventListener('click', async (ev) => {
+    const b = ev.currentTarget; b.disabled = true;
+    try {
+      const r = await (await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/remind`, { method: 'POST', body: '{}' })).json();
+      flash(r.emailReady ? `Reminder sent to ${m.name}` : `Reminder recorded for ${m.name}. It’ll send once SportsVIA switches on email.`);
+      loadHistory(m.membershipId, d.querySelector('#remhist'));
+    } catch (e) { flash(e.message, 'bad'); }
+    b.disabled = false;
+  });
   d.querySelector('#endmem')?.addEventListener('click', async () => {
     if (!(await confirmBox(`Remove ${m.name}?`, 'Their roles end today and you won’t see anything new. You keep what you’ve already reviewed for 7 years, for your records.', 'Remove', true))) return;
     await act(`/members/${m.membershipId}/end`, `${m.name} removed`);
@@ -1062,4 +1082,87 @@ async function templatePicker() {
       if (location.hash.startsWith('#/roles')) render(); else location.hash = '#/roles';
     } catch (e) { b.disabled = false; flash(e.message, 'bad'); }
   };
+}
+
+// ------------------------------------------------------------ reminders
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const stamp = (iso) => new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const STATUS = { sent: ['ok', 'Sent'], not_sent: ['info', 'Not sent yet'], failed: ['bad', 'Failed'] };
+function historyRow(h, { showName = true } = {}) {
+  const [tone, label] = STATUS[h.status] || ['none', h.status];
+  return `<li class="hrow"><div class="grow">
+      ${showName ? `<div class="title">${esc(h.name)}</div>` : ''}
+      <div class="meta">${esc(stamp(h.at))} · ${h.kind === 'manual' ? `Sent by ${esc(h.sentBy)}` : 'Automatic expiry reminder'}</div>
+      <div class="small" style="margin-top:3px">${h.items.map((i) => `${esc(i.name)} <span class="muted">(${esc(i.detail)})</span>`).join('<br>') || '<span class="muted">—</span>'}</div>
+    </div>${pill(tone, label)}</li>`;
+}
+async function loadHistory(membershipId, el) {
+  try {
+    const rows = await (await api(`/org/${encodeURIComponent(orgId)}/reminders?membershipId=${encodeURIComponent(membershipId)}`)).json();
+    el.innerHTML = rows.length ? `<ul class="olist">${rows.slice(0, 20).map((h) => historyRow(h, { showName: false })).join('')}</ul>` : 'No reminders yet.';
+    el.classList.remove('muted');
+  } catch (e) { el.textContent = e.message; }
+}
+async function remindAll(ev) {
+  if (!(await confirmBox('Remind everyone who isn’t compliant?', 'Each person gets one email listing what they need to add or renew for their roles. Anyone reminded in the last 24 hours is skipped.', 'Send reminders'))) return;
+  const b = ev?.currentTarget; if (b) b.disabled = true;
+  try {
+    const r = await (await api(`/org/${encodeURIComponent(orgId)}/remind`, { method: 'POST', body: '{}' })).json();
+    const extra = r.skipped.recent ? ` ${r.skipped.recent} reminded recently, skipped.` : '';
+    flash(r.sent ? `${r.sent} reminder${r.sent === 1 ? '' : 's'} ${r.emailReady ? 'sent' : 'recorded'}.${extra}` : `No one needed a reminder.${extra}`);
+    if (location.hash.startsWith('#/reminders')) render();
+  } catch (e) { flash(e.message, 'bad'); }
+  if (b) b.disabled = false;
+}
+const rfilter = { text: '', kind: 'all' };
+function drawReminders(settings, history, members) {
+  const main = document.querySelector('main');
+  const nonCompliant = members.filter((m) => ['not_cleared', 'partly_cleared'].includes(m.overall)).length;
+  const draw = () => {
+    const t = rfilter.text.toLowerCase();
+    const shown = history.filter((h) => (!t || h.name.toLowerCase().includes(t) || h.items.some((i) => i.name.toLowerCase().includes(t))) && (rfilter.kind === 'all' || h.kind === rfilter.kind));
+    main.innerHTML = `
+      <div class="page-head"><h1>Reminders</h1>${canManage() ? `<button class="btn" id="remindall" ${nonCompliant ? '' : 'disabled'}>Remind everyone who isn’t compliant${nonCompliant ? ` (${nonCompliant})` : ''}</button>` : ''}</div>
+      ${settings.emailReady ? '' : '<div class="notice" style="margin-bottom:14px">Email isn’t switched on yet. Reminders are recorded below as “Not sent yet” and will start going out once SportsVIA sets up email.</div>'}
+      <div class="cols">
+        <section class="glass panel"><h2>Staff reminders</h2>
+          <p class="small">Staff are emailed automatically about each qualification:</p>
+          <ul class="small steps-list"><li>30 days, 7 days and 3 days before it expires</li><li>on the day it expires</li><li>then every 3 days until it’s renewed, while one of their roles still needs it</li></ul>
+          <p class="small muted">Staff training gets the same reminders, asking them to talk to you about a refresher. You can also send a reminder yourself from here or from a person’s details (at most one a day each).</p>
+        </section>
+        <section class="glass panel"><h2>Summaries for admins</h2>
+          <p class="small muted" style="margin-top:0">A list of expired qualifications for the people each admin looks after. Site, sport and club admins only see their part.</p>
+          <form id="nf">
+            <label class="field">How often<select name="frequency" ${settings.canEdit ? '' : 'disabled'}>
+              <option value="daily" ${settings.frequency === 'daily' ? 'selected' : ''}>Every day</option>
+              <option value="weekly" ${settings.frequency === 'weekly' ? 'selected' : ''}>Once a week</option>
+              <option value="off" ${settings.frequency === 'off' ? 'selected' : ''}>Never</option></select></label>
+            <label class="field" id="wdwrap" ${settings.frequency === 'weekly' ? '' : 'hidden'}>On<select name="weekday" ${settings.canEdit ? '' : 'disabled'}>${WEEKDAYS.map((d, i) => `<option value="${i}" ${settings.weekday === i ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+            <label class="check" style="margin-top:10px"><input type="checkbox" name="exp" ${settings.includeExpiring ? 'checked' : ''} ${settings.canEdit ? '' : 'disabled'}> Also include anything expiring in the next 30 days</label>
+            <p class="small muted">Sent at 7am.</p>
+            ${settings.canEdit ? '<button class="btn">Save</button>' : '<p class="small muted">Only organisation admins can change this.</p>'}
+          </form>
+        </section>
+      </div>
+      <section class="glass panel"><h2>History</h2>
+        <div class="tools" style="margin-top:0"><input type="search" id="rq" placeholder="Search name or qualification" value="${esc(rfilter.text)}" aria-label="Search reminders">
+          <select id="rk" aria-label="Type"><option value="all">All reminders</option><option value="expiry" ${rfilter.kind === 'expiry' ? 'selected' : ''}>Automatic</option><option value="manual" ${rfilter.kind === 'manual' ? 'selected' : ''}>Sent by your team</option></select></div>
+        ${shown.length ? `<ul class="olist">${shown.map((h) => historyRow(h)).join('')}</ul>` : `<p class="small muted">${history.length ? 'Nothing matches.' : 'No reminders yet. They’ll appear here as they go out.'}</p>`}
+      </section>`;
+    const f = main.querySelector('#nf');
+    f.frequency.onchange = () => { main.querySelector('#wdwrap').hidden = f.frequency.value !== 'weekly'; };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api(`/org/${encodeURIComponent(orgId)}/notifications`, { method: 'POST', body: JSON.stringify({ frequency: f.frequency.value, weekday: Number(f.weekday.value), includeExpiring: f.exp.checked }) });
+        Object.assign(settings, { frequency: f.frequency.value, weekday: Number(f.weekday.value), includeExpiring: f.exp.checked });
+        flash('Saved');
+      } catch (err) { flash(err.message, 'bad'); }
+    };
+    const rq = main.querySelector('#rq');
+    rq.oninput = () => { rfilter.text = rq.value; const pos = rq.selectionStart; draw(); const n = main.querySelector('#rq'); n.focus(); n.setSelectionRange(pos, pos); };
+    main.querySelector('#rk').onchange = (e) => { rfilter.kind = e.target.value; draw(); };
+    main.querySelector('#remindall')?.addEventListener('click', remindAll);
+  };
+  draw();
 }

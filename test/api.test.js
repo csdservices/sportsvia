@@ -642,3 +642,119 @@ test('SportsVIA creates a new organisation; its owner starts from a role templat
   // Other organisations' admins can't touch it
   assert.equal((await call(`/api/org/${id}/roles`, { cookie: owner })).status, 403);
 });
+
+// ---------------------------------------------------------------- free-plan limit: 50 queries per request
+test('organisation pages stay under 50 database queries with 40 staff', async () => {
+  const raw = env.DB._raw;
+  for (let i = 0; i < 40; i++) {
+    const pid = `bulk-p${i}`, mid = `bulk-m${i}`;
+    raw.prepare("INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, 'Bulk', ?)").run(pid, `SV-9${String(i).padStart(3, '0')}-0000`, `bulk${i}@example.com`, `Person ${i}`);
+    raw.prepare("INSERT INTO memberships (id, org_id, person_id, email, status, responded_at) VALUES (?, 'gsa', ?, ?, 'active', datetime('now'))").run(mid, pid, `bulk${i}@example.com`);
+    raw.prepare("INSERT INTO appointments (id, person_id, org_id, position_id, start_date, membership_id) VALUES (?, ?, 'gsa', 'gsa_lts_instructor', '2026-01-01', ?)").run(`bulk-a${i}`, pid, mid);
+    raw.prepare("INSERT INTO qualification_records (id, person_id, qual_type_id, issue_date, status) VALUES (?, ?, 'cpr', '2026-06-01', 'verified')").run(`bulk-r${i}`, pid);
+  }
+  for (const path of ['/members', '/approvals', '/units', '/report-options', '/training/gcc_annual_update']) {
+    env.DB._queries.n = 0;
+    const r = await call(`/api/org/gsa${path}`, { cookie: owner });
+    assert.equal(r.status, 200, path);
+    assert.ok(env.DB._queries.n < 50, `${path} used ${env.DB._queries.n} queries`);
+  }
+  env.DB._queries.n = 0;
+  const all = (await get('/api/org/gsa/members', owner)).filter((x) => x.status === 'active').map((x) => x.membershipId);
+  env.DB._queries.n = 0;
+  const rep = await call('/api/org/gsa/reports', { cookie: owner, method: 'POST', json: { membershipIds: all.slice(0, 40), qualTypeIds: ['cpr', 'wwcc_paid'], includeEvidence: true } });
+  assert.equal(rep.status, 200);
+  assert.ok(env.DB._queries.n < 50, `report used ${env.DB._queries.n} queries`);
+});
+
+// ---------------------------------------------------------------- reminders
+test('expiry reminders go out at 30, 7, 3 days, on the day, then every 3 days while still required', async () => {
+  const run = async (today) => (await post('/api/admin/reminders/run', admin, { today })).json();
+  assert.equal((await post('/api/admin/reminders/run', owner, {})).status, 403);
+  // Rae works for GSA as an LTS Instructor (Blue Card required)
+  assert.equal((await post('/api/org/gsa/invitations', owner, { email: 'rae@example.com', positionIds: ['gsa_lts_instructor'] })).status, 201);
+  const rae = await signIn('rae@example.com', 'Rae', 'Reed');
+  const inv = (await get('/api/me', rae)).invitations[0];
+  await post(`/api/memberships/${inv.id}/accept`, rae, {});
+  const raeId = (await get('/api/me', rae)).person.id;
+  env.DB._raw.prepare("INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, issue_date, expiry_date, status) VALUES ('rae-bc', ?, 'wwcc_paid', '123/1', '2024-01-31', '2027-01-31', 'verified')").run(raeId);
+  env.DB._raw.prepare("INSERT INTO record_approvals (record_id, org_id, decision, decided_by) VALUES ('rae-bc', 'gsa', 'approved', ?)").run(raeId);
+  const mine = (s) => s.emails.filter((e) => e.to === 'rae@example.com');
+
+  let s = await run('2027-01-01');                       // 30 days
+  assert.equal(mine(s).length, 1);
+  assert.match(mine(s)[0].subject, /expires in 30 days/);
+  assert.equal(mine(s)[0].status, 'not_sent', 'logged, waiting for email to be set up');
+  assert.equal(mine(await run('2027-01-01')).length, 0, 'only once');
+  assert.equal(mine(await run('2027-01-02')).length, 0);
+  assert.equal(mine(await run('2027-01-24')).length, 1); // 7 days
+  assert.equal(mine(await run('2027-01-28')).length, 1); // 3 days
+  s = await run('2027-01-31');                           // on the day
+  assert.match(mine(s)[0].subject, /expires today/);
+  assert.equal(mine(await run('2027-02-02')).length, 0);
+  s = await run('2027-02-03');                           // expired 3 days ago
+  assert.match(mine(s)[0].subject, /expired/);
+  assert.equal(mine(await run('2027-02-06')).length, 1); // and every 3 days
+  assert.equal(mine(await run('2027-02-07')).length, 0);
+
+  // A renewal waiting for a check pauses reminders
+  env.DB._raw.prepare("INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, issue_date, expiry_date, status) VALUES ('rae-bc2', ?, 'wwcc_paid', '123/2', '2027-02-01', '2030-02-01', 'submitted')").run(raeId);
+  assert.equal(mine(await run('2027-02-09')).length, 0);
+  env.DB._raw.prepare("DELETE FROM qualification_records WHERE id = 'rae-bc2'").run();
+  // Turning reminders off stops them
+  assert.equal((await post('/api/profile', rae, { emailReminders: false })).status, 200);
+  assert.equal((await get('/api/me', rae)).person.emailReminders, false);
+  assert.equal(mine(await run('2027-02-12')).length, 0);
+  await post('/api/profile', rae, { emailReminders: true });
+  assert.equal(mine(await run('2027-02-15')).length, 1);
+
+  // GSA sees the automatic reminders in its history, with only what GSA can see
+  const raeMem = (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'rae@example.com').membershipId;
+  const hist = await get(`/api/org/gsa/reminders?membershipId=${raeMem}`, owner);
+  assert.ok(hist.length >= 6);
+  assert.ok(hist.every((h) => h.kind === 'expiry' && h.sentBy === null && h.items.every((i) => i.name.includes('Blue Card'))));
+});
+
+test('organisations choose when admins get a summary, and can send reminders with a history', async () => {
+  const runOrgs = async (today) => (await post('/api/admin/reminders/run', admin, { today })).json();
+  assert.equal((await post('/api/org/gsa/notifications', approver, { frequency: 'daily' })).status, 403);
+  assert.equal((await post('/api/org/gsa/notifications', owner, { frequency: 'hourly' })).status, 400);
+  // Weekly on Friday: nothing on a Thursday, a summary on Friday
+  assert.equal((await post('/api/org/gsa/notifications', owner, { frequency: 'weekly', weekday: 5, includeExpiring: true })).status, 200);
+  const toAdmins = (s) => s.emails.filter((e) => /^Genesis/.test(e.subject));
+  assert.equal(toAdmins(await runOrgs('2027-03-04')).length, 0, 'Thursday');
+  const fri = await runOrgs('2027-03-05');
+  assert.ok(toAdmins(fri).length >= 1, 'Friday');
+  assert.equal(toAdmins(await runOrgs('2027-03-05')).length, 0, 'once a day');
+  assert.equal((await post('/api/org/gsa/notifications', owner, { frequency: 'off', weekday: 1 })).status, 200);
+  assert.equal(toAdmins(await runOrgs('2027-03-12')).length, 0, 'off');
+  const settings = await get('/api/org/gsa/notifications', owner);
+  assert.equal(settings.frequency, 'off');
+
+  // Send reminder to one person, then not again within 24 hours
+  const members = await get('/api/org/gsa/members', owner);
+  const target = members.find((x) => x.email === 'ava@example.com');
+  const r = await post(`/api/org/gsa/members/${target.membershipId}/remind`, owner, {});
+  assert.equal(r.status, 201);
+  assert.equal((await r.json()).sent, 1);
+  assert.equal((await post(`/api/org/gsa/members/${target.membershipId}/remind`, owner, {})).status, 429);
+  assert.equal((await post(`/api/org/gsa/members/${target.membershipId}/remind`, approver, {})).status, 403, 'approvers can’t send');
+  // Everyone who isn't compliant
+  const all = await (await post('/api/org/gsa/remind', owner, {})).json();
+  assert.ok(all.sent >= 1);
+  assert.ok(all.skipped.recent >= 1);
+  // History shows who sent it and what it was about
+  const hist = await get(`/api/org/gsa/reminders?membershipId=${target.membershipId}`, owner);
+  const manual = hist.find((h) => h.kind === 'manual');
+  assert.ok(manual.sentBy);
+  assert.ok(manual.items.length >= 1);
+  // A site admin only sees history for their part
+  const kal = await signIn('kal.admin@example.com');
+  const kalHist = await get('/api/org/gsa/reminders', kal);
+  const kalMembers = new Set((await get('/api/org/gsa/members', kal)).map((x) => x.membershipId));
+  assert.ok(kalHist.every((h) => kalMembers.has(h.membershipId)));
+  // SportsVIA sees everything that was sent
+  const out = await get('/api/admin/emails', admin);
+  assert.equal(out.ready, false);
+  assert.ok(out.emails.some((e) => e.kind === 'manual'));
+});

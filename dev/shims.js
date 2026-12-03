@@ -20,19 +20,24 @@ export function d1(file = ':memory:', { migrations } = {}) {
     }
   }
   db.exec('PRAGMA foreign_keys = ON');
+  // Count queries like Cloudflare does (the free plan allows 50 per request; a batch counts once)
+  const counter = { n: 0 };
+  const runRaw = (sql, args) => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; };
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, clean(a)),
-    first: async (col) => { const r = db.prepare(sql).get(...args); return r ? (col ? r[col] : { ...r }) : null; },
-    all: async () => ({ results: db.prepare(sql).all(...args).map((r) => ({ ...r })) }),
-    run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; },
+    first: async (col) => { counter.n++; const r = db.prepare(sql).get(...args); return r ? (col ? r[col] : { ...r }) : null; },
+    all: async () => { counter.n++; return { results: db.prepare(sql).all(...args).map((r) => ({ ...r })) }; },
+    run: async () => { counter.n++; return runRaw(sql, args); },
+    _sql: sql, _args: args,
   });
   // Like D1, a batch runs as one transaction: all statements or none
   const batch = async (list) => {
+    counter.n++;
     db.exec('BEGIN');
-    try { const out = []; for (const s of list) out.push(await s.run()); db.exec('COMMIT'); return out; }
+    try { const out = []; for (const s of list) out.push(runRaw(s._sql, s._args)); db.exec('COMMIT'); return out; }
     catch (e) { db.exec('ROLLBACK'); throw e; }
   };
-  return { prepare: (sql) => stmt(sql), batch, exec: async (sql) => db.exec(sql), _raw: db };
+  return { prepare: (sql) => stmt(sql), batch, exec: async (sql) => db.exec(sql), _raw: db, _queries: counter };
 }
 
 export function r2(dir) {

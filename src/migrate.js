@@ -11,10 +11,25 @@ export function ensureMigrated(db) {
   return ready;
 }
 
+// Splits a migration into single statements. Handles comments anywhere on a line
+// (including after a statement) and semicolons inside quoted text.
 export function splitSql(sql) {
-  return sql
-    .split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
-    .split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  let cur = '', quote = null;
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i];
+    if (quote) {
+      cur += c;
+      if (c === quote) { if (sql[i + 1] === quote) cur += sql[++i]; else quote = null; }
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; cur += c; continue; }
+    if (c === '-' && sql[i + 1] === '-') { while (i < sql.length && sql[i] !== '\n') i++; cur += '\n'; continue; }
+    if (c === ';') { if (cur.trim()) out.push(cur.trim()); cur = ''; continue; }
+    cur += c;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
 }
 
 async function migrate(db) {

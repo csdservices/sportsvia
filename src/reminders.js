@@ -1,0 +1,180 @@
+// Reminder emails. Runs once a day (7am Brisbane) and can be run by SportsVIA on demand.
+//
+// Staff: about each qualification they hold, 30, 7 and 3 days before it expires,
+// on the day it expires, then every 3 days while a role still requires it.
+// Organisation admins: a summary of expired (and, if they choose, soon-expiring)
+// qualifications for the people they look after, daily, weekly or never.
+import { all, loadCatalogue, loadPeopleBulk, evaluateForOrg } from './data.js';
+import { evaluatePerson, daysBetween } from './engine.js';
+import { loadUnitsFor, subtree, unitInScope } from './structure.js';
+import { sendEmails, emailLayout } from './email.js';
+import { todayBrisbane } from './util.js';
+
+const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '');
+export const STAFF_MARKS = { 30: 'd30', 7: 'd7', 3: 'd3', 0: 'd0' };
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function whenText(daysLeft, expires) {
+  if (daysLeft > 0) return `Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'} (${dmy(expires)})`;
+  if (daysLeft === 0) return `Expires today (${dmy(expires)})`;
+  return `Expired ${-daysLeft} day${daysLeft === -1 ? '' : 's'} ago (${dmy(expires)})`;
+}
+
+// Which reminder (if any) is due today for this many days left
+export function markFor(daysLeft, stillRequired, today) {
+  if (STAFF_MARKS[daysLeft]) return STAFF_MARKS[daysLeft];
+  if (daysLeft < 0 && -daysLeft % 3 === 0 && stillRequired) return `over-${today}`;
+  return null;
+}
+
+export async function runReminders(env, { today = todayBrisbane(), only } = {}) {
+  const db = env.DB;
+  const catalogue = await loadCatalogue(db);
+  const summary = { staff: 0, organisations: 0, emails: [] };
+
+  // ---------------------------------------------------------------- staff
+  if (!only || only === 'staff') {
+    const people = await all(db, `SELECT p.id, p.email, p.given_name FROM people p WHERE p.email_reminders = 1 AND p.email != ''
+      AND EXISTS (SELECT 1 FROM qualification_records r WHERE r.person_id = p.id AND r.status IN ('verified','provisional'))`);
+    const bulk = await loadPeopleBulk(db, people.map((p) => p.id), today, { approvals: false });
+    const marks = new Set((await all(db, "SELECT record_id || '|' || mark AS k FROM reminder_marks WHERE sent_on >= date(?, '-40 days')", today)).map((r) => r.k));
+    const orgNames = Object.fromEntries((await all(db, 'SELECT id, name FROM organisations')).map((o) => [o.id, o.name]));
+    const msgs = [], newMarks = [];
+    for (const person of people) {
+      const { records, appts } = bulk.get(person.id);
+      const own = evaluatePerson({ catalogue, records, appointments: [], today });
+      // Required somewhere? (keeps overdue reminders going) Which organisations care?
+      const requiredBy = {}, relevantTo = {};
+      for (const a of appts) for (const q of a.position?.requirements || []) {
+        const ids = typeof q.rule === 'string' ? [q.rule] : q.rule.any_of || (q.rule.qual ? [q.rule.qual] : []);
+        for (const id of ids) {
+          (relevantTo[id] ||= new Set()).add(a.org_id);
+          if (q.level === 'mandatory') requiredBy[id] = true;
+        }
+      }
+      // The best current record of each type; skip types with a renewal already waiting for a check
+      const best = {};
+      for (const e of own.allRecords) {
+        if (!['verified', 'provisional'].includes(e.record.status) || !e.expires) continue;
+        if (!best[e.record.qual_type_id] || e.expires > best[e.record.qual_type_id].expires) best[e.record.qual_type_id] = e;
+      }
+      const renewing = new Set(records.filter((r) => r.status === 'submitted').map((r) => r.qual_type_id));
+      const items = [];
+      for (const [typeId, e] of Object.entries(best)) {
+        if (renewing.has(typeId)) continue;
+        const daysLeft = daysBetween(today, e.expires);
+        const mark = markFor(daysLeft, !!requiredBy[typeId], today);
+        if (!mark || marks.has(`${e.record.id}|${mark}`)) continue;
+        const qt = catalogue[typeId];
+        const training = qt?.kind === 'training';
+        items.push({
+          qualTypeId: typeId, recordId: e.record.id, name: qt?.name || typeId, expires: e.expires, daysLeft,
+          tone: daysLeft <= 0 ? 'bad' : 'warn', orgs: [...(relevantTo[typeId] || [])],
+          detail: whenText(daysLeft, e.expires) + (training ? ` · ask ${orgNames[qt.org_id] || 'your organisation'} about a refresher` : ''),
+        });
+        newMarks.push([e.record.id, mark]);
+      }
+      if (!items.length) continue;
+      items.sort((a, b) => a.daysLeft - b.daysLeft);
+      const anyExpired = items.some((i) => i.daysLeft < 0);
+      const subject = anyExpired ? 'A qualification has expired: please renew it' : items[0].daysLeft === 0 ? 'A qualification expires today' : `A qualification expires in ${items[0].daysLeft} days`;
+      const { html, text } = emailLayout(env, {
+        heading: anyExpired ? 'Time to renew' : 'Renewal coming up',
+        intro: `Hi ${person.given_name || 'there'}, ${items.length === 1 ? 'this qualification needs' : 'these qualifications need'} renewing. Upload the new certificate in your SportsVIA Passport so your organisations can see you’re up to date.`,
+        items, button: { label: 'Upload a renewal', path: '/#/quals' },
+        footer: 'You get these reminders because you keep your qualifications in SportsVIA Passport. You can turn them off in Me › Email reminders.',
+      });
+      msgs.push({ forDay: today, to: person.email, personId: person.id, orgIds: [...new Set(items.flatMap((i) => i.orgs))], kind: 'expiry', subject, html, text,
+        items: items.map(({ qualTypeId, name, expires, daysLeft, orgs, detail }) => ({ qualTypeId, name, expires, daysLeft, orgs, detail })) });
+    }
+    const sent = await sendEmails(env, msgs);
+    for (let i = 0; i < newMarks.length; i += 50) {
+      await db.batch(newMarks.slice(i, i + 50).map(([rid, mark]) => db.prepare('INSERT OR IGNORE INTO reminder_marks (record_id, mark, sent_on) VALUES (?, ?, ?)').bind(rid, mark, today)));
+    }
+    summary.staff = sent.length;
+    summary.emails.push(...sent.map((m) => ({ to: m.to, subject: m.subject, status: m.status })));
+  }
+
+  // ---------------------------------------------------------------- organisation admins
+  if (!only || only === 'organisations') {
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    const orgs = (await all(db, "SELECT * FROM organisations WHERE notify_frequency != 'off'"))
+      .filter((o) => o.notify_frequency === 'daily' || (o.notify_frequency === 'weekly' && o.notify_weekday === weekday));
+    const msgs = [];
+    if (orgs.length) {
+      const already = new Set((await all(db, "SELECT org_id || '|' || to_email AS k FROM email_log WHERE kind = 'org_digest' AND for_day = ?", today)).map((r) => r.k));
+      const ids = orgs.map((o) => o.id);
+      const mems = await all(db, `SELECT m.id, m.org_id, m.person_id, pe.given_name, pe.family_name FROM memberships m JOIN people pe ON pe.id = m.person_id
+        WHERE m.status = 'active' AND m.org_id IN (${ids.map(() => '?').join(',')})`, ...ids);
+      const team = await all(db, `SELECT u.org_id, u.unit_id, u.person_id, pe.email, pe.given_name FROM org_users u JOIN people pe ON pe.id = u.person_id
+        WHERE u.role IN ('owner','admin') AND pe.email != '' AND u.org_id IN (${ids.map(() => '?').join(',')})`, ...ids);
+      const bulk = await loadPeopleBulk(db, mems.map((m) => m.person_id), today);
+      const allUnits = await loadUnitsFor(db, ids);
+      for (const org of orgs) {
+        const units = allUnits.filter((u) => u.org_id === org.id);
+        // Problems per person, with the place of each role
+        const rows = [];
+        for (const mem of mems.filter((x) => x.org_id === org.id)) {
+          const { records, appts, approvals } = bulk.get(mem.person_id);
+          const ev = evaluateForOrg({ orgId: org.id, catalogue, records, approvals, appointments: appts, today });
+          const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
+          for (const role of ev.roles) for (const q of role.requirements.filter((x) => x.level === 'mandatory')) {
+            const expired = q.result === 'expired';
+            const soon = org.notify_expiring && ['expiring', 'grace'].includes(q.result);
+            if (!expired && !soon) continue;
+            rows.push({ name: `${mem.given_name} ${mem.family_name}`.trim(), qual: q.label, unitId: unitOf[role.appointmentId], expired, expires: q.expires, daysLeft: q.daysLeft, membershipId: mem.id });
+          }
+        }
+        for (const t of team.filter((x) => x.org_id === org.id)) {
+          if (already.has(`${org.id}|${t.email}`)) continue;
+          const scope = t.unit_id ? subtree(units, t.unit_id) : null;
+          const mine = rows.filter((r) => unitInScope(scope, r.unitId));
+          // One line per person and qualification, even if several roles need it
+          const seen = new Set();
+          const items = mine.filter((r) => { const k = r.membershipId + r.qual; if (seen.has(k)) return false; seen.add(k); return true; })
+            .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0))
+            .map((r) => ({ name: `${r.name}: ${r.qual}`, tone: r.expired ? 'bad' : 'warn', detail: r.expires ? whenText(r.daysLeft ?? daysBetween(today, r.expires), r.expires) : 'Expired', membershipId: r.membershipId }));
+          if (!items.length) continue;
+          const expiredN = items.filter((i) => i.tone === 'bad').length;
+          const { html, text } = emailLayout(env, {
+            heading: expiredN ? `${expiredN} expired qualification${expiredN === 1 ? '' : 's'}` : 'Qualifications expiring soon',
+            intro: `Hi ${t.given_name || 'there'}, here’s your ${org.notify_frequency === 'daily' ? 'daily' : 'weekly'} summary for ${org.name}. Staff have been reminded automatically; you can also send a reminder from the organisation portal.`,
+            items, button: { label: 'Open the organisation portal', path: '/org/#/overview' },
+            footer: `You get this because you’re an admin for ${org.name}. Your organisation chooses when these are sent (${org.notify_frequency === 'weekly' ? `weekly on ${WEEKDAYS[org.notify_weekday]}` : 'daily'}) on the Reminders page.`,
+          });
+          msgs.push({ forDay: today, to: t.email, personId: t.person_id, orgId: org.id, kind: 'org_digest', subject: `${org.name}: ${expiredN ? `${expiredN} expired` : `${items.length} expiring soon`}`, html, text, items });
+        }
+      }
+    }
+    const sent = await sendEmails(env, msgs);
+    summary.organisations = sent.length;
+    summary.emails.push(...sent.map((m) => ({ to: m.to, subject: m.subject, status: m.status })));
+  }
+  return summary;
+}
+
+// "Send reminder" from the organisation portal: what this person needs to sort out for the organisation's roles
+export function manualReminder(env, { org, person, ev, sentBy, places }) {
+  const items = [];
+  const seen = new Set();
+  for (const role of ev.roles) for (const q of role.requirements.filter((x) => x.level === 'mandatory')) {
+    if (seen.has(q.label)) continue;
+    let detail = null, tone = 'bad';
+    if (q.result === 'missing') detail = q.qualKind === 'training' ? `Not completed yet · ${org.name} records this` : 'Not added yet';
+    else if (q.result === 'expired') detail = whenText(q.daysLeft ?? -1, q.expires);
+    else if (q.result === 'incomplete') detail = 'Some details are missing';
+    else if (['expiring', 'grace'].includes(q.result)) { detail = whenText(q.daysLeft, q.expires); tone = 'warn'; }
+    else if (q.result === 'due_after_start') { detail = `Needed by ${dmy(q.dueBy)}`; tone = 'warn'; }
+    if (!detail) continue;
+    seen.add(q.label);
+    items.push({ name: q.label, detail, tone, qualTypeId: q.qualTypeId || null, role: role.positionName + (places?.[role.appointmentId] ? ` (${places[role.appointmentId]})` : '') });
+  }
+  if (!items.length) return null;
+  const { html, text } = emailLayout(env, {
+    heading: `A reminder from ${org.name}`,
+    intro: `Hi ${person.given_name || 'there'}, ${org.name} needs these qualifications to be up to date for your role${ev.roles.length === 1 ? '' : 's'}. Please add or renew them in your SportsVIA Passport.`,
+    items, button: { label: 'Open my passport', path: '/' },
+    footer: `${org.name} sent this reminder through SportsVIA.`,
+  });
+  return { to: person.email, personId: person.id, orgId: org.id, kind: 'manual', subject: `${org.name}: please update your qualifications`, html, text, items, sentBy };
+}

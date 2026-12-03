@@ -23,6 +23,8 @@ bucket_name = "sportsvia-documents"
 #   "pilot" – the sign-in link appears on screen, but only for PILOT_EMAILS and ADMIN_EMAILS.
 #   "email" – the link is emailed to anyone (needs the RESEND_API_KEY secret and MAIL_FROM).
 #   "dev"   – anyone gets an on-screen link. Local testing only; never use online.
+# Address of the app, used for links in emails
+APP_URL = "https://sportsvia.csdhello.workers.dev"
 AUTH_MODE = "pilot"
 ADMIN_EMAILS = "csdhello@gmail.com"
 # Testers allowed in pilot mode, separated by commas.
@@ -32,3 +34,7 @@ PILOT_EMAILS = "dippcal@gmail.com, bp_k@ymail.com"
 # Secrets (set in the Cloudflare dashboard, never in this file):
 #   ID_SECRET       – long random text used to sign Digital ID QR codes
 #   RESEND_API_KEY  – only when AUTH_MODE = "email"
+
+# Reminder emails every day at 7am Brisbane time (21:00 UTC the day before)
+[triggers]
+crons = ["0 21 * * *"]

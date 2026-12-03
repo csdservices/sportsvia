@@ -4,6 +4,33 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.7 – 4 December 2026
+Reminders.
+- **Automatic expiry reminders to staff** (daily at 7am Brisbane): 30, 7 and 3
+  days before a qualification expires, on the day, then every 3 days until
+  it's renewed while a role still needs it. One email per person per day,
+  listing everything due. Paused while a renewal is waiting for a check. Staff
+  can turn them off on Me (organisations can still send one).
+- **Summaries for organisation admins:** expired (and optionally expiring)
+  qualifications for the people each admin looks after, every day, once a week
+  on a chosen day, or never. Set on the new **Reminders** page.
+- **Send reminder:** in each person's details, "Remind them all" on Overview,
+  and "Remind everyone who isn't compliant" on Reminders. At most one a day per
+  person from the organisation.
+- **Reminder history:** on the Reminders page (search and filter) and in each
+  person's details: when, automatic or who sent it, what it was about, and
+  whether it was sent.
+- **Every email is logged.** Until email is switched on (needs a domain and a
+  Resend key), emails are recorded as "Not sent yet". SportsVIA can see them
+  and run the day's reminders from the Verification queue screen.
+- **Faster organisation pages:** people's data is now loaded in a few bulk
+  queries, so pages stay within Cloudflare's free-plan limit of 50 database
+  queries per request with any number of staff (checked by a test with 40).
+- **Organisation portal on phones:** the menu is a bar across the top that
+  scrolls sideways instead of a panel covering the page; members show as cards.
+- Fixed: database updates now handle a comment after a statement on the same
+  line (previously the following statements could be skipped).
+
 ## v0.6.2 – 3 December 2026
 - Badges under your name show only admin access (SportsVIA admin, organisation,
   site, sport or club admin/approver). General users see no badge.

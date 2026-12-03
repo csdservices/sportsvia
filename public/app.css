@@ -347,3 +347,12 @@ nav.tabbar[hidden] { display: none; }
 .portal-btn .s { font-size: 13px; font-weight: 600; opacity: 0.8; margin-top: 2px; }
 .portal-ic { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: var(--ok-ink); color: var(--ok); flex: none; }
 .portal-btn:active { transform: scale(0.98); }
+
+/* On/off switch rows */
+.switch-row { display: flex; gap: 14px; align-items: center; cursor: pointer; }
+.switch-row .grow { flex: 1; }
+.switch { appearance: none; -webkit-appearance: none; flex: none; width: 52px; height: 32px; border-radius: 16px; background: rgba(255,255,255,0.18); position: relative; cursor: pointer; transition: background 0.2s; margin: 0; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 13px; background: #fff; transition: transform 0.2s; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
+.switch:checked { background: var(--ok); }
+.switch:checked::after { transform: translateX(20px); }
+.switch:focus-visible { outline: 3px solid var(--ok); outline-offset: 2px; }

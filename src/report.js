@@ -1,7 +1,7 @@
 // Organisation qualification reports: a summary table plus copies of the
 // evidence (e.g. every Blue Card for the selected staff), as one PDF.
 import { PDFDoc, A4, fit, wrap, textWidth } from './pdf.js';
-import { all, loadCatalogue, loadAppointments, orgAccessibleRecords, retained } from './data.js';
+import { all, loadCatalogue, orgAccessibleRecordsBulk, retained } from './data.js';
 import { recordState } from './engine.js';
 import { todayBrisbane, parseJSON } from './util.js';
 
@@ -21,10 +21,21 @@ async function loadMembers(db, orgId, membershipIds) {
   return rows.filter((m) => m.status === 'active' || retained(m.ended_at));
 }
 
-async function rolesFor(db, orgId, mem, today) {
-  if (mem.status === 'active') return (await loadAppointments(db, mem.person_id, today)).filter((a) => a.org_id === orgId).map((a) => a.position.name);
-  const rows = await all(db, 'SELECT p.name FROM appointments a JOIN positions p ON p.id = a.position_id WHERE a.membership_id = ?', mem.id);
-  return [...new Set(rows.map((r) => r.name))];
+// Role names for each membership: current roles for active members, past roles for former members
+async function rolesForAll(db, members, accessible) {
+  const out = new Map();
+  const ended = members.filter((m) => m.status !== 'active').map((m) => m.id);
+  const past = [];
+  for (let i = 0; i < ended.length; i += 90) {
+    const c = ended.slice(i, i + 90);
+    past.push(...await all(db, `SELECT a.membership_id, p.name FROM appointments a JOIN positions p ON p.id = a.position_id WHERE a.membership_id IN (${c.map(() => '?').join(',')})`, ...c));
+  }
+  for (const m of members) {
+    out.set(m.id, m.status === 'active'
+      ? [...new Set((accessible.get(m.id)?.appts || []).map((a) => a.position?.name).filter(Boolean))]
+      : [...new Set(past.filter((r) => r.membership_id === m.id).map((r) => r.name))]);
+  }
+  return out;
 }
 
 // What the report builder can offer: people (current and former) and qualification types
@@ -34,10 +45,12 @@ export async function reportOptions(db, orgId) {
   const members = await loadMembers(db, orgId, null);
   const counts = {};
   const people = [];
+  const accessible = await orgAccessibleRecordsBulk(db, orgId, members, catalogue, today);
+  const roles = await rolesForAll(db, members, accessible);
   for (const m of members) {
-    const recs = await orgAccessibleRecords(db, orgId, m, catalogue, today);
+    const recs = accessible.get(m.id).records;
     for (const t of new Set(recs.map((r) => r.qual_type_id))) counts[t] = (counts[t] || 0) + 1;
-    people.push({ membershipId: m.id, name: `${m.given_name} ${m.family_name}`.trim() || m.email, email: m.email, status: m.status, endedAt: m.ended_at, roles: await rolesFor(db, orgId, m, today) });
+    people.push({ membershipId: m.id, name: `${m.given_name} ${m.family_name}`.trim() || m.email, email: m.email, status: m.status, endedAt: m.ended_at, roles: roles.get(m.id) });
   }
   // Every qualification any of the organisation's positions asks for, plus anything held
   const reqRows = await all(db, 'SELECT r.rule FROM position_requirements r JOIN positions p ON p.id = r.position_id WHERE p.org_id = ?', orgId);
@@ -75,12 +88,13 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
   // ---- gather rows ----
   const rows = [];
   let evidenceBytes = 0;
+  const accessible = await orgAccessibleRecordsBulk(db, org.id, members, catalogue, today);
+  // This organisation's latest decision on every record, in one query
+  const appr = Object.fromEntries((await all(db, `SELECT a.* FROM record_approvals a WHERE a.org_id = ?
+    AND a.id = (SELECT max(b.id) FROM record_approvals b WHERE b.record_id = a.record_id AND b.org_id = a.org_id)`, org.id)).map((a) => [a.record_id, a]));
+  const chosen = [];
   for (const m of members) {
-    const recs = await orgAccessibleRecords(db, org.id, m, catalogue, today);
-    const ids = recs.map((r) => r.id);
-    const approvals = ids.length ? await all(db, `SELECT a.* FROM record_approvals a WHERE a.org_id = ? AND a.record_id IN (${ids.map(() => '?').join(',')})
-      AND a.id = (SELECT max(b.id) FROM record_approvals b WHERE b.record_id = a.record_id AND b.org_id = a.org_id)`, org.id, ...ids) : [];
-    const appr = Object.fromEntries(approvals.map((a) => [a.record_id, a]));
+    const recs = accessible.get(m.id).records;
     for (const q of quals) {
       // Best record: approved and verified first, then the latest expiry
       const cands = recs.filter((r) => r.qual_type_id === q).sort((a, b) => {
@@ -89,13 +103,19 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
       });
       const rec = cands[0] || null;
       const status = describe(rec, rec && appr[rec.id], catalogue[q], today);
-      let docs = [];
-      if (rec && includeEvidence) {
-        docs = await all(db, 'SELECT * FROM documents WHERE record_id = ? ORDER BY uploaded_at', rec.id);
-        evidenceBytes += docs.reduce((n, d) => n + d.size_bytes, 0);
-      }
-      rows.push({ member: m, name: `${m.given_name} ${m.family_name}`.trim(), former: m.status === 'ended', qual: catalogue[q], rec, approval: rec && appr[rec.id], status, docs });
+      if (rec) chosen.push(rec.id);
+      rows.push({ member: m, name: `${m.given_name} ${m.family_name}`.trim(), former: m.status === 'ended', qual: catalogue[q], rec, approval: rec && appr[rec.id], status, docs: [] });
     }
+  }
+  // Evidence files for the chosen records, in bulk
+  if (includeEvidence && chosen.length) {
+    const docs = [];
+    for (let i = 0; i < chosen.length; i += 90) {
+      const c = chosen.slice(i, i + 90);
+      docs.push(...await all(db, `SELECT * FROM documents WHERE record_id IN (${c.map(() => '?').join(',')}) ORDER BY uploaded_at`, ...c));
+    }
+    for (const row of rows) if (row.rec) row.docs = docs.filter((d) => d.record_id === row.rec.id);
+    evidenceBytes = docs.reduce((n, d) => n + d.size_bytes, 0);
   }
   if (evidenceBytes > MAX_EVIDENCE_BYTES) {
     const e = new Error('That selection has too many document copies for one report. Please choose fewer staff or qualifications.');

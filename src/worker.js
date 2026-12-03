@@ -2,10 +2,12 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
+import { runReminders, manualReminder } from './reminders.js';
+import { sendEmails, emailReady } from './email.js';
 import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS } from './structure.js';
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
@@ -28,6 +30,10 @@ export default {
       console.error(e);
       return error(500, 'Something went wrong. Please try again.');
     }
+  },
+  // Daily at 7am Brisbane (see [triggers] in wrangler.toml): expiry reminders and organisation summaries
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); })());
   },
 };
 
@@ -83,6 +89,11 @@ async function api(request, env, url) {
 
   if (p === '/profile' && m === 'POST') {
     const body = await request.json();
+    // Just the email reminders switch
+    if (body.emailReminders !== undefined && body.givenName === undefined) {
+      await run(db, 'UPDATE people SET email_reminders = ? WHERE id = ?', body.emailReminders ? 1 : 0, person.id);
+      return json({ ok: true });
+    }
     const given = String(body.givenName || '').trim().slice(0, 60);
     const family = String(body.familyName || '').trim().slice(0, 60);
     if (!given || !family) throw new HttpError(400, 'Please enter your first and last name');
@@ -203,6 +214,15 @@ async function api(request, env, url) {
       await run(db, 'INSERT OR IGNORE INTO pilot_emails (email, added_by) VALUES (?, ?)', email, person.id);
       await audit(db, person.id, 'organisation_created', 'organisation', id, { name, ownerEmail: email });
       return json({ id }, 201);
+    }
+    // Email: run today's reminders now, and see what was sent
+    if (p === '/admin/reminders/run' && m === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      return json(await runReminders(env, { today: isDate(body.today) ? body.today : todayBrisbane() }));
+    }
+    if (p === '/admin/emails' && m === 'GET') {
+      return json({ ready: emailReady(env), emails: await all(db, `SELECT l.id, l.to_email AS toEmail, l.kind, l.subject, l.status, l.error, l.created_at AS createdAt, o.name AS orgName
+        FROM email_log l LEFT JOIN organisations o ON o.id = l.org_id ORDER BY l.created_at DESC LIMIT 100`) });
     }
     // Pilot testers (sign-in is limited to these while links are shown on screen)
     if (p === '/admin/pilot' && m === 'GET') {
@@ -604,6 +624,7 @@ async function orgApi(request, env, person, orgId, p) {
       WHERE m.org_id = ? AND m.status IN ('invited','active') ORDER BY pe.family_name, m.email`, orgId)).filter((x) => !inScope || inScope.has(x.id));
     const catalogue = await loadCatalogue(db);
     const positionNames = Object.fromEntries((await all(db, 'SELECT id, name FROM positions WHERE org_id = ?', orgId)).map((x) => [x.id, x.name]));
+    const bulk = await loadPeopleBulk(db, mems.filter((x) => x.status === 'active').map((x) => x.person_id), today);
     const out = [];
     for (const mem of mems) {
       const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: mem.person_id ? `${mem.given_name} ${mem.family_name}`.trim() : null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null };
@@ -611,8 +632,7 @@ async function orgApi(request, env, person, orgId, p) {
         out.push({ ...base, invitedTo: proposals(mem).map((x) => ({ positionName: positionNames[x.positionId] || x.positionId, unitId: x.unitId, place: x.unitId ? unitPath(units, x.unitId) : null })) });
         continue;
       }
-      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
-      const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+      const { records, appts, approvals } = bulk.get(mem.person_id);
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
       const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
       // Admins of a site, sport or club only see roles held in their part
@@ -673,10 +693,10 @@ async function orgApi(request, env, person, orgId, p) {
     const inScope = await scopeSet();
     const mems = (await all(db, "SELECT id, person_id FROM memberships WHERE org_id = ? AND status = 'active'", orgId)).filter((x) => !inScope || inScope.has(x.id));
     const catalogue = await loadCatalogue(db);
+    const bulk = await loadPeopleBulk(db, mems.map((x) => x.person_id), today);
     const placed = []; // { personId, unitId, status }
     for (const mem of mems) {
-      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
-      const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+      const { records, appts, approvals } = bulk.get(mem.person_id);
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
       const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
       for (const r of ev.roles) if (!r.ended) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId], status: r.status });
@@ -905,9 +925,10 @@ async function orgApi(request, env, person, orgId, p) {
     const mems = (await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email FROM memberships m JOIN people pe ON pe.id = m.person_id
       WHERE m.org_id = ? AND m.status = 'active' ORDER BY pe.family_name, pe.given_name`, orgId)).filter((x) => !inScope || inScope.has(x.membership_id));
     const catalogue = await loadCatalogue(db);
+    const bulk = await loadPeopleBulk(db, mems.map((x) => x.person_id), today);
     const people = [];
     for (const mem of mems) {
-      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
+      const { records, appts } = bulk.get(mem.person_id);
       const mine = appts.filter((a) => a.org_id === orgId && unitInScope(scope, a.unit_id));
       const neededBy = mine.filter((a) => visibleQualTypes([a.position], catalogue).has(type.id)).map((a) => ({ role: a.position.name, level: a.position.requirements.find((q) => JSON.stringify(q.rule).includes(`"${type.id}"`))?.level || 'mandatory' }));
       const own = evaluatePerson({ catalogue, records: records.filter((r) => r.qual_type_id === type.id), appointments: [], today });
@@ -970,6 +991,73 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ ok: true });
   }
 
+  // ---- reminders ----
+  // When organisation admins get a summary of expired qualifications
+  if (p === '/notifications' && m === 'GET') {
+    return json({ frequency: org.notify_frequency, weekday: org.notify_weekday, includeExpiring: !!org.notify_expiring, emailReady: emailReady(env), canEdit: canManage && orgLevel });
+  }
+  if (p === '/notifications' && m === 'POST') {
+    needOrgAdmin();
+    const body = await request.json();
+    if (!['daily', 'weekly', 'off'].includes(body.frequency)) throw new HttpError(400, 'Choose daily, weekly or off');
+    const weekday = Number(body.weekday ?? 1);
+    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new HttpError(400, 'Choose a day of the week');
+    await run(db, 'UPDATE organisations SET notify_frequency = ?, notify_weekday = ?, notify_expiring = ? WHERE id = ?', body.frequency, weekday, body.includeExpiring ? 1 : 0, orgId);
+    await audit(db, person.id, 'org_notifications', 'organisation', orgId, { frequency: body.frequency, weekday, includeExpiring: !!body.includeExpiring });
+    return json({ ok: true });
+  }
+  // "Send reminder": one person, or everyone who isn't compliant (in this admin's part)
+  const remindOne = p.match(/^\/members\/([^/]+)\/remind$/);
+  if ((remindOne || p === '/remind') && m === 'POST') {
+    needManage();
+    const one = remindOne ? remindOne[1] : null;
+    if (one) await needMember(one);
+    const inScope = await scopeSet();
+    const mems = (await all(db, `SELECT m.id, m.person_id, pe.email, pe.given_name, pe.family_name FROM memberships m JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status = 'active' ${one ? 'AND m.id = ?' : ''}`, orgId, ...(one ? [one] : []))).filter((x) => !inScope || inScope.has(x.id));
+    if (one && !mems.length) throw new HttpError(404, 'Not found');
+    // At most one reminder a day from the organisation, so people aren't flooded
+    const recent = new Set((await all(db, "SELECT person_id FROM email_log WHERE org_id = ? AND kind = 'manual' AND created_at >= datetime('now', '-1 day')", orgId)).map((r) => r.person_id));
+    const catalogue = await loadCatalogue(db);
+    const bulk = await loadPeopleBulk(db, mems.map((x) => x.person_id), today);
+    const msgs = [], skipped = { recent: 0, upToDate: 0 };
+    for (const mem of mems) {
+      if (recent.has(mem.person_id)) { skipped.recent++; continue; }
+      const { records, appts, approvals } = bulk.get(mem.person_id);
+      // Only roles in this admin's part
+      const mine = appts.filter((a) => a.org_id !== orgId || unitInScope(scope, a.unit_id || null));
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: mine, today });
+      const places = Object.fromEntries(mine.filter((a) => a.unit_id).map((a) => [a.id, unitPath(units, a.unit_id)]));
+      const msg = manualReminder(env, { org, person: { id: mem.person_id, email: mem.email, given_name: mem.given_name }, ev, sentBy: person.id, places });
+      if (msg) msgs.push(msg); else skipped.upToDate++;
+    }
+    if (one && skipped.recent) throw new HttpError(429, 'A reminder was already sent to them in the last 24 hours');
+    if (one && skipped.upToDate) throw new HttpError(400, 'They’re up to date, so there’s nothing to remind them about');
+    const sent = await sendEmails(env, msgs);
+    await audit(db, person.id, 'reminders_sent', 'organisation', orgId, { count: sent.length });
+    return json({ sent: sent.length, skipped, emailReady: emailReady(env) }, 201);
+  }
+  // History of reminder emails: automatic ones about this organisation's qualifications, and the organisation's own
+  if (p === '/reminders' && m === 'GET') {
+    const inScope = await scopeSet();
+    const memId = new URL(request.url).searchParams.get('membershipId');
+    if (memId) await needMember(memId);
+    const mems = await all(db, `SELECT m.id, m.person_id, pe.given_name, pe.family_name, pe.email FROM memberships m JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status IN ('active','ended') ${memId ? 'AND m.id = ?' : ''}`, orgId, ...(memId ? [memId] : []));
+    const byPerson = Object.fromEntries(mems.filter((x) => !inScope || inScope.has(x.id)).map((x) => [x.person_id, x]));
+    const rows = await all(db, `SELECT l.*, s.given_name AS by_given, s.family_name AS by_family FROM email_log l LEFT JOIN people s ON s.id = l.sent_by
+      WHERE (l.org_id = ? AND l.kind = 'manual') OR (l.kind = 'expiry' AND l.org_ids LIKE ?)
+      ORDER BY l.created_at DESC LIMIT 300`, orgId, `%"${orgId}"%`);
+    return json(rows.filter((r) => byPerson[r.person_id]).map((r) => {
+      const who = byPerson[r.person_id];
+      // Automatic reminders can cover several organisations: only show what this one can see
+      const items = parseJSON(r.items, []).filter((i) => r.kind === 'manual' || (i.orgs || []).includes(orgId));
+      return { id: r.id, membershipId: who.id, name: `${who.given_name} ${who.family_name}`.trim() || who.email, email: r.to_email, kind: r.kind,
+        sentBy: r.sent_by ? `${r.by_given || ''} ${r.by_family || ''}`.trim() || 'an admin' : null, status: r.status, at: r.created_at,
+        items: items.map((i) => ({ name: i.name, detail: i.detail })) };
+    }));
+  }
+
   // ---- role templates: starter roles an organisation can copy ----
   if (p === '/role-templates' && m === 'GET') {
     const cat = await loadCatalogue(db);
@@ -1028,11 +1116,10 @@ async function orgApi(request, env, person, orgId, p) {
     const mems = (await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email, pe.public_id
       FROM memberships m JOIN people pe ON pe.id = m.person_id WHERE m.org_id = ? AND m.status = 'active'`, orgId)).filter((x) => !inScope || inScope.has(x.membership_id));
     const catalogue = await loadCatalogue(db);
-    const today = todayBrisbane();
+    const bulk = await loadPeopleBulk(db, mems.map((x) => x.person_id), today);
     const waiting = [], decided = [];
     for (const mem of mems) {
-      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
-      const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+      const { records, appts, approvals } = bulk.get(mem.person_id);
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
       const newest = {};
       for (const r of records) if (r.source !== 'organisation' && ['submitted', 'verified', 'provisional'].includes(r.status) && (!newest[r.qual_type_id] || r.created_at > newest[r.qual_type_id].created_at)) newest[r.qual_type_id] = r;

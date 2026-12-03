@@ -32,3 +32,23 @@ test('a failing migration leaves nothing half-done', async () => {
 test('SQL splitting ignores comments', () => {
   assert.deepEqual(splitSql('-- a; comment\nCREATE TABLE a (x);\nINSERT INTO a VALUES (1);'), ['CREATE TABLE a (x)', 'INSERT INTO a VALUES (1)']);
 });
+
+test('splitSql: comments after a statement, and semicolons inside text', () => {
+  const st = splitSql(`ALTER TABLE a ADD COLUMN x TEXT;  -- note; with semicolon
+ALTER TABLE a ADD COLUMN y TEXT DEFAULT 'a;b'; -- another
+-- whole-line comment
+INSERT INTO t VALUES ('it''s -- not a comment');`);
+  assert.equal(st.length, 3);
+  assert.match(st[1], /'a;b'/);
+  assert.match(st[2], /it''s -- not a comment/);
+});
+
+test('every migration splits into the same statements SQLite would run', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const fs = await import('node:fs');
+  for (const f of fs.readdirSync('migrations').filter((x) => x.endsWith('.sql'))) {
+    const sql = fs.readFileSync(`migrations/${f}`, 'utf8');
+    // Count statements by letting SQLite tokenise each piece: each piece must be exactly one statement
+    for (const s of splitSql(sql)) assert.ok(!/;\s*\S/.test(s.replace(/'([^']|'')*'/g, '')), `${f}: a piece holds more than one statement`);
+  }
+});

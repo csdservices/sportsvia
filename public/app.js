@@ -817,6 +817,11 @@ function viewProfile() {
       <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your mobile number so they can contact you.</p>
       <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
     </form>
+    <section class="glass card"><h2>Email reminders</h2>
+      <label class="switch-row"><div class="grow"><div class="title">Remind me before things expire</div>
+        <div class="meta">30, 7 and 3 days before, on the day, then every 3 days until renewed. Organisations you work for can still send you a reminder.</div></div>
+        <input type="checkbox" class="switch" id="remsw" ${me.person.emailReminders ? 'checked' : ''} aria-label="Email reminders"></label>
+    </section>
     <section class="glass card"><h2>Your data</h2>
       <p class="small muted" style="margin:0 0 6px">Your passport is stored by you. Organisations you link to see only what their roles need, and keep copies of what they review for 7 years after you leave.</p>
       <ul class="list"><li><button class="row link-row" id="readnotice"><div class="grow"><div class="title">How your information is stored and shared</div><div class="meta">${me.person.dataNoticeAt ? `Agreed ${esc(fmt(me.person.dataNoticeAt.slice(0, 10)))}` : 'Not agreed yet'}</div></div>${icon('chev', 18)}</button></li>
@@ -829,6 +834,10 @@ function viewProfile() {
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
   document.getElementById('readnotice').onclick = () => dataNoticeSheet();
+  document.getElementById('remsw').onchange = async (e) => {
+    try { await api('/profile', { method: 'POST', body: JSON.stringify({ emailReminders: e.target.checked }) }); me.person.emailReminders = e.target.checked; toast(e.target.checked ? 'Reminders on' : 'Reminders off', 'none'); }
+    catch (err) { e.target.checked = !e.target.checked; toast(err.message, 'bad'); }
+  };
   const nf = document.getElementById('namef');
   document.getElementById('editname').onclick = () => { nf.hidden = false; document.getElementById('details').hidden = true; nf.g.focus(); };
   document.getElementById('cancelname').onclick = () => { nf.hidden = true; document.getElementById('details').hidden = false; };
@@ -900,6 +909,11 @@ async function viewAdmin() {
         <button class="btn block" style="margin-top:8px">Create organisation</button><div class="out"></div>
       </form>
     </section>
+    <section class="glass card" id="emails"><h2>Emails</h2>
+      <p class="small muted" id="emailstate" style="margin:0">Loading…</p>
+      <button class="btn ghost block" id="runrem" style="margin-top:10px">Run today’s reminders now</button>
+      <ul class="list" id="emaillist"></ul>
+    </section>
     <section class="glass card" id="pilot"><h2>Pilot testers</h2>
       <p class="small muted" style="margin:0">While sign-in links are shown on screen, only these email addresses can sign in.</p>
       <ul class="list" id="pilotlist"><li class="row muted small">Loading…</li></ul>
@@ -928,6 +942,23 @@ async function viewAdmin() {
     for (const b of document.querySelectorAll('[data-unpilot]')) b.onclick = async () => { await api('/admin/pilot/' + encodeURIComponent(b.dataset.unpilot), { method: 'DELETE' }); toast('Removed', 'none'); drawPilot(); };
   };
   drawPilot();
+  const drawEmails = async () => {
+    const e = await api('/admin/emails');
+    document.getElementById('emailstate').textContent = e.ready
+      ? 'Email is switched on. Reminders go out every day at 7am.'
+      : 'Email isn’t switched on yet, so nothing is actually sent. Everything that would be sent is listed here as “Not sent yet”. It needs a domain and a Resend key.';
+    const tone = { sent: 'ok', not_sent: 'none', failed: 'bad' }, word = { sent: 'Sent', not_sent: 'Not sent yet', failed: 'Failed' };
+    const kind = { expiry: 'Expiry reminder', manual: 'Organisation reminder', org_digest: 'Admin summary' };
+    document.getElementById('emaillist').innerHTML = e.emails.slice(0, 30).map((x) => `<li class="row"><div class="grow"><div class="title">${esc(x.subject)}</div>
+      <div class="meta">${esc([kind[x.kind] || x.kind, x.toEmail, x.orgName, new Date(x.createdAt.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · '))}</div></div>${pill(tone[x.status], word[x.status])}</li>`).join('') || '<li class="row muted small">No emails yet.</li>';
+  };
+  drawEmails();
+  document.getElementById('runrem').onclick = async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true;
+    try { const r = await api('/admin/reminders/run', { method: 'POST', body: '{}' }); toast(`${r.staff} staff and ${r.organisations} admin email${r.organisations === 1 ? '' : 's'}`); drawEmails(); }
+    catch (e) { toast(e.message, 'bad'); }
+    btn.disabled = false;
+  };
   const pa = document.getElementById('pilotadd');
   pa.onsubmit = async (ev) => { ev.preventDefault(); try { await api('/admin/pilot', { method: 'POST', body: JSON.stringify({ email: pa.email.value }) }); pa.reset(); toast('Added to the pilot'); drawPilot(); } catch (e) { toast(e.message, 'bad'); } };
   const no = document.getElementById('neworg');
