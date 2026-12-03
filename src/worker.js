@@ -2,9 +2,10 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { evaluatePerson } from './engine.js';
+import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS } from './structure.js';
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
@@ -109,8 +110,14 @@ async function api(request, env, url) {
   if ((match = p.match(/^\/org\/([^/]+)(\/.*)$/))) return orgApi(request, env, person, match[1], match[2]);
 
   if (p === '/my-organisations' && m === 'GET') {
-    const rows = await all(db, 'SELECT o.id, o.name, o.accent_color, o.logo_version, o.logo_key, u.role FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ? ORDER BY o.name', person.id);
-    return json(rows.map((o) => ({ id: o.id, name: o.name, role: o.role, ...brand(o) })));
+    const rows = await all(db, `SELECT o.id, o.name, o.accent_color, o.logo_version, o.logo_key, u.role, u.unit_id, un.kind AS unit_kind
+      FROM org_users u JOIN organisations o ON o.id = u.org_id LEFT JOIN org_units un ON un.id = u.unit_id WHERE u.person_id = ? ORDER BY o.name`, person.id);
+    const out = [];
+    for (const o of rows) {
+      const scopeName = o.unit_id ? unitPath(await loadUnits(db, o.id), o.unit_id) : null;
+      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o) });
+    }
+    return json(out);
   }
 
   if (p === '/qualification-types' && m === 'GET') {
@@ -194,11 +201,9 @@ async function api(request, env, url) {
       let target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
       if (!target) {
         target = { id: newId() };
-        const n = crypto.getRandomValues(new Uint32Array(2));
-        await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", target.id,
-          `SV-${String(n[0] % 10000).padStart(4, '0')}-${String(n[1] % 10000).padStart(4, '0')}`, email);
+        await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", target.id, await uniquePublicId(db), email);
       }
-      await run(db, 'INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, ?) ON CONFLICT (org_id, person_id) DO UPDATE SET role = excluded.role', body.orgId, target.id, body.role);
+      await run(db, 'INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, ?) ON CONFLICT (org_id, person_id) DO UPDATE SET role = excluded.role, unit_id = NULL', body.orgId, target.id, body.role);
       await audit(db, person.id, 'org_user_set', 'organisation', body.orgId, { email, role: body.role });
       return json({ ok: true });
     }
@@ -339,13 +344,7 @@ async function verifyLogin(request, env, url) {
   let person = await first(db, 'SELECT * FROM people WHERE email = ?', row.email);
   if (!person) {
     const id = newId();
-    let publicId;
-    for (let i = 0; i < 5; i++) {
-      const n = crypto.getRandomValues(new Uint32Array(2));
-      publicId = `SV-${String(n[0] % 10000).padStart(4, '0')}-${String(n[1] % 10000).padStart(4, '0')}`;
-      if (!(await first(db, 'SELECT 1 AS x FROM people WHERE public_id = ?', publicId))) break;
-    }
-    await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", id, publicId, row.email);
+    await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", id, await uniquePublicId(db), row.email);
     person = await first(db, 'SELECT * FROM people WHERE id = ?', id);
     await audit(db, id, 'account_created', 'person', id);
   }
@@ -416,8 +415,8 @@ async function respondToMembership(env, person, id, action) {
     return json({ ok: true });
   }
   await run(db, "UPDATE memberships SET status = 'active', person_id = ?, responded_at = datetime('now') WHERE id = ?", person.id, id);
-  for (const positionId of parseJSON(mem.proposed_positions, [])) {
-    await addAppointment(db, { membership: { ...mem, person_id: person.id }, positionId, startDate: todayBrisbane(), assignedBy: mem.invited_by });
+  for (const { positionId, unitId } of proposals(mem)) {
+    await addAppointment(db, { membership: { ...mem, person_id: person.id }, positionId, unitId, startDate: todayBrisbane(), assignedBy: mem.invited_by });
   }
   await audit(db, person.id, 'invitation_accepted', 'membership', id, { orgId: mem.org_id });
   return json({ ok: true });
@@ -428,14 +427,15 @@ async function endMembership(db, mem, actorId) {
   await run(db, 'UPDATE appointments SET end_date = ? WHERE membership_id = ? AND end_date IS NULL', todayBrisbane(), mem.id);
 }
 
-async function addAppointment(db, { membership, positionId, startDate, assignedBy }) {
+async function addAppointment(db, { membership, positionId, unitId = null, startDate, assignedBy }) {
   const pos = await first(db, 'SELECT id FROM positions WHERE id = ? AND org_id = ? AND active = 1', positionId, membership.org_id);
   if (!pos) throw new HttpError(400, 'Unknown position for this organisation');
-  const dup = await first(db, 'SELECT id FROM appointments WHERE membership_id = ? AND position_id = ? AND end_date IS NULL', membership.id, positionId);
+  if (unitId && !(await first(db, 'SELECT id FROM org_units WHERE id = ? AND org_id = ? AND archived_at IS NULL', unitId, membership.org_id))) unitId = null;
+  const dup = await first(db, 'SELECT id FROM appointments WHERE membership_id = ? AND position_id = ? AND unit_id IS ? AND end_date IS NULL', membership.id, positionId, unitId);
   if (dup) return dup.id;
   const id = newId();
-  await run(db, 'INSERT INTO appointments (id, person_id, org_id, position_id, start_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    id, membership.person_id, membership.org_id, positionId, startDate, membership.id, assignedBy);
+  await run(db, 'INSERT INTO appointments (id, person_id, org_id, position_id, unit_id, start_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    id, membership.person_id, membership.org_id, positionId, unitId, startDate, membership.id, assignedBy);
   return id;
 }
 
@@ -462,10 +462,34 @@ async function orgApi(request, env, person, orgId, p) {
   const m = request.method;
   const org = await first(db, 'SELECT * FROM organisations WHERE id = ?', orgId);
   if (!org) throw new HttpError(404, 'Not found');
-  const link = await first(db, 'SELECT role FROM org_users WHERE org_id = ? AND person_id = ?', orgId, person.id);
+  const link = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, person.id);
   if (!link) throw new HttpError(403, 'Not allowed');
   const canManage = ['owner', 'admin'].includes(link.role);
-  const needManage = () => { if (!canManage) throw new HttpError(403, 'Only organisation admins can do this'); };
+  const needManage = () => { if (!canManage) throw new HttpError(403, 'Only admins can do this'); };
+  // Which part of the organisation this person looks after (null = all of it)
+  const units = await loadUnits(db, orgId);
+  const scope = scopeFor(link, units);
+  const orgLevel = scope === null;
+  const needOrgAdmin = () => { if (!canManage || !orgLevel) throw new HttpError(403, 'Only organisation admins can do this'); };
+  const today = todayBrisbane();
+  // Memberships this person may see: anyone with a role in their part (former
+  // members too, for records), or invited to a role there.
+  let scopeSetCache;
+  const scopeSet = async () => {
+    if (orgLevel) return null;
+    if (scopeSetCache) return scopeSetCache;
+    const ids = new Set();
+    const rows = await all(db, `SELECT a.membership_id, a.unit_id, a.end_date, ms.status FROM appointments a JOIN memberships ms ON ms.id = a.membership_id WHERE a.org_id = ?`, orgId);
+    for (const r of rows) if (unitInScope(scope, r.unit_id) && (r.status !== 'active' || !r.end_date || r.end_date >= today)) ids.add(r.membership_id);
+    for (const mem of await all(db, "SELECT id, proposed_positions FROM memberships WHERE org_id = ? AND status = 'invited'", orgId)) {
+      if (proposals(mem).some((x) => unitInScope(scope, x.unitId))) ids.add(mem.id);
+    }
+    return (scopeSetCache = ids);
+  };
+  const memberAllowed = async (membershipId) => orgLevel || (await scopeSet()).has(membershipId);
+  const needMember = async (membershipId) => { if (!(await memberAllowed(membershipId))) throw new HttpError(404, 'Not found'); };
+  const activeUnit = (unitId) => !unitId || units.some((u) => u.id === unitId && !u.archived_at);
+  const placeName = (unitId) => (unitId ? unitPath(units, unitId) : org.name);
   let match;
 
   if (p === '/positions' && m === 'GET') {
@@ -473,7 +497,11 @@ async function orgApi(request, env, person, orgId, p) {
     return json(Object.values(await loadPositions(db, rows.map((r) => r.id))));
   }
 
-  if (p === '/report-options' && m === 'GET') return json(await reportOptions(db, orgId));
+  if (p === '/report-options' && m === 'GET') {
+    const opts = await reportOptions(db, orgId);
+    const inScope = await scopeSet();
+    return json(inScope ? { ...opts, people: opts.people.filter((x) => inScope.has(x.membershipId)) } : opts);
+  }
 
   if (p === '/reports' && m === 'POST') {
     const body = await request.json();
@@ -481,6 +509,7 @@ async function orgApi(request, env, person, orgId, p) {
     const qualTypeIds = Array.isArray(body.qualTypeIds) ? body.qualTypeIds.slice(0, 100) : [];
     if (!membershipIds.length) throw new HttpError(400, 'Choose at least one person');
     if (!qualTypeIds.length) throw new HttpError(400, 'Choose at least one qualification');
+    for (const id of membershipIds) if (!(await memberAllowed(id))) throw new HttpError(403, 'Some of those people aren’t in the part of the organisation you look after');
     let report;
     try {
       report = await buildReport(env, { org, generatedBy: `${person.given_name} ${person.family_name}`.trim() || person.email, membershipIds, qualTypeIds, includeEvidence: body.includeEvidence !== false });
@@ -501,31 +530,51 @@ async function orgApi(request, env, person, orgId, p) {
     const positionIds = Array.isArray(body.positionIds) ? body.positionIds : [];
     const valid = await loadPositions(db, positionIds);
     if (positionIds.some((id) => valid[id]?.orgId !== orgId)) throw new HttpError(400, 'Unknown position for this organisation');
-    const existing = await first(db, "SELECT id, status FROM memberships WHERE org_id = ? AND email = ? AND status IN ('invited','active')", orgId, email);
-    if (existing) throw new HttpError(409, existing.status === 'active' ? 'This person is already linked' : 'This person has already been invited');
+    // Where the roles are held. Admins of a site, sport or club must choose a place inside their part.
+    const unitId = body.unitId || null;
+    if (!activeUnit(unitId)) throw new HttpError(400, 'Unknown place');
+    if (!unitInScope(scope, unitId)) throw new HttpError(403, 'Choose a place inside the part of the organisation you look after');
+    if (!orgLevel && !positionIds.length) throw new HttpError(400, 'Choose at least one role');
+    const existing = await first(db, "SELECT * FROM memberships WHERE org_id = ? AND email = ? AND status IN ('invited','active')", orgId, email);
+    if (existing?.status === 'invited') throw new HttpError(409, 'This person has already been invited');
+    if (existing?.status === 'active') {
+      // Already linked to the organisation (e.g. works at another site): add the roles here
+      if (!positionIds.length) throw new HttpError(409, 'This person is already linked');
+      for (const positionId of positionIds) await addAppointment(db, { membership: existing, positionId, unitId, startDate: today, assignedBy: person.id });
+      await audit(db, person.id, 'role_assigned', 'membership', existing.id, { orgId, positionIds, unitId });
+      return json({ id: existing.id, added: true }, 201);
+    }
     const target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
     const id = newId();
     await run(db, "INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by) VALUES (?, ?, ?, ?, 'invited', ?, ?)",
-      id, orgId, target?.id || null, email, JSON.stringify(positionIds), person.id);
-    await audit(db, person.id, 'member_invited', 'membership', id, { orgId, email });
+      id, orgId, target?.id || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id);
+    await audit(db, person.id, 'member_invited', 'membership', id, { orgId, email, unitId });
     return json({ id }, 201);
   }
 
   if (p === '/members' && m === 'GET') {
-    const mems = await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id, pe.phone FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
-      WHERE m.org_id = ? AND m.status IN ('invited','active') ORDER BY pe.family_name, m.email`, orgId);
+    const inScope = await scopeSet();
+    const mems = (await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id, pe.phone FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status IN ('invited','active') ORDER BY pe.family_name, m.email`, orgId)).filter((x) => !inScope || inScope.has(x.id));
     const catalogue = await loadCatalogue(db);
-    const today = todayBrisbane();
+    const positionNames = Object.fromEntries((await all(db, 'SELECT id, name FROM positions WHERE org_id = ?', orgId)).map((x) => [x.id, x.name]));
     const out = [];
     for (const mem of mems) {
       const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: mem.person_id ? `${mem.given_name} ${mem.family_name}`.trim() : null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null };
-      if (mem.status !== 'active') { out.push(base); continue; }
+      if (mem.status !== 'active') {
+        out.push({ ...base, invitedTo: proposals(mem).map((x) => ({ positionName: positionNames[x.positionId] || x.positionId, unitId: x.unitId, place: x.unitId ? unitPath(units, x.unitId) : null })) });
+        continue;
+      }
       const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
       const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
+      const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
+      // Admins of a site, sport or club only see roles held in their part
+      const roles = ev.roles.filter((r) => unitInScope(scope, unitOf[r.appointmentId]))
+        .map((r) => ({ ...r, unitId: unitOf[r.appointmentId], place: unitOf[r.appointmentId] ? unitPath(units, unitOf[r.appointmentId]) : null }));
       out.push({
-        ...base, overall: ev.overall, roles: ev.roles,
-        // Only what this organisation's roles require or desire
+        ...base, overall: orgLevel ? ev.overall : combineOverall(roles), roles,
+        // Only what this organisation's roles require or find desirable
         records: records.filter((r) => ev.visible.has(r.qual_type_id)).map((r) => ({
           id: r.id, qualTypeId: r.qual_type_id, name: catalogue[r.qual_type_id]?.name, sportsviaStatus: r.status,
           orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date, source: r.source, kind: catalogue[r.qual_type_id]?.kind,
@@ -540,14 +589,20 @@ async function orgApi(request, env, person, orgId, p) {
     needManage();
     const mem = await first(db, "SELECT * FROM memberships WHERE id = ? AND org_id = ? AND status = 'active'", match[1], orgId);
     if (!mem) throw new HttpError(404, 'Not found');
+    await needMember(mem.id);
     const body = await request.json();
-    const id = await addAppointment(db, { membership: mem, positionId: body.positionId, startDate: isDate(body.startDate) ? body.startDate : todayBrisbane(), assignedBy: person.id });
-    await audit(db, person.id, 'role_assigned', 'appointment', id, { orgId, positionId: body.positionId });
+    const unitId = body.unitId || null;
+    if (!activeUnit(unitId)) throw new HttpError(400, 'Unknown place');
+    if (!unitInScope(scope, unitId)) throw new HttpError(403, 'Choose a place inside the part of the organisation you look after');
+    const id = await addAppointment(db, { membership: mem, positionId: body.positionId, unitId, startDate: isDate(body.startDate) ? body.startDate : todayBrisbane(), assignedBy: person.id });
+    await audit(db, person.id, 'role_assigned', 'appointment', id, { orgId, positionId: body.positionId, unitId });
     return json({ id }, 201);
   }
 
   if ((match = p.match(/^\/appointments\/([^/]+)\/end$/)) && m === 'POST') {
     needManage();
+    const appt = await first(db, 'SELECT unit_id FROM appointments WHERE id = ? AND org_id = ?', match[1], orgId);
+    if (!appt || !unitInScope(scope, appt.unit_id)) throw new HttpError(404, 'Not found');
     const r = await run(db, 'UPDATE appointments SET end_date = ? WHERE id = ? AND org_id = ? AND end_date IS NULL', todayBrisbane(), match[1], orgId);
     if (!r.meta.changes) throw new HttpError(404, 'Not found');
     await audit(db, person.id, 'role_ended', 'appointment', match[1], { orgId });
@@ -558,15 +613,129 @@ async function orgApi(request, env, person, orgId, p) {
     needManage();
     const mem = await first(db, "SELECT * FROM memberships WHERE id = ? AND org_id = ? AND status IN ('invited','active')", match[1], orgId);
     if (!mem) throw new HttpError(404, 'Not found');
+    await needMember(mem.id);
+    // Removing someone from the whole organisation is for organisation admins; others can cancel their own invitations
+    if (mem.status === 'active') needOrgAdmin();
     await endMembership(db, mem, person.id);
     await audit(db, person.id, 'membership_ended', 'membership', mem.id, { orgId });
     return json({ ok: true });
   }
 
-  // ---- branding ----
-  if (p === '/settings' && m === 'GET') return json({ name: org.name, ...brand(org), canManage });
-  if (p === '/settings' && m === 'POST') {
+  // ---- structure: sites, sports and clubs ----
+  if (p === '/units' && m === 'GET') {
+    // Compliance for each part: people holding a role in it (or anything inside it)
+    const inScope = await scopeSet();
+    const mems = (await all(db, "SELECT id, person_id FROM memberships WHERE org_id = ? AND status = 'active'", orgId)).filter((x) => !inScope || inScope.has(x.id));
+    const catalogue = await loadCatalogue(db);
+    const placed = []; // { personId, unitId, status }
+    for (const mem of mems) {
+      const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
+      const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
+      const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
+      for (const r of ev.roles) if (!r.ended) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId], status: r.status });
+    }
+    const stats = (ids) => {
+      const byPerson = {};
+      for (const x of placed) if (ids === null ? true : ids.has(x.unitId)) (byPerson[x.personId] ||= []).push(x.status);
+      const people = Object.values(byPerson);
+      const non = people.filter((st) => st.includes('not_cleared')).length;
+      return { people: people.length, compliant: people.length - non, nonCompliant: non };
+    };
+    const team = await all(db, `SELECT u.person_id, u.role, u.unit_id, pe.given_name, pe.family_name, pe.email FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = ?`, orgId);
+    const visible = units.filter((u) => orgLevel || scope.has(u.id));
+    return json({
+      orgLevel, myUnitId: link.unit_id || null, canManage,
+      whole: orgLevel ? { ...stats(null), team: team.filter((t) => !t.unit_id).map(teamOut) } : null,
+      units: visible.map((u) => ({ id: u.id, parentId: u.parent_id, kind: u.kind, name: u.name, archived: !!u.archived_at, path: unitPath(units, u.id),
+        ...stats(subtree(units, u.id)), team: team.filter((t) => t.unit_id === u.id).map(teamOut) })),
+    });
+  }
+  if (p === '/units' && m === 'POST') {
     needManage();
+    const body = await request.json();
+    const kind = body.kind, name = String(body.name || '').trim().slice(0, 80), parentId = body.parentId || null;
+    if (!UNIT_KINDS[kind]) throw new HttpError(400, 'Choose site, sport or club');
+    if (!name) throw new HttpError(400, 'Please give it a name');
+    const parent = parentId ? units.find((u) => u.id === parentId && !u.archived_at) : null;
+    if (parentId && !parent) throw new HttpError(400, 'Unknown place');
+    if (!ALLOWED_PARENT[kind].includes(parent ? parent.kind : null)) throw new HttpError(400, `A ${kind} can’t go inside a ${parent ? parent.kind : 'organisation'}`);
+    // Admins of a part can add things inside their part only
+    if (!orgLevel && !(parentId && scope.has(parentId))) throw new HttpError(403, 'You can only add inside the part you look after');
+    if (units.some((u) => (u.parent_id || null) === parentId && u.name.toLowerCase() === name.toLowerCase() && !u.archived_at)) throw new HttpError(409, 'There’s already one with that name here');
+    const id = newId();
+    await run(db, 'INSERT INTO org_units (id, org_id, parent_id, kind, name, created_by) VALUES (?, ?, ?, ?, ?, ?)', id, orgId, parentId, kind, name, person.id);
+    await audit(db, person.id, 'unit_created', 'org_unit', id, { orgId, kind, name, parentId });
+    return json({ id }, 201);
+  }
+  if ((match = p.match(/^\/units\/([^/]+)$/)) && m === 'PUT') {
+    needManage();
+    const u = units.find((x) => x.id === match[1]);
+    if (!u || !unitInScope(scope, u.id)) throw new HttpError(404, 'Not found');
+    const name = String((await request.json()).name || '').trim().slice(0, 80);
+    if (!name) throw new HttpError(400, 'Please give it a name');
+    await run(db, 'UPDATE org_units SET name = ? WHERE id = ?', name, u.id);
+    await audit(db, person.id, 'unit_renamed', 'org_unit', u.id, { orgId, name });
+    return json({ ok: true });
+  }
+  if ((match = p.match(/^\/units\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
+    needManage();
+    const u = units.find((x) => x.id === match[1]);
+    if (!u || !unitInScope(scope, u.id) || (!orgLevel && u.id === link.unit_id)) throw new HttpError(404, 'Not found');
+    if (match[2] === 'archive') {
+      const ids = [...subtree(units, u.id)];
+      const held = await first(db, `SELECT count(*) AS n FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
+        WHERE a.unit_id IN (${ids.map(() => '?').join(',')}) AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)`, ...ids, today);
+      if (held.n) throw new HttpError(409, `${held.n} role${held.n === 1 ? ' is' : 's are'} still held here. End ${held.n === 1 ? 'it' : 'them'} or move people first.`);
+      if (units.some((x) => x.parent_id === u.id && !x.archived_at)) throw new HttpError(409, 'Archive what’s inside it first');
+    }
+    await run(db, `UPDATE org_units SET archived_at = ${match[2] === 'archive' ? "datetime('now')" : 'NULL'} WHERE id = ?`, u.id);
+    await audit(db, person.id, 'unit_' + match[2] + 'd', 'org_unit', u.id, { orgId });
+    return json({ ok: true });
+  }
+  // ---- the organisation's own team: who runs which part ----
+  if (p === '/team' && m === 'POST') {
+    needManage();
+    const body = await request.json();
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Please enter a valid email address');
+    const unitId = body.unitId || null;
+    if (!activeUnit(unitId)) throw new HttpError(400, 'Unknown place');
+    if (!['owner', 'admin', 'approver'].includes(body.role)) throw new HttpError(400, 'Choose admin or approver');
+    if (body.role === 'owner' && (link.role !== 'owner' || unitId)) throw new HttpError(403, 'Only an owner can add another owner, for the whole organisation');
+    if (!orgLevel && !(unitId && scope.has(unitId))) throw new HttpError(403, 'You can only add people to the part you look after');
+    let target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
+    if (!target) {
+      const pid = newId();
+      await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", pid, await uniquePublicId(db), email);
+      target = { id: pid };
+    }
+    const existing = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, target.id);
+    if (existing && !unitInScope(scope, existing.unit_id)) throw new HttpError(409, 'This person already looks after another part of the organisation');
+    if (existing?.role === 'owner' && target.id !== person.id) throw new HttpError(409, 'This person is an owner');
+    await run(db, 'INSERT INTO org_users (org_id, person_id, role, unit_id) VALUES (?, ?, ?, ?) ON CONFLICT(org_id, person_id) DO UPDATE SET role = excluded.role, unit_id = excluded.unit_id',
+      orgId, target.id, body.role, unitId);
+    await audit(db, person.id, 'team_set', 'organisation', orgId, { email, role: body.role, unitId });
+    return json({ ok: true }, 201);
+  }
+  if ((match = p.match(/^\/team\/([^/]+)$/)) && m === 'DELETE') {
+    needManage();
+    const t = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, match[1]);
+    if (!t || !unitInScope(scope, t.unit_id) || (!orgLevel && t.unit_id === link.unit_id && match[1] === person.id)) throw new HttpError(404, 'Not found');
+    if (t.role === 'owner') {
+      if (link.role !== 'owner') throw new HttpError(403, 'Only an owner can remove an owner');
+      const owners = await first(db, "SELECT count(*) AS n FROM org_users WHERE org_id = ? AND role = 'owner'", orgId);
+      if (owners.n <= 1) throw new HttpError(409, 'Every organisation needs at least one owner');
+    }
+    await run(db, 'DELETE FROM org_users WHERE org_id = ? AND person_id = ?', orgId, match[1]);
+    await audit(db, person.id, 'team_removed', 'organisation', orgId, { personId: match[1] });
+    return json({ ok: true });
+  }
+
+  // ---- branding ----
+  if (p === '/settings' && m === 'GET') return json({ name: org.name, ...brand(org), canManage, orgLevel });
+  if (p === '/settings' && m === 'POST') {
+    needOrgAdmin();
     const body = await request.json();
     const accent = body.accent === null || body.accent === '' ? null : String(body.accent || '').toLowerCase();
     if (accent !== null && !ACCENTS.includes(accent)) throw new HttpError(400, 'Please choose one of the colours');
@@ -575,7 +744,7 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ ok: true });
   }
   if (p === '/logo' && m === 'POST') {
-    needManage();
+    needOrgAdmin();
     const form = await request.formData();
     const f = form.get('logo');
     if (!f || typeof f === 'string') throw new HttpError(400, 'Please choose an image');
@@ -590,7 +759,7 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ ok: true });
   }
   if (p === '/logo' && m === 'DELETE') {
-    needManage();
+    needOrgAdmin();
     if (org.logo_key) await env.DOCS.delete(org.logo_key);
     await run(db, 'UPDATE organisations SET logo_key = NULL, logo_type = NULL, logo_version = logo_version + 1 WHERE id = ?', orgId);
     return json({ ok: true });
@@ -614,7 +783,7 @@ async function orgApi(request, env, person, orgId, p) {
     return json(rows.map((r) => ({ ...pos[r.id], active: !!r.active, holders: r.holders, notes: parseJSON(r.notes, [])?.join('\n') || '', updatedAt: r.updated_at })));
   }
   if (p === '/roles' && m === 'POST') {
-    needManage();
+    needOrgAdmin();
     const role = await cleanRole(db, orgId, await request.json());
     const id = newId();
     try {
@@ -626,7 +795,7 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ id }, 201);
   }
   if ((match = p.match(/^\/roles\/([^/]+)$/)) && m === 'PUT') {
-    needManage();
+    needOrgAdmin();
     const pos = await first(db, 'SELECT * FROM positions WHERE id = ? AND org_id = ?', match[1], orgId);
     if (!pos) throw new HttpError(404, 'Not found');
     const role = await cleanRole(db, orgId, await request.json());
@@ -638,7 +807,7 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ ok: true });
   }
   if ((match = p.match(/^\/roles\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
-    needManage();
+    needOrgAdmin();
     const pos = await first(db, 'SELECT * FROM positions WHERE id = ? AND org_id = ?', match[1], orgId);
     if (!pos) throw new HttpError(404, 'Not found');
     if (match[2] === 'archive') {
@@ -665,7 +834,7 @@ async function orgApi(request, env, person, orgId, p) {
     }));
   }
   if (p === '/training' && m === 'POST') {
-    needManage();
+    needOrgAdmin();
     const t = cleanTraining(await request.json());
     if (await first(db, "SELECT 1 AS x FROM qualification_types WHERE org_id = ? AND kind = 'training' AND lower(name) = lower(?)", orgId, t.name)) throw new HttpError(409, 'You already have training with this name');
     const id = 'trn_' + newId().slice(0, 12);
@@ -678,7 +847,7 @@ async function orgApi(request, env, person, orgId, p) {
     const type = await first(db, "SELECT * FROM qualification_types WHERE id = ? AND org_id = ? AND kind = 'training'", match[1], orgId);
     if (!type) throw new HttpError(404, 'Not found');
     if (m === 'PUT') {
-      needManage();
+      needOrgAdmin();
       const t = cleanTraining(await request.json());
       if (await first(db, "SELECT 1 AS x FROM qualification_types WHERE org_id = ? AND kind = 'training' AND lower(name) = lower(?) AND id != ?", orgId, t.name, type.id)) throw new HttpError(409, 'You already have training with this name');
       await run(db, 'UPDATE qualification_types SET name = ?, evidence = ?, expiry_rule = ? WHERE id = ?', t.name, t.description, JSON.stringify(t.rule), type.id);
@@ -686,25 +855,25 @@ async function orgApi(request, env, person, orgId, p) {
       return json({ ok: true });
     }
     // Everyone currently linked, with their latest completion and whether a role needs it
-    const mems = await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email FROM memberships m JOIN people pe ON pe.id = m.person_id
-      WHERE m.org_id = ? AND m.status = 'active' ORDER BY pe.family_name, pe.given_name`, orgId);
+    const inScope = await scopeSet();
+    const mems = (await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email FROM memberships m JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status = 'active' ORDER BY pe.family_name, pe.given_name`, orgId)).filter((x) => !inScope || inScope.has(x.membership_id));
     const catalogue = await loadCatalogue(db);
-    const today = todayBrisbane();
     const people = [];
     for (const mem of mems) {
       const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
-      const mine = appts.filter((a) => a.org_id === orgId);
+      const mine = appts.filter((a) => a.org_id === orgId && unitInScope(scope, a.unit_id));
       const neededBy = mine.filter((a) => visibleQualTypes([a.position], catalogue).has(type.id)).map((a) => ({ role: a.position.name, level: a.position.requirements.find((q) => JSON.stringify(q.rule).includes(`"${type.id}"`))?.level || 'mandatory' }));
       const own = evaluatePerson({ catalogue, records: records.filter((r) => r.qual_type_id === type.id), appointments: [], today });
       const best = own.allRecords.filter((e) => e.record.status === 'verified').sort((a, b) => (b.record.issue_date || '').localeCompare(a.record.issue_date || ''))[0];
       people.push({ membershipId: mem.membership_id, name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email,
-        roles: mine.map((a) => a.position.name), neededBy,
+        roles: mine.map((a) => a.unit_id ? `${a.position.name} (${unitPath(units, a.unit_id)})` : a.position.name), neededBy,
         latest: best ? { recordId: best.record.id, date: best.record.issue_date, expires: best.expires, state: best.state, note: best.record.review_note } : null });
     }
     return json({ id: type.id, name: type.name, description: type.evidence, validYears: parseJSON(type.expiry_rule, {}).years || null, archived: !!type.archived_at, people });
   }
   if ((match = p.match(/^\/training\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
-    needManage();
+    needOrgAdmin();
     const type = await first(db, "SELECT * FROM qualification_types WHERE id = ? AND org_id = ? AND kind = 'training'", match[1], orgId);
     if (!type) throw new HttpError(404, 'Not found');
     if (match[2] === 'archive') {
@@ -729,6 +898,7 @@ async function orgApi(request, env, person, orgId, p) {
     const note = String(body.note || '').trim().slice(0, 300) || null;
     const mems = await all(db, `SELECT id, person_id FROM memberships WHERE org_id = ? AND status = 'active' AND id IN (${ids.map(() => '?').join(',')})`, orgId, ...ids);
     if (mems.length !== ids.length) throw new HttpError(400, 'Some of those people aren’t linked to your organisation');
+    for (const mem of mems) if (!(await memberAllowed(mem.id))) throw new HttpError(400, 'Some of those people aren’t in the part of the organisation you look after');
     const stmts = [];
     const created = [];
     for (const mem of mems) {
@@ -747,6 +917,8 @@ async function orgApi(request, env, person, orgId, p) {
     needManage();
     const rec = await first(db, "SELECT * FROM qualification_records WHERE id = ? AND source = 'organisation' AND recorded_by_org = ? AND status != 'withdrawn'", match[1], orgId);
     if (!rec) throw new HttpError(404, 'Not found');
+    const recMem = await first(db, 'SELECT id FROM memberships WHERE org_id = ? AND person_id = ? ORDER BY invited_at DESC', orgId, rec.person_id);
+    if (!recMem || !(await memberAllowed(recMem.id))) throw new HttpError(404, 'Not found');
     await run(db, "UPDATE qualification_records SET status = 'withdrawn', updated_at = datetime('now') WHERE id = ?", rec.id);
     await audit(db, person.id, 'training_record_removed', 'record', rec.id, { orgId });
     return json({ ok: true });
@@ -773,8 +945,9 @@ async function orgApi(request, env, person, orgId, p) {
   // Qualifications waiting for this organisation's approval, plus recent decisions.
   // Only the newest record of each type per person, and only types the person's roles here need.
   if (p === '/approvals' && m === 'GET') {
-    const mems = await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email, pe.public_id
-      FROM memberships m JOIN people pe ON pe.id = m.person_id WHERE m.org_id = ? AND m.status = 'active'`, orgId);
+    const inScope = await scopeSet();
+    const mems = (await all(db, `SELECT m.id AS membership_id, m.person_id, pe.given_name, pe.family_name, pe.email, pe.public_id
+      FROM memberships m JOIN people pe ON pe.id = m.person_id WHERE m.org_id = ? AND m.status = 'active'`, orgId)).filter((x) => !inScope || inScope.has(x.membership_id));
     const catalogue = await loadCatalogue(db);
     const today = todayBrisbane();
     const waiting = [], decided = [];
@@ -817,6 +990,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (!rec || rec.status === 'withdrawn') throw new HttpError(404, 'Not found');
     const mem = await first(db, "SELECT id FROM memberships WHERE org_id = ? AND person_id = ? AND status = 'active'", orgId, rec.person_id);
     if (!mem) throw new HttpError(404, 'Not found');
+    await needMember(mem.id);
     const appts = (await loadAppointments(db, rec.person_id)).filter((a) => a.org_id === orgId);
     if (!visibleQualTypes(appts.map((a) => a.position), await loadCatalogue(db)).has(rec.qual_type_id)) throw new HttpError(404, 'Not found');
     const body = await request.json();
@@ -898,4 +1072,17 @@ function cleanTraining(body) {
   const years = body.validYears === null || body.validYears === '' || body.validYears === undefined ? null : Number(body.validYears);
   if (years !== null && (!Number.isInteger(years) || years < 1 || years > 10)) throw new HttpError(400, 'Choose how long it stays current (1 to 10 years), or that it doesn’t expire');
   return { name, description, rule: years ? { type: 'years_from_issue', years } : { type: 'none' } };
+}
+
+const teamOut = (t) => ({ personId: t.person_id, role: t.role, unitId: t.unit_id || null, email: t.email, name: `${t.given_name || ''} ${t.family_name || ''}`.trim() || null });
+
+// The number shown on a Digital ID, e.g. SV-4821-7730
+async function uniquePublicId(db) {
+  let publicId;
+  for (let i = 0; i < 5; i++) {
+    const n = crypto.getRandomValues(new Uint32Array(2));
+    publicId = `SV-${String(n[0] % 10000).padStart(4, '0')}-${String(n[1] % 10000).padStart(4, '0')}`;
+    if (!(await first(db, 'SELECT 1 AS x FROM people WHERE public_id = ?', publicId))) break;
+  }
+  return publicId;
 }

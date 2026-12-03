@@ -1,4 +1,5 @@
 import { DATA_NOTICE_VERSION } from './version.js';
+import { proposals, unitPath, loadUnitsFor } from './structure.js';
 // Database access and the views built on top of the compliance engine.
 import { evaluatePerson, recordState } from './engine.js';
 import { parseJSON, todayBrisbane } from './util.js';
@@ -35,7 +36,7 @@ export async function loadPositions(db, positionIds) {
 
 // Active roles inside active memberships
 export async function loadAppointments(db, personId, today = todayBrisbane()) {
-  const rows = await all(db, `SELECT a.id, a.org_id, a.position_id, a.start_date, a.end_date, a.membership_id
+  const rows = await all(db, `SELECT a.id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
     FROM appointments a JOIN memberships m ON m.id = a.membership_id
     WHERE a.person_id = ? AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)
     ORDER BY a.created_at`, personId, today);
@@ -145,23 +146,28 @@ export async function personSummary(db, person, today = todayBrisbane()) {
   const stateOf = Object.fromEntries(passport.allRecords.map((e) => [e.record.id, e]));
 
   const active = memberships.filter((m) => m.status === 'active');
+  const units = await loadUnitsFor(db, [...new Set(memberships.map((m) => m.org_id))]);
   const organisations = active.map((m) => {
     const ev = evaluateForOrg({ orgId: m.org_id, catalogue, records, approvals, appointments, today });
     return {
       membershipId: m.id, orgId: m.org_id, orgName: m.org_name, since: m.responded_at, overall: ev.overall,
       ...brand({ id: m.org_id, accent_color: m.accent_color, logo_key: m.logo_key, logo_version: m.logo_version }),
       visibleQualTypes: [...ev.visible],
-      roles: ev.roles.map((r) => ({ ...r, startDate: appointments.find((a) => a.id === r.appointmentId)?.start_date })),
+      roles: ev.roles.map((r) => {
+        const appt = appointments.find((a) => a.id === r.appointmentId);
+        return { ...r, startDate: appt?.start_date, place: appt?.unit_id ? unitPath(units, appt.unit_id) : null };
+      }),
     };
   });
 
-  const proposed = await loadPositions(db, memberships.filter((m) => m.status === 'invited').flatMap((m) => parseJSON(m.proposed_positions, [])));
+  const proposed = await loadPositions(db, memberships.filter((m) => m.status === 'invited').flatMap((m) => proposals(m).map((x) => x.positionId)));
   const invitations = memberships.filter((m) => m.status === 'invited').map((m) => {
-    const pos = parseJSON(m.proposed_positions, []).map((id) => proposed[id]).filter(Boolean);
+    const offered = proposals(m).filter((x) => proposed[x.positionId]);
+    const pos = offered.map((x) => proposed[x.positionId]);
     return {
       id: m.id, orgId: m.org_id, orgName: m.org_name, invitedAt: m.invited_at,
       ...brand({ id: m.org_id, accent_color: m.accent_color, logo_key: m.logo_key, logo_version: m.logo_version }),
-      positions: pos.map((p) => p.name),
+      positions: offered.map((x) => proposed[x.positionId].name + (x.unitId ? ` (${unitPath(units, x.unitId)})` : '')),
       willSee: [...visibleQualTypes(pos, catalogue)].map((id) => catalogue[id]?.name || id).sort(),
     };
   });

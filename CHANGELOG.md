@@ -4,6 +4,27 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.5 – 3 December 2026
+Organisations can mirror how they're really run: sites, sports and clubs.
+- **Structure page:** organisation admins add sites (venues), sports and clubs.
+  A sport can sit under a site or directly under the organisation; a club can
+  sit under a site, a sport or the organisation. Each part shows its own
+  Compliant / Non-compliant status, rolled up from the people in it.
+- **Admins for each part:** add a site admin, sport admin or club admin (or an
+  approver) to any part. They only see the people with roles in their part and
+  anything inside it, and can invite, give roles, approve, record training and
+  run reports for them. They can add sports or clubs inside their part.
+  Organisation admins still see everything. Roles, staff training and branding
+  are set for the whole organisation.
+- **Roles are given at a place:** inviting someone or adding a role asks
+  "Where", e.g. LTS Instructor at Kallangur Aquatic Centre › Swimming. Members can
+  be filtered by place. If you invite someone who's already linked (e.g. they
+  work at another site), the role is simply added.
+- Staff see where each role is held, on Home, My organisations, the Digital ID
+  and the scan page.
+- Sign-in page tagline: "Your sport qualifications in one place. Free."
+- dippcal@gmail.com added to the pilot list.
+
 ## v0.4.4 – 3 December 2026
 - **Branding colours that don't clash with status colours:** Blue, Light green,
   Light blue, Navy, Teal, Slate grey. Red, Orange and Yellow were removed because

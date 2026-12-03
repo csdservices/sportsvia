@@ -40,7 +40,7 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
     const roles = s.organisations.map((org) => `<li class="org"><div class="orgname">${org.logoUrl ? `<img src="${e(org.logoUrl)}" alt="" class="orglogo">` : ''}${e(org.orgName)}</div>${org.roles.filter((r) => !r.ended).map((r) => {
       const [label, tone] = ROLE[r.status];
       const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${b.result === 'pending' ? 'awaiting approval' : REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
-      return `<div class="role"><div><strong>${e(r.positionName)}</strong>${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></div>`;
+      return `<div class="role"><div><strong>${e(r.positionName)}</strong>${r.place ? `<div class="muted">${e(r.place)}</div>` : ''}${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></div>`;
     }).join('') || '<div class="muted">No roles assigned</div>'}</li>`).join('');
     const quals = held.map((q) => `<li><span>${e(q.name)}${q.state === 'provisional' ? ' <em>(provisional)</em>' : ''}</span><span>${fmtDate(q.graceUntil && q.state === 'grace' ? q.graceUntil : q.expires)}</span></li>`).join('');
     const time = checkedAt.toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short', year: 'numeric' });

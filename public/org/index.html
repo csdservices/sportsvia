@@ -119,6 +119,18 @@
     .tcard:hover { border-color: var(--accent); }
     .tstat { margin-top: 8px; font-size: 13px; color: var(--muted); font-weight: 700; } .tstat .n { font-size: 28px; font-weight: 900; color: var(--text); margin-right: 4px; }
     .summary .field input { min-height: 44px; }
+    .tree { display: flex; flex-direction: column; gap: 12px; }
+    .unit { display: flex; flex-direction: column; gap: 10px; }
+    .unit .unit { margin-left: 28px; padding-left: 14px; border-left: 2px solid var(--accent-soft); }
+    .unit-card { padding: 16px 18px; }
+    .unit-card.whole { margin-bottom: 14px; border-color: var(--accent); }
+    .unit-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .kind { font-size: 10px; font-weight: 900; letter-spacing: .08em; padding: 4px 8px; border-radius: 8px; flex: none; }
+    .kind.org { background: var(--accent); color: var(--accent-ink); }
+    .kind.site { background: rgba(76,195,255,.2); color: #a8e3ff; } .kind.sport { background: rgba(200,245,90,.18); color: #d6ff7a; } .kind.club { background: rgba(255,255,255,.16); color: var(--text); }
+    .unit-team { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .team-row { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+    .unit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
     /* ---- organisation branding: --accent* set from the organisation's colour ---- */
     :root { --accent: #c8f55a; --accent-light: #eaffb8; --accent-text: #c8f55a; --accent-ink: #0b1a10; --accent-glow: rgba(200,245,90,.35); --accent-soft: rgba(200,245,90,.16); }

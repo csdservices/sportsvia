@@ -102,7 +102,7 @@ function overallInfo(s) {
     default: return { tone: 'none', word: 'No roles yet', sub: 'Your organisation will assign one', icon: 'dots' };
   }
 }
-const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>`).join(' and ');
+const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>${r.place ? ` at ${esc(r.place)}` : ''}`).join(' and ');
 
 // ------------------------------------------------------------ router
 window.addEventListener('hashchange', render);
@@ -273,7 +273,7 @@ function viewLogin(params) {
   const err = params.get('error');
   show(`
     <div class="login-hero"><div class="logo">${icon('check', 32, 2.8)}</div><h1>SportsVIA Passport</h1>
-      <p class="muted">Your sport qualifications and Digital ID, in one place. Free.</p></div>
+      <p class="muted">Your sport qualifications in one place. Free.</p></div>
     <form class="glass card" id="f">
       <label class="field">Email address
         <input type="email" name="email" autocomplete="email" required placeholder="you@example.com"></label>
@@ -329,7 +329,8 @@ function attentionItems(s) {
     for (const q of r.requirements.filter((q) => q.level === 'mandatory' && !['met', 'manual_check'].includes(q.result))) {
       const key = q.qualTypeId || q.label;
       if (!map.has(key)) map.set(key, { ...q, orgName: r.orgName, roles: [] });
-      map.get(key).roles.push(r.positionName);
+      const rn = r.place ? `${r.positionName} (${r.place})` : r.positionName;
+      if (!map.get(key).roles.includes(rn)) map.get(key).roles.push(rn);
     }
   }
   // Personal passport: anything of yours that has expired or needs renewing
@@ -399,7 +400,7 @@ const ROLE_PILL = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['ok', 'Comp
 function orgBlock(org) {
   const roles = org.roles.filter((r) => !r.ended);
   return `<div style="padding:8px 0"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
-    ${roles.map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:8px 0"><div class="grow title">${esc(r.positionName)}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}</div>`;
+    ${roles.map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:8px 0"><div class="grow"><div class="title">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}</div>`;
 }
 function invitationCard(inv) {
   return `<section class="glass card" style="border-color:rgba(200,245,90,.6)">
@@ -459,7 +460,7 @@ function viewId() {
         <div><div class="word">${esc(o.word.toUpperCase())}</div><div class="sub">${esc(o.sub)}</div></div>
       </div>
       ${s.organisations.map((org) => `<div class="pass-section"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
-        ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:6px 0"><div class="grow title" style="${r.status === 'not_cleared' ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
+        ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:6px 0"><div class="grow"><div class="title" style="${r.status === 'not_cleared' ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
       </div>`).join('')}
       <div class="pass-section">
         <div class="label" style="margin-bottom:4px">Verified by SportsVIA</div>
@@ -542,7 +543,8 @@ function viewQuals() {
     if (['met', 'expiring', 'grace', 'provisional', 'pending'].includes(q.result)) continue;
     const key = q.qualTypeId || q.label;
     if (!desirable.has(key)) desirable.set(key, { ...q, orgName: role.orgName, roles: [] });
-    desirable.get(key).roles.push(role.positionName);
+    const rn = role.place ? `${role.positionName} (${role.place})` : role.positionName;
+    if (!desirable.get(key).roles.includes(rn)) desirable.get(key).roles.push(rn);
   }
   const missing = attentionItems(s).filter((q) => q.result === 'missing');
   const bar = (r) => {
@@ -765,7 +767,7 @@ function viewOrgs() {
     ${s.organisations.map((org) => `<section class="glass card org-card" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
       <div class="org-head">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="${esc(org.orgName)} logo" class="org-logo-lg">` : `<span class="org-logo-lg mono">${esc(org.orgName.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`}
         <div class="grow"><h2 style="margin:0">${esc(org.orgName)}</h2><div class="meta">Linked since ${esc(fmt((org.since || '').slice(0, 10)))}</div></div></div>
-      ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.department)} · since ${fmt(r.startDate)}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
+      ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || r.department)} · since ${fmt(r.startDate)}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
       <p class="small muted">They can see: ${esc(org.visibleQualTypes.map((id) => s.records.find((x) => x.qualTypeId === id)?.name).filter(Boolean).join(', ') || 'nothing yet')}.</p>
       <button class="link-btn" data-leave="${esc(org.membershipId)}">Unlink from ${esc(org.orgName)}</button>
     </section>`).join('')}

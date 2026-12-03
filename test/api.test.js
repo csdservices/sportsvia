@@ -522,3 +522,76 @@ test('organisations request new qualifications from SportsVIA', async () => {
   assert.equal(mine.status, 'added');
   assert.equal(mine.response, 'Added as Bronze Medallion');
 });
+
+// ---------------------------------------------------------------- structure: sites, sports, clubs
+test('organisations build a structure, and each admin only sees their own part', async () => {
+  const mk = async (who, body) => post('/api/org/gsa/units', who, body);
+  assert.equal((await mk(approver, { kind: 'site', name: 'X' })).status, 403, 'approvers can’t change the structure');
+  const site = (await (await mk(owner, { kind: 'site', name: 'Kallangur' })).json()).id;
+  assert.equal((await mk(owner, { kind: 'site', name: 'Inside', parentId: site })).status, 400, 'a site can’t go inside a site');
+  const swim = (await (await mk(owner, { kind: 'sport', name: 'Swimming', parentId: site })).json()).id;
+  const club = (await (await mk(owner, { kind: 'club', name: 'Riverside Tennis Club' })).json()).id;
+  assert.equal((await mk(owner, { kind: 'sport', name: 'swimming', parentId: site })).status, 409, 'no duplicate names in the same place');
+
+  // A site admin for Kallangur
+  assert.equal((await post('/api/org/gsa/team', owner, { email: 'kal.admin@example.com', role: 'admin', unitId: site })).status, 201);
+  const kal = await signIn('kal.admin@example.com', 'Kim', 'Kallangur');
+  const mine = (await get('/api/my-organisations', kal)).find((o) => o.id === 'gsa');
+  assert.equal(mine.scopeName, 'Kallangur');
+
+  // One person at Kallangur > Swimming, one at the club
+  assert.equal((await post('/api/org/gsa/invitations', owner, { email: 'ava@example.com', positionIds: ['gsa_lts_instructor'], unitId: swim })).status, 201);
+  assert.equal((await post('/api/org/gsa/invitations', owner, { email: 'cole@example.com', positionIds: ['gsa_lts_instructor'], unitId: club })).status, 201);
+  for (const [email, g] of [['ava@example.com', 'Ava'], ['cole@example.com', 'Cole']]) {
+    const c = await signIn(email, g, 'Test');
+    const inv = (await get('/api/me', c)).invitations[0];
+    assert.match(inv.positions[0], /LTS Instructor \((Kallangur › Swimming|Riverside Tennis Club)\)/);
+    assert.equal((await post(`/api/memberships/${inv.id}/accept`, c, {})).status, 200);
+  }
+  const ava = await signIn('ava@example.com');
+  assert.equal((await get('/api/me', ava)).organisations[0].roles[0].place, 'Kallangur › Swimming');
+
+  // The site admin sees Ava, but not Cole (club) or anyone with organisation-wide roles
+  const seen = (await get('/api/org/gsa/members', kal)).map((x) => x.email);
+  assert.deepEqual(seen, ['ava@example.com']);
+  const all = (await get('/api/org/gsa/members', owner)).map((x) => x.email);
+  assert.ok(all.includes('ava@example.com') && all.includes('cole@example.com'));
+  assert.equal((await get('/api/org/gsa/members', kal))[0].roles[0].place, 'Kallangur › Swimming');
+
+  // Approvals, reports and training follow the same rule
+  const coleMem = (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'cole@example.com').membershipId;
+  assert.equal((await post('/api/org/gsa/reports', kal, { membershipIds: [coleMem], qualTypeIds: ['cpr'] })).status, 403);
+  assert.ok(!(await get('/api/org/gsa/report-options', kal)).people.some((x) => x.membershipId === coleMem));
+
+  // What a site admin can and can't do
+  assert.equal((await post('/api/org/gsa/invitations', kal, { email: 'dan@example.com', positionIds: ['gsa_lts_instructor'], unitId: club })).status, 403, 'not outside their site');
+  assert.equal((await post('/api/org/gsa/invitations', kal, { email: 'dan@example.com', positionIds: ['gsa_lts_instructor'] })).status, 403, 'must choose a place');
+  assert.equal((await post('/api/org/gsa/invitations', kal, { email: 'dan@example.com', positionIds: ['gsa_lts_instructor'], unitId: swim })).status, 201);
+  assert.equal((await post('/api/org/gsa/roles', kal, { name: 'Site-only role', requirements: [] })).status, 403, 'roles are set by the organisation');
+  assert.equal((await post('/api/org/gsa/settings', kal, { accent: '#1e66f5' })).status, 403, 'branding is set by the organisation');
+  assert.equal((await mk(kal, { kind: 'sport', name: 'Diving' })).status, 403, 'only inside their site');
+  assert.equal((await mk(kal, { kind: 'sport', name: 'Diving', parentId: site })).status, 201);
+  const avaMem = (await get('/api/org/gsa/members', kal)).find((x) => x.email === 'ava@example.com').membershipId;
+  assert.equal((await post(`/api/org/gsa/members/${avaMem}/end`, kal, {})).status, 403, 'only the organisation removes people');
+  assert.equal((await post('/api/org/gsa/team', kal, { email: 'kal.approver@example.com', role: 'approver', unitId: swim })).status, 201);
+  assert.equal((await post('/api/org/gsa/team', kal, { email: 'x@example.com', role: 'admin', unitId: club })).status, 403);
+
+  // Someone already linked elsewhere can be given a role at this site
+  const r = await post('/api/org/gsa/invitations', kal, { email: 'cole@example.com', positionIds: ['gsa_lts_instructor'], unitId: swim });
+  assert.equal(r.status, 201);
+  assert.equal((await r.json()).added, true);
+  const coleSeen = (await get('/api/org/gsa/members', kal)).find((x) => x.email === 'cole@example.com');
+  assert.deepEqual(coleSeen.roles.map((x) => x.place), ['Kallangur › Swimming'], 'only their role at this site');
+
+  // Compliance per part
+  const tree = await get('/api/org/gsa/units', owner);
+  const k = tree.units.find((u) => u.id === site);
+  assert.equal(k.people, 2);
+  assert.equal(k.nonCompliant, 2);
+  assert.equal(k.team[0].email, 'kal.admin@example.com');
+  assert.ok(tree.whole.people >= 3);
+  assert.equal((await get('/api/org/gsa/units', kal)).whole, null);
+
+  // A part can't be archived while roles are held there
+  assert.equal((await post(`/api/org/gsa/units/${swim}/archive`, owner, {})).status, 409);
+});

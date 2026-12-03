@@ -26,7 +26,7 @@ bucket_name = "sportsvia-documents"
 AUTH_MODE = "pilot"
 ADMIN_EMAILS = "csdhello@gmail.com"
 # Testers allowed in pilot mode, separated by commas.
-PILOT_EMAILS = ""
+PILOT_EMAILS = "dippcal@gmail.com"
 # MAIL_FROM = "SportsVIA <signin@yourdomain.com.au>"
 
 # Secrets (set in the Cloudflare dashboard, never in this file):
