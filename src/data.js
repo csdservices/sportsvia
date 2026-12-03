@@ -219,7 +219,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
       visibleQualTypes: [...ev.visible],
       roles: ev.roles.map((r) => {
         const appt = appointments.find((a) => a.id === r.appointmentId);
-        return { ...r, startDate: appt?.start_date, place: appt?.unit_id ? unitPath(units, appt.unit_id) : null };
+        return { ...r, startDate: appt?.start_date, unitId: appt?.unit_id || null, place: appt?.unit_id ? unitPath(units, appt.unit_id) : null };
       }),
     };
   });

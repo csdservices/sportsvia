@@ -33,3 +33,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 .orgname { display: flex; align-items: center; gap: 8px; }
 .orglogo { width: 28px; height: 28px; object-fit: contain; border-radius: 7px; background: #fff; border: 1px solid #e3e8e5; padding: 2px; }
+
+/* Role check (someone from an organisation scanning while signed in) */
+.rc { margin-bottom: 14px; }
+.rc-head { display: flex; align-items: center; gap: 8px; margin: 4px 2px 8px; font-weight: 800; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: #475569; }
+.rc-head .orglogo { width: 24px; height: 24px; }
+.why .bad-t { color: #b42318; } .why .warn-t { color: #9a6700; }
+h2.sep { margin: 22px 2px 10px; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; }

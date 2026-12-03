@@ -389,3 +389,11 @@ nav.tabbar[hidden] { display: none; }
 .check.vc { color: var(--text); font-weight: 600; padding: 10px 12px; border-radius: 14px; background: rgba(76, 195, 255, 0.1); border: 1px solid rgba(76, 195, 255, 0.35); }
 .bc-notices { border: 1px solid rgba(255, 107, 94, 0.5); }
 .bc-n { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+
+/* The bell */
+.icon-btn.bell { position: relative; }
+.bell-n { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ff5a4e; color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4); }
+.notes .note { color: var(--text); text-decoration: none; align-items: flex-start; }
+.notes .note.unread .title { font-weight: 800; }
+.notes .note.unread { background: rgba(255, 255, 255, 0.05); border-radius: 12px; }
+.notes .when { margin-top: 2px; font-size: 11px; }

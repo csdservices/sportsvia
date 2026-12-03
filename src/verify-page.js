@@ -21,7 +21,32 @@ const ICON = {
 };
 const icon = (tone, size = 28) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[tone]}</svg>`;
 
-export function renderVerifyPage({ kind, summary, checkedAt }) {
+// Why a requirement is stopping someone, worded for the organisation doing a Role check
+function checkReason(q, admin) {
+  if (q.blueCard?.notice) return admin ? `Blue Card ${q.blueCard.notice.kind}` : 'Blue Card not valid';
+  if (q.result === 'pending') return { organisation: 'waiting for your approval', sportsvia: 'SportsVIA is checking', link: 'not linked in the Blue Card portal', both: 'waiting for your approval and SportsVIA' }[q.pendingWith] || 'being checked';
+  if (q.result === 'missing') return q.notApproved ? 'you didn’t approve it' : 'not provided';
+  if (q.result === 'expired') return q.expires ? `expired ${fmtDate(q.expires)}` : 'expired';
+  return REASON[q.result] || q.result;
+}
+function roleCheckSection(rc, name) {
+  if (!rc.linked) return `<section class="rc"><div class="rc-head">Role check · ${e(rc.orgName)}</div>
+    <section class="banner warn"><span class="badge">${icon('warn', 34)}</span><div><div class="word">NOT LINKED</div>
+    <div class="sub">${e(name)} isn’t linked to ${e(rc.orgName)}. Invite them from the organisation portal before they start.</div></div></section></section>`;
+  const o = OVERALL[rc.overall] || OVERALL.no_roles;
+  const roles = rc.roles.map((r) => {
+    const [label, tone] = ROLE[r.status];
+    const soon = r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result));
+    const why = [...r.blocking.map((q) => `<div class="bad-t">${e(q.label)}: ${e(checkReason(q, rc.admin))}</div>`),
+      ...soon.map((q) => `<div class="warn-t">${e(q.label)}: ${q.result === 'due_after_start' ? `due by ${fmtDate(q.dueBy)}` : `expires ${fmtDate(q.expires)}`}</div>`)].join('');
+    return `<div class="role"><div><strong>${e(r.positionName)}</strong>${r.place ? `<div class="muted">${e(r.place)}</div>` : ''}${why ? `<div class="why">${why}</div>` : ''}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></div>`;
+  }).join('') || '<div class="muted">No roles here that you look after.</div>';
+  return `<section class="rc"><div class="rc-head">${rc.logoUrl ? `<img src="${e(rc.logoUrl)}" alt="" class="orglogo">` : ''}Role check · ${e(rc.orgName)}</div>
+    <section class="banner ${o.tone}"><span class="badge">${icon(o.tone, 34)}</span><div><div class="word">${o.word}</div><div class="sub">${e(o.sub)}</div></div></section>
+    <section class="card"><ul class="roles"><li class="org">${roles}</li></ul></section></section>`;
+}
+
+export function renderVerifyPage({ kind, summary, checkedAt, roleCheck = [] }) {
   let body;
   if (kind === 'expired') {
     body = message('bad', 'Code expired', 'This QR code is more than a minute old. Ask the person to open their Digital ID and show you the live code.');
@@ -39,16 +64,17 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
       : { word: 'NOTHING VERIFIED', sub: 'No qualifications have been verified yet', tone: 'warn' };
     const roles = s.organisations.map((org) => `<li class="org"><div class="orgname">${org.logoUrl ? `<img src="${e(org.logoUrl)}" alt="" class="orglogo">` : ''}${e(org.orgName)}</div>${org.roles.filter((r) => !r.ended).map((r) => {
       const [label, tone] = ROLE[r.status];
-      const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${b.result === 'pending' ? 'awaiting approval' : REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
+      const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${b.result === 'pending' ? 'being checked' : REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
       return `<div class="role"><div><strong>${e(r.positionName)}</strong>${r.place ? `<div class="muted">${e(r.place)}</div>` : ''}${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></div>`;
     }).join('') || '<div class="muted">No roles assigned</div>'}</li>`).join('');
     const quals = held.map((q) => `<li><span>${e(q.name)}${q.state === 'provisional' ? ' <em>(provisional)</em>' : ''}</span><span>${fmtDate(q.graceUntil && q.state === 'grace' ? q.graceUntil : q.expires)}</span></li>`).join('');
     const time = checkedAt.toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short', year: 'numeric' });
+    const name = `${s.person.givenName} ${s.person.familyName}`.trim();
     body = `
-      <section class="banner ${o.tone}">
+      ${roleCheck.length ? roleCheck.map((rc) => roleCheckSection(rc, name)).join('') + '<h2 class="sep">Their SportsVIA ID</h2>' : `<section class="banner ${o.tone}">
         <span class="badge">${icon(o.tone, 34)}</span>
         <div><div class="word">${o.word}</div><div class="sub">${o.sub}</div></div>
-      </section>
+      </section>`}
       <section class="card person">
         <span class="avatar">${e((s.person.givenName[0] || '') + (s.person.familyName[0] || ''))}</span>
         <div><div class="name">${e(s.person.givenName)} ${e(s.person.familyName)}</div><div class="muted">ID ${e(s.person.publicId)}</div></div>

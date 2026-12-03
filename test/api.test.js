@@ -715,10 +715,15 @@ test('expiry reminders go out at 30, 7, 3 days, on the day, then every 3 days wh
   env.DB._raw.prepare("INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, issue_date, expiry_date, status) VALUES ('rae-bc2', ?, 'wwcc_paid', '123/2', '2027-02-01', '2030-02-01', 'submitted')").run(raeId);
   assert.equal(mine(await run('2027-02-09')).length, 0);
   env.DB._raw.prepare("DELETE FROM qualification_records WHERE id = 'rae-bc2'").run();
-  // Turning reminders off stops them
+  // Turning email reminders off: no email, but the reminder still shows in the app
   assert.equal((await post('/api/profile', rae, { emailReminders: false })).status, 200);
   assert.equal((await get('/api/me', rae)).person.emailReminders, false);
-  assert.equal(mine(await run('2027-02-12')).length, 0);
+  const off = mine(await run('2027-02-12'));
+  assert.equal(off.length, 1);
+  assert.equal(off[0].status, 'in_app');
+  const bell = await get('/api/notifications', rae);
+  assert.ok(bell.unread >= 1);
+  assert.match(bell.items[0].title, /Blue Card|expire/i);
   await post('/api/profile', rae, { emailReminders: true });
   assert.equal(mine(await run('2027-02-15')).length, 1);
 
@@ -984,4 +989,37 @@ test('Blue Card: validity check, link in the BCS portal, suspension alerts', asy
   // Approving a renewal with "linked" ticked links at the same time
   assert.equal((await call(`/api/org/gsa/bluecard/${m.membershipId}/link`, { cookie: owner, method: 'DELETE' })).status, 200);
   assert.equal((await get('/api/org/gsa/bluecard', owner)).people.find((x) => x.email === 'bo@example.com').linkedOn, null);
+});
+
+// ---------------------------------------------------------------- Role check and the bell
+test('Role check: an organisation scanning a Digital ID sees compliance for its roles', async () => {
+  const cara = await signIn('rc.person@example.com', 'Ria', 'Check');
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'Kiosk volunteer', requirements: [{ level: 'mandatory', rule: 'cpr' }] })).json();
+  await post('/api/org/gsa/invitations', owner, { email: 'rc.person@example.com', positionIds: [role.id] });
+  await post(`/api/memberships/${(await get('/api/me', cara)).invitations[0].id}/accept`, cara, {});
+  const { code } = await get('/api/id/code', cara);
+  // Public scan: no role check
+  assert.doesNotMatch(await (await call('/v/' + code)).text(), /Role check/);
+  // GSA owner scanning: role check with the reason
+  const html = await (await call('/v/' + code, { cookie: owner })).text();
+  assert.match(html, /Role check · Genesis Sport/);
+  assert.match(html, /NON-COMPLIANT/);
+  assert.match(html, /CPR Certificate: not provided/);
+  // Someone from another organisation, where they aren't linked
+  env.DB._raw.prepare("INSERT INTO organisations (id, name) VALUES ('other-club', 'Other Swim Club')").run();
+  const other = await signIn('other.owner@example.com', 'Oli', 'Other');
+  env.DB._raw.prepare("INSERT INTO org_users (org_id, person_id, role) SELECT 'other-club', id, 'owner' FROM people WHERE email = 'other.owner@example.com'").run();
+  assert.match(await (await call('/v/' + code, { cookie: other })).text(), /NOT LINKED/);
+  // The person is told when things happen: SportsVIA's decision lands in their bell
+  const rec = (await (await submit(cara, { qualTypeId: 'cpr', issueDate: '2026-06-01' })).json()).id;
+  await post(`/api/admin/records/${rec}/review`, admin, { decision: 'verified' });
+  await post(`/api/org/gsa/records/${rec}/approval`, owner, { decision: 'approved' });
+  const bell = await get('/api/notifications', cara);
+  assert.equal(bell.unread, 3, 'invitation, verified, approved');
+  assert.deepEqual(bell.items.slice(0, 2).map((n) => n.title), ['Genesis Sport & Aquatics (GSA) approved your CPR Certificate', 'CPR Certificate verified by SportsVIA']);
+  assert.match(bell.items[2].title, /invited you/);
+  assert.equal((await get('/api/me', cara)).unread, 3);
+  await post('/api/notifications/read', cara, {});
+  assert.equal((await get('/api/notifications', cara)).unread, 0);
+  assert.match(await (await call('/v/' + code, { cookie: owner })).text(), /COMPLIANT/);
 });

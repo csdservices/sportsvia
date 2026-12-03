@@ -13,6 +13,7 @@ import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
+import { notify, listNotifications, markRead } from './notify.js';
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents } from './security.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -54,7 +55,7 @@ async function route(request, env) {
     return api(request, env, url);
   }
   if (pathname === '/auth/verify') return verifyLogin(request, env, url);
-  if (pathname.startsWith('/v/')) return verifyIdPage(env, url, decodeURIComponent(pathname.slice(3)));
+  if (pathname.startsWith('/v/')) return verifyIdPage(request, env, url, decodeURIComponent(pathname.slice(3)));
   return env.ASSETS.fetch(request);
 }
 
@@ -87,7 +88,13 @@ async function api(request, env, url) {
     return json({ ok: true }, 200, { 'set-cookie': cookie(SESSION_COOKIE, '', { maxAge: 0, secure: isSecure(url) }) });
   }
 
-  if (p === '/me' && m === 'GET') return json(await personSummary(db, person));
+  if (p === '/me' && m === 'GET') {
+    const unread = await first(db, "SELECT count(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL AND audience IN ('staff','sportsvia')", person.id);
+    return json({ ...(await personSummary(db, person)), unread: unread.n });
+  }
+  // The bell (passport side). Organisation-portal notifications are under /org/:id/inbox
+  if (p === '/notifications' && m === 'GET') return json(await listNotifications(db, person.id));
+  if (p === '/notifications/read' && m === 'POST') { await markRead(db, person.id); return json({ ok: true }); }
 
   // ---- two-step sign-in (SportsVIA admins) ----
   if (p.startsWith('/two-step/') && m === 'POST') {
@@ -406,6 +413,10 @@ async function api(request, env, url) {
         decision, body.note || null, person.id, ...Object.values(fix), rec.id);
       if (bcCheck) await run(db, "UPDATE qualification_records SET validity_checked_at = datetime('now'), validity_checked_by = ? WHERE id = ?", person.id, rec.id);
       await audit(db, person.id, decision, 'record', rec.id, { note: body.note || null, corrections: fix, ...(bcCheck ? { validityChecked: true } : {}) });
+      const qname = (await first(db, 'SELECT name FROM qualification_types WHERE id = ?', rec.qual_type_id))?.name || 'Your qualification';
+      await notify(db, [{ personId: rec.person_id, kind: 'review', link: `/#/qual/${rec.id}`, tone: decision === 'rejected' ? 'bad' : decision === 'provisional' ? 'warn' : 'ok',
+        title: decision === 'verified' ? `${qname} verified by SportsVIA` : decision === 'provisional' ? `${qname} accepted provisionally` : `${qname} wasn’t accepted`,
+        body: decision === 'rejected' ? body.note : decision === 'provisional' ? 'Upload the card when it arrives.' : null }]);
       if (decision === 'rejected') {
         // Organisations that already approved it must be told (alerts come with the organisation app)
         const approvedBy = await all(db, `SELECT DISTINCT org_id FROM record_approvals a WHERE record_id = ? AND decision = 'approved'
@@ -575,7 +586,7 @@ async function idCode(env, publicId, window) {
   return `${publicId.replace(/-/g, '')}.${window.toString(36)}.${sig}`;
 }
 
-async function verifyIdPage(env, url, code) {
+async function verifyIdPage(request, env, url, code) {
   const html = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
   const parts = code.split('.');
   if (parts.length !== 3 || !/^SV\d{8}$/.test(parts[0])) return html(renderVerifyPage({ kind: 'invalid' }), 404);
@@ -588,8 +599,26 @@ async function verifyIdPage(env, url, code) {
   const person = await first(env.DB, 'SELECT * FROM people WHERE public_id = ?', publicId);
   if (!person) return html(renderVerifyPage({ kind: 'invalid' }), 404);
   const s = await personSummary(env.DB, person);
-  await audit(env.DB, null, 'id_scanned', 'person', person.id);
-  return html(renderVerifyPage({ kind: 'ok', summary: s, checkedAt: new Date() }));
+  // Role check: someone from an organisation scanning while signed in sees this person's
+  // compliance for the roles at their organisation (and the part they look after).
+  const viewer = await currentPerson(request, env).catch(() => null);
+  const roleCheck = viewer ? await roleCheckFor(env.DB, viewer, person, s).catch(() => []) : [];
+  await audit(env.DB, viewer?.id || null, 'id_scanned', 'person', person.id, roleCheck.length ? { roleCheck: roleCheck.map((r) => r.orgId) } : null);
+  return html(renderVerifyPage({ kind: 'ok', summary: s, checkedAt: new Date(), roleCheck }));
+}
+
+async function roleCheckFor(db, viewer, person, summary) {
+  const links = await all(db, `SELECT u.org_id, u.role, u.unit_id, o.name FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ?`, viewer.id);
+  const out = [];
+  for (const l of links) {
+    const org = summary.organisations.find((x) => x.orgId === l.org_id);
+    if (!org) { out.push({ orgId: l.org_id, orgName: l.name, linked: false }); continue; }
+    const units = await loadUnits(db, l.org_id);
+    const scope = scopeFor({ unit_id: l.unit_id }, units);
+    const roles = org.roles.filter((r) => !r.ended && unitInScope(scope, r.unitId));
+    out.push({ orgId: l.org_id, orgName: org.orgName, logoUrl: org.logoUrl, linked: true, admin: ['owner', 'admin'].includes(l.role), overall: combineOverall(roles), roles });
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ memberships (staff side)
@@ -1360,12 +1389,19 @@ async function orgApi(request, env, person, orgId, p) {
     await run(db, 'INSERT INTO record_approvals (record_id, org_id, decision, note, decided_by) VALUES (?, ?, ?, ?, ?)',
       rec.id, orgId, body.decision, body.note || null, person.id);
     await audit(db, person.id, 'org_' + body.decision, 'record', rec.id, { orgId, note: body.note || null });
+    const qname = (await first(db, 'SELECT name FROM qualification_types WHERE id = ?', rec.qual_type_id))?.name || 'your qualification';
+    await notify(db, [{ personId: rec.person_id, orgId, kind: 'org_decision', link: `/#/qual/${rec.id}`, tone: body.decision === 'approved' ? 'ok' : 'bad',
+      title: body.decision === 'approved' ? `${org.name} approved your ${qname}` : `${org.name} didn’t approve your ${qname}`, body: body.decision === 'rejected' ? body.note : null }]);
     // QLD Blue Card: "I've linked them in the Blue Card portal" ticked when approving
     if (body.decision === 'approved' && body.blueCardLinked && isBlueCard((await loadCatalogue(db))[rec.qual_type_id])) {
       await linkBlueCard(mem.id, rec.person_id, isDate(body.linkedOn) ? body.linkedOn : today);
     }
     return json({ ok: true });
   }
+
+  // ---- the bell in the organisation portal ----
+  if (p === '/inbox' && m === 'GET') return json(await listNotifications(db, person.id, { audience: 'org', orgId }));
+  if (p === '/inbox/read' && m === 'POST') { await markRead(db, person.id, { audience: 'org', orgId }); return json({ ok: true }); }
 
   // ---- QLD Blue Cards: linking in the Blue Card Services portal, and suspension/cancellation notices ----
   async function linkBlueCard(membershipId, personId, linkedOn) {
@@ -1471,9 +1507,13 @@ async function orgApi(request, env, person, orgId, p) {
         items: [], button: { label: forSportsVIA ? 'Open SportsVIA' : 'Open the organisation portal', path: forSportsVIA ? '/#/admin' : '/org/#/bluecard' },
         footer: 'This is confidential. Please don’t forward it.',
       });
-      msgs.push({ to: r.email, personId: r.id || null, orgId, kind: 'bluecard', subject: `Blue Card ${word}: ${name} (${org.name})`, html, text, items: [{ name: `Blue Card ${word}` }], sentBy: person.id });
+      msgs.push({ to: r.email, personId: r.id || null, orgId, kind: 'bluecard', subject: `Blue Card ${word}: ${name} (${org.name})`, html, text, items: [{ name: `Blue Card ${word}` }], sentBy: person.id,
+        notify: { audience: forSportsVIA ? 'sportsvia' : 'org', link: forSportsVIA ? '/#/admin' : '/org/#/bluecard', tone: 'bad', title: `Blue Card ${word}: ${name}`,
+          body: forSportsVIA ? `Recorded by ${org.name}. Notice dated ${body.noticeDate.split('-').reverse().join('/')}.` : `Notice dated ${body.noticeDate.split('-').reverse().join('/')}. They must not do child-related work.` } });
     }
     await sendEmails(env, msgs);
+    await notify(db, [{ personId: mem.person_id, orgId, kind: 'bluecard_holder', tone: 'bad', link: '/#/',
+      title: `${org.name} recorded that your Blue Card was ${word}`, body: `Notice dated ${body.noticeDate.split('-').reverse().join('/')}. You’ll show as non-compliant at ${org.name} for roles that need a Blue Card. Contact them if this is wrong.` }]);
     return json({ id, alerted: msgs.length, emailReady: emailReady(env) }, 201);
   }
   if ((match = p.match(/^\/bluecard\/notices\/([^/]+)\/clear$/)) && m === 'POST') {

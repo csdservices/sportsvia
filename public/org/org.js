@@ -58,7 +58,7 @@ function applyBrand(accent = currentOrg()?.accent) {
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 
 function shell(content, active) {
-  const nav = [['overview', 'Overview'], ['structure', 'Structure'], ['members', 'Members'], ['approvals', 'Approvals'], ['bluecard', 'Blue Cards'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
+  const nav = [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['structure', 'Structure'], ['members', 'Members'], ['approvals', 'Approvals'], ['bluecard', 'Blue Cards'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
   const o = currentOrg();
   const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
@@ -67,13 +67,15 @@ function shell(content, active) {
         <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
       ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : comp.tone === 'info' ? '⧗' : ''} ${esc(comp.word)}</a>` : ''}
       ${orgs.length > 1 ? `<label class="sr" for="orgsel">Switch organisation</label><select id="orgsel">${orgs.map((x) => `<option value="${esc(x.id)}" ${x.id === orgId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
-      <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
+      <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}${id === 'inbox' ? '<span class="badge-n" id="inboxn" hidden></span>' : ''}</a>`).join('')}
 </nav>
       <a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>
       <div class="powered"><span>${check}</span> Powered by SportsVIA</div>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>`;
+  // Unread notifications badge
+  api(`/org/${encodeURIComponent(orgId)}/inbox`).then((r) => r.json()).then((n) => { const b = document.getElementById('inboxn'); if (b && n.unread) { b.textContent = n.unread > 9 ? '9+' : n.unread; b.hidden = false; } }).catch(() => {});
   // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view
   root.querySelector('.navlist a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `v${c.version}`; }).catch(() => {});
@@ -110,7 +112,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'check', 'inbox', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   shell('<div class="spinner"></div>', page);
   try {
     if (page === 'reports') {
@@ -119,6 +121,12 @@ async function render() {
       return drawReports();
     }
     if (page === 'settings') { await load('members').catch(() => {}); shell('', page); return drawSettings(); }
+    if (page === 'inbox') {
+      const n = await (await api(`/org/${encodeURIComponent(orgId)}/inbox`)).json();
+      shell('', page); drawInbox(n);
+      if (n.unread) api(`/org/${encodeURIComponent(orgId)}/inbox/read`, { method: 'POST', body: '{}' }).catch(() => {});
+      return;
+    }
     if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
     const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null]);
     shell('', page);
@@ -133,6 +141,7 @@ async function render() {
     }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
+    if (page === 'check') { await load('units').catch(() => {}); drawRoleCheck(members); }
     if (page === 'members') { await Promise.all([load('positions'), load('units')]); drawMembers(members); }
     if (page === 'structure') drawStructure(await load('units'));
     if (page === 'approvals') drawApprovals(approvals);
@@ -284,6 +293,52 @@ function drawOverview(members, approvals) {
       <div class="small muted">A qualification only counts towards compliance once SportsVIA has verified it and you have approved it.</div></div><span class="btn">Review now</span></a>` : ''}`;
   bindMemberButtons(members);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
+}
+
+// ------------------------------------------------------------ notifications
+function drawInbox(n) {
+  const when = (iso) => new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  document.querySelector('main').innerHTML = `
+    <div class="page-head"><h1>Notifications</h1></div>
+    <section class="glass panel">${n.items.length ? `<ul class="olist">${n.items.map((x) => `<li><a class="orow note ${x.read ? '' : 'unread'}" href="${esc(x.link || '#/overview')}">
+      <span class="dot ${esc(x.tone || 'info')}"></span><div class="grow"><div class="title">${esc(x.title)}</div>${x.body ? `<div class="meta">${esc(x.body)}</div>` : ''}<div class="meta">${esc(when(x.at))}</div></div></a></li>`).join('')}</ul>`
+      : '<p class="muted small">Nothing yet. Summaries of expired qualifications and Blue Card alerts will show here.</p>'}</section>`;
+}
+
+// ------------------------------------------------------------ Role check
+function drawRoleCheck(members) {
+  const active = members.filter((m) => m.status === 'active');
+  document.querySelector('main').innerHTML = `
+    <div class="page-head"><h1>Role check</h1></div>
+    <section class="glass panel rc-how">
+      <h2>Check someone before they start</h2>
+      <ol>
+        <li>Ask them to open their <b>Digital ID</b> in SportsVIA Passport.</li>
+        <li>Scan the QR code with your phone’s camera, and tap the link.</li>
+        <li>Because you’re signed in, you’ll see whether they’re compliant for their roles at ${esc(currentOrg().name)}, and why not if they aren’t.</li>
+      </ol>
+      <p class="small muted">Works for staff and volunteers. The code changes every minute, so a screenshot won’t work.</p>
+    </section>
+    <section class="glass panel" style="margin-top:16px">
+      <h2>Or look someone up</h2>
+      <input type="search" id="rcq" placeholder="Name, email or SportsVIA ID (e.g. SV-1234-5678)" aria-label="Look someone up" autocomplete="off">
+      <div id="rcres" class="rc-res"></div>
+    </section>`;
+  const box = document.getElementById('rcres'), q = document.getElementById('rcq');
+  const draw = () => {
+    const t = q.value.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (t.length < 2) { box.innerHTML = '<p class="muted small">Start typing to find someone.</p>'; return; }
+    const hits = active.filter((m) => (m.name || '').toLowerCase().includes(t) || m.email.includes(t) || (m.publicId || '').toLowerCase().replace(/-/g, '').includes(t.replace(/-/g, ''))).slice(0, 8);
+    box.innerHTML = hits.map((m) => {
+      const [tone, label] = memberPill(m);
+      const roles = m.roles.filter((r) => !r.ended);
+      return `<button class="rc-card ${tone}" data-m="${esc(m.membershipId)}"><div class="rc-top"><div class="grow"><div class="title">${esc(m.name)}</div><div class="meta">${esc(m.publicId || m.email)}</div></div>${pill(tone, label)}</div>
+        ${roles.map((r) => `<div class="rc-role"><span class="dot ${roleTone(r)[0]}"></span><div class="grow"><b>${esc(r.positionName)}</b>${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}
+          ${r.blocking.length ? `<div class="meta">${r.blocking.map((q2) => `${esc(q2.label)}: ${esc(reqText(q2))}`).join('<br>')}</div>` : ''}</div></div>`).join('') || '<div class="meta">No role assigned</div>'}</button>`;
+    }).join('') || '<p class="muted small">No one matches. They need to accept your invitation first.</p>';
+    for (const b of box.querySelectorAll('[data-m]')) b.onclick = () => memberDrawer(active.find((m) => m.membershipId === b.dataset.m));
+  };
+  q.oninput = draw; draw(); q.focus();
 }
 
 // ------------------------------------------------------------ QLD Blue Cards

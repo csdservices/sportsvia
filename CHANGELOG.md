@@ -4,6 +4,27 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.11 – 4 December 2026
+- **Notifications (the bell).** Staff app: a bell on Home with a count. It
+  shows expiry reminders, invitations, SportsVIA's decisions, the
+  organisation's approvals, and Blue Card notices recorded about you.
+  Organisation portal: a Notifications page (admin summaries, Blue Card
+  alerts). Every email to a person is also a notification, so reminders work
+  now, before email is switched on. Staff who turn email reminders off still
+  get them in the app; the organisation's history shows "In app only".
+- **Role check.** When someone from an organisation scans a Digital ID with
+  their phone's camera while signed in, the page starts with a Role check for
+  their organisation: compliant or not for the roles they look after, and why
+  (e.g. "CPR Certificate: not provided", "not linked in the Blue Card portal").
+  Shows "Not linked" if the person isn't with that organisation. New Role check
+  page in the portal explains this and lets you look someone up by name, email
+  or SportsVIA ID. Worded for staff and volunteers.
+- **"Waiting on others" for staff.** If the only things stopping someone are
+  the organisation's approval, Blue Card linking or SportsVIA's check, the
+  passport shows a blue "Waiting on others" with "Nothing for you to do",
+  the role shows "Linking pending" or "Pending", and those items move to a
+  "Waiting on others" list instead of "Needs attention".
+
 ## v0.10 – 4 December 2026
 Queensland Blue Cards.
 - **Blue Cards page** (organisation portal): everyone whose roles need a QLD

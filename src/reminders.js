@@ -34,7 +34,8 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
 
   // ---------------------------------------------------------------- staff
   if (!only || only === 'staff') {
-    const people = await all(db, `SELECT p.id, p.email, p.given_name FROM people p WHERE p.email_reminders = 1 AND p.email != ''
+    // People who turned email reminders off still get them in the app
+    const people = await all(db, `SELECT p.id, p.email, p.given_name, p.email_reminders FROM people p WHERE p.email != ''
       AND EXISTS (SELECT 1 FROM qualification_records r WHERE r.person_id = p.id AND r.status IN ('verified','provisional'))`);
     const bulk = await loadPeopleBulk(db, people.map((p) => p.id), today, { approvals: false });
     const marks = new Set((await all(db, "SELECT record_id || '|' || mark AS k FROM reminder_marks WHERE sent_on >= date(?, '-40 days')", today)).map((r) => r.k));
@@ -84,7 +85,7 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
         items, button: { label: 'Upload a renewal', path: '/#/quals' },
         footer: 'You get these reminders because you keep your qualifications in SportsVIA Passport. You can turn them off in Me › Email reminders.',
       });
-      msgs.push({ forDay: today, to: person.email, personId: person.id, orgIds: [...new Set(items.flatMap((i) => i.orgs))], kind: 'expiry', subject, html, text,
+      msgs.push({ emailOff: !person.email_reminders, forDay: today, to: person.email, personId: person.id, orgIds: [...new Set(items.flatMap((i) => i.orgs))], kind: 'expiry', subject, html, text,
         items: items.map(({ qualTypeId, name, expires, daysLeft, orgs, detail }) => ({ qualTypeId, name, expires, daysLeft, orgs, detail })) });
     }
     const sent = await sendEmails(env, msgs);

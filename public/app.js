@@ -28,6 +28,7 @@ async function api(path, opts = {}) {
 const go = (hash) => { if (location.hash !== hash) location.hash = hash; else render(); };
 
 const I = {
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bang: '<path d="M12 7v6M12 17h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', dots: '<path d="M8 12h.01M12 12h.01M16 12h.01"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -89,7 +90,7 @@ function overallInfo(s) {
     }[p.tone];
   }
   const active = allRoles(s);
-  const blocking = active.flatMap((r) => r.blocking);
+  const blocking = active.flatMap((r) => r.blocking.map((b) => ({ ...b, orgName: r.orgName })));
   const allPending = blocking.length > 0 && blocking.every((b) => b.result === 'pending');
   const dueSoon = active.flatMap((r) => r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result)));
   const uniq = (a) => [...new Map(a.map((x) => [x.qualTypeId || x.label, x])).values()];
@@ -99,12 +100,30 @@ function overallInfo(s) {
     case 'partly_cleared': return { tone: 'warn', word: 'Partly compliant', sub: 'Not compliant for every role', icon: 'bang' };
     case 'not_cleared': {
       const n = uniq(blocking).length;
-      return allPending ? { tone: 'bad', word: 'Not compliant yet', sub: `${n} awaiting approval`, icon: 'clock' }
+      // Nothing for them to do: only waiting on the organisation (approval, Blue Card link) or SportsVIA
+      return allPending ? { tone: 'info', word: 'Waiting on others', sub: waitingText(blocking), icon: 'clock', waiting: true }
         : { tone: 'bad', word: 'Non-compliant', sub: `${n} thing${n === 1 ? '' : 's'} to fix`, icon: 'x' };
     }
     default: return { tone: 'none', word: 'No roles yet', sub: 'Your organisation will assign one', icon: 'dots' };
   }
 }
+// What they're waiting for, in plain words
+function waitingText(items) {
+  const w = new Set(items.map((q) => q.pendingWith));
+  const org = items.find((q) => q.orgName)?.orgName || 'your organisation';
+  if (w.size === 1 && w.has('link')) return `Waiting for ${org} to link your Blue Card`;
+  if (w.size === 1 && w.has('sportsvia')) return 'SportsVIA is checking';
+  if (w.size === 1 && w.has('organisation')) return `Waiting for ${org} to approve`;
+  return 'Being checked and approved';
+}
+// "…once GSA has linked your Blue Card in the Blue Card portal."
+function onceText(items) {
+  const org = items.find((q) => q.orgName)?.orgName || 'your organisation';
+  const parts = [...new Set(items.map((q) => q.pendingWith))].map((w) => ({ link: `${org} has linked your Blue Card in the Blue Card portal`,
+    sportsvia: 'SportsVIA has checked your documents', organisation: `${org} has approved your qualifications`, both: `SportsVIA and ${org} have checked your qualifications` }[w] || 'the checks are done'));
+  return parts.join(' and ');
+}
+const roleWaiting = (r) => r.status === 'not_cleared' && r.blocking.length > 0 && r.blocking.every((b) => b.result === 'pending');
 const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>${r.place ? ` at ${esc(r.place)}` : ''}`).join(' and ');
 
 // ------------------------------------------------------------ router
@@ -141,6 +160,7 @@ async function render() {
       case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
       case 'admin': return viewAdmin();
+      case 'notifications': return viewNotifications();
       default: return go('#/');
     }
   } catch (e) {
@@ -262,6 +282,7 @@ function homeHeader(active) {
       <span class="avatar">${initials(s.person)}</span>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
       ${s.person.isAdmin || s.person.adminStep ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
+      <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
     </div>
     <nav class="seg" aria-label="Home views">
       <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>Status</a>
@@ -374,12 +395,15 @@ function viewHome() {
   const s = me, o = overallInfo(s);
   const active = allRoles(s);
   const ok = active.filter((r) => r.status !== 'not_cleared'), notOk = active.filter((r) => r.status === 'not_cleared');
+  const onlyWaiting = notOk.length > 0 && notOk.every(roleWaiting);
   const caption = s.overall === null ? 'Your SportsVIA Passport. It’s yours: organisations you link with only see what your role needs.'
     : !active.length ? 'You’re linked, but no role has been assigned yet.'
     : notOk.length === 0 ? `You can work as ${roleNames(ok)}.`
+    : ok.length === 0 && onlyWaiting ? `Nothing for you to do. You can start as ${roleNames(notOk)} once ${esc(onceText(notOk.flatMap((r) => r.blocking.map((b) => ({ ...b, orgName: r.orgName })))))}.`
     : ok.length === 0 ? `You can’t work as ${roleNames(notOk)} until this is fixed.`
     : `You can work as ${roleNames(ok)}, but not as ${roleNames(notOk)}.`;
-  const items = attentionItems(s);
+  const all = attentionItems(s);
+  const waiting = all.filter((q) => q.result === 'pending'), items = all.filter((q) => q.result !== 'pending');
   const upcoming = s.records.filter((r) => r.expires && ['current', 'expiring', 'grace', 'provisional'].includes(r.state))
     .sort((a, b) => a.expires.localeCompare(b.expires)).slice(0, 4);
   const nVerified = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state)).length;
@@ -398,16 +422,19 @@ function viewHome() {
     </a>
     ${s.organisations.length ? `<section class="glass card"><h2>Your organisations</h2>${s.organisations.map(orgBlock).join('')}</section>` : ''}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
+    ${waiting.length ? `<section class="glass card"><h2>Waiting on others</h2><p class="small muted" style="margin:-4px 0 6px">Nothing for you to do. We’ll let you know when it’s done.</p><ul class="list">${waiting.map(attentionRow).join('')}</ul></section>` : ''}
     ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>` : ''}
     ${!s.records.length ? `<a class="btn block" style="margin-top:16px" href="#/add">Add your first qualification</a>` : ''}
   `, { tone: o.tone });
   bindInvitations();
 }
 const ROLE_PILL = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['ok', 'Compliant'], not_cleared: ['bad', 'Non-compliant'] };
+// A role only waiting on the organisation or SportsVIA isn't shown as red: there's nothing to fix
+const rolePill = (r) => (roleWaiting(r) ? ['info', r.blocking.every((b) => b.pendingWith === 'link') ? 'Linking pending' : 'Pending'] : ROLE_PILL[r.status]);
 function orgBlock(org) {
   const roles = org.roles.filter((r) => !r.ended);
   return `<div style="padding:8px 0"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
-    ${roles.map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:8px 0"><div class="grow"><div class="title">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}</div>`;
+    ${roles.map((r) => { const [t, l] = rolePill(r); return `<div class="row" style="border:none;padding:8px 0"><div class="grow"><div class="title">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}</div>`;
 }
 function invitationCard(inv) {
   return `<section class="glass card" style="border-color:rgba(200,245,90,.6)">
@@ -467,7 +494,7 @@ function viewId() {
         <div><div class="word">${esc(o.word.toUpperCase())}</div><div class="sub">${esc(o.sub)}</div></div>
       </div>
       ${s.organisations.map((org) => `<div class="pass-section"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
-        ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:6px 0"><div class="grow"><div class="title" style="${r.status === 'not_cleared' ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
+        ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = rolePill(r); return `<div class="row" style="border:none;padding:6px 0"><div class="grow"><div class="title" style="${r.status === 'not_cleared' && !roleWaiting(r) ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
       </div>`).join('')}
       <div class="pass-section">
         <div class="label" style="margin-bottom:4px">Verified by SportsVIA</div>
@@ -972,6 +999,24 @@ function viewProfile() {
 }
 
 // ------------------------------------------------------------ verifier queue
+// ------------------------------------------------------------ notifications (the bell)
+const ago = (iso) => {
+  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z'), mins = Math.round((Date.now() - d) / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440) return `${Math.round(mins / 60)} h ago`;
+  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'Australia/Brisbane' });
+};
+async function viewNotifications() {
+  const n = await api('/notifications');
+  show(`
+    ${topbar('Notifications', '#/')}
+    ${n.items.length ? `<section class="glass card"><ul class="list notes">${n.items.map((x) => `<li><a class="row note ${x.read ? '' : 'unread'}" href="${esc(x.link || '#/')}">
+      ${dot(x.tone || 'info')}<div class="grow"><div class="title">${esc(x.title)}</div>${x.body ? `<div class="meta">${esc(x.body)}</div>` : ''}<div class="meta when">${esc(ago(x.at))}</div></div></a></li>`).join('')}</ul></section>`
+      : '<div class="glass card"><p class="muted" style="margin:0">Nothing yet. Reminders, approvals and messages from your organisations will show here.</p></div>'}`);
+  if (n.unread) { await api('/notifications/read', { method: 'POST', body: '{}' }); me.unread = 0; }
+}
+
 // ------------------------------------------------------------ two-step sign-in (SportsVIA admins)
 async function viewTwoStep() {
   const setup = me.person.adminStep === 'setup';

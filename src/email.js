@@ -2,6 +2,7 @@
 // history organisations see. If email isn't set up yet (no Resend key or sender),
 // emails are logged as "not sent" so nothing is lost and SportsVIA can see what
 // would have gone out.
+import { notify, fromEmail } from './notify.js';
 import { newId, todayBrisbane } from './util.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,11 +14,12 @@ export const appUrl = (env) => (env.APP_URL || 'https://sportsvia.csdhello.worke
 // Returns the same list with status filled in.
 export async function sendEmails(env, msgs) {
   if (!msgs.length) return [];
-  const out = msgs.map((m) => ({ ...m, id: newId(), status: 'not_sent', error: emailReady(env) ? null : 'Email isn’t set up yet' }));
+  const out = msgs.map((m) => ({ ...m, id: newId(), status: m.emailOff ? 'in_app' : 'not_sent', error: m.emailOff ? 'Email reminders turned off: shown in the app only' : emailReady(env) ? null : 'Email isn’t set up yet' }));
+  const toSend = out.filter((m) => !m.emailOff);
   if (emailReady(env)) {
     // Resend takes up to 100 emails per request
-    for (let i = 0; i < out.length; i += 100) {
-      const chunk = out.slice(i, i + 100);
+    for (let i = 0; i < toSend.length; i += 100) {
+      const chunk = toSend.slice(i, i + 100);
       try {
         const res = await fetch('https://api.resend.com/emails/batch', {
           method: 'POST',
@@ -38,6 +40,8 @@ export async function sendEmails(env, msgs) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(m.id, m.to, m.personId || null, m.orgId || null, m.orgIds ? JSON.stringify(m.orgIds) : null,
       m.kind, m.subject, JSON.stringify(m.items || []), m.status, m.error || null, m.providerId || null, m.sentBy || null, m.forDay || todayBrisbane())));
   }
+  // The same message in the app (the bell)
+  await notify(db, out.map(fromEmail).filter(Boolean));
   return out;
 }
 
