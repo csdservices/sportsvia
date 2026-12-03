@@ -3,6 +3,7 @@
 import { qrSVG } from './qr.js';
 
 const app = document.getElementById('app');
+const MOTION = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const tabbar = document.getElementById('tabbar');
 let me = null;          // /api/me summary
 let types = null;       // qualification types (cached)
@@ -191,8 +192,8 @@ async function refresh() { me = await api('/me'); }
 function viewLogin(params) {
   const err = params.get('error');
   show(`
-    <div class="login-hero"><div class="logo">${icon('check', 32, 2.8)}</div><h1>SportsVIA</h1>
-      <p class="muted">Your qualifications and Digital ID, in one place.</p></div>
+    <div class="login-hero"><div class="logo">${icon('check', 32, 2.8)}</div><h1>SportsVIA Passport</h1>
+      <p class="muted">Your sport qualifications and Digital ID, in one place. Free.</p></div>
     <form class="glass card" id="f">
       <label class="field">Email address
         <input type="email" name="email" autocomplete="email" required placeholder="you@example.com"></label>
@@ -200,7 +201,8 @@ function viewLogin(params) {
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
       <div id="out"></div>
     </form>
-    <p class="center muted small">No password needed. We’ll email you a link that signs you in.</p>`, { nav: false });
+    <p class="center muted small">No password needed. We’ll email you a link that signs you in.</p>
+    <p class="center small" style="color:var(--faint);margin-top:28px">v${esc(config.version || '')}</p>`, { nav: false });
   const f = document.getElementById('f');
   f.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -219,12 +221,13 @@ function viewLogin(params) {
 
 function viewWelcome() {
   show(`
-    <div class="login-hero" style="margin-top:30px"><h1>Welcome</h1><p class="muted">Let’s set up your Digital ID.</p></div>
+    <div class="login-hero" style="margin-top:30px"><h1>Welcome</h1><p class="muted">Let’s set up your SportsVIA Passport.</p></div>
     <form class="glass card" id="f">
       <div class="two">
         <label class="field">First name<input name="g" autocomplete="given-name" required value="${esc(me.person.givenName)}"></label>
         <label class="field">Last name<input name="f" autocomplete="family-name" required value="${esc(me.person.familyName)}"></label>
       </div>
+      <label class="field">Mobile <span class="hint">optional</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0412 345 678"></label>
       <p class="small muted">Use the name on your Blue Card and certificates so they can be matched.</p>
       <button class="btn block" style="margin-top:8px">Continue</button><div id="out"></div>
     </form>`, { nav: false });
@@ -232,7 +235,7 @@ function viewWelcome() {
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     try {
-      await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: f.g.value, familyName: f.f.value }) });
+      await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: f.g.value, familyName: f.f.value, phone: f.phone.value }) });
       await refresh(); go('#/');
     } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
@@ -273,7 +276,7 @@ function viewHome() {
   const s = me, o = overallInfo(s);
   const active = allRoles(s);
   const ok = active.filter((r) => r.status !== 'not_cleared'), notOk = active.filter((r) => r.status === 'not_cleared');
-  const caption = s.overall === null ? 'Your qualification passport. It’s yours: organisations you link with only see what your role needs.'
+  const caption = s.overall === null ? 'Your SportsVIA Passport. It’s yours: organisations you link with only see what your role needs.'
     : !active.length ? 'You’re linked, but no role has been assigned yet.'
     : notOk.length === 0 ? `You can work as ${roleNames(ok)}.`
     : ok.length === 0 ? `You can’t work as ${roleNames(notOk)} until this is fixed.`
@@ -395,8 +398,8 @@ function openBigQr() {
   wrap.className = 'bigqr'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'QR code');
   wrap.innerHTML = `<div class="bigqr-name">${esc(me.person.givenName)} ${esc(me.person.familyName)}</div>
     <div class="bigqr-status ${o.tone}">${icon(o.icon, 18, 3)} ${esc(o.word)}</div>
-    <div id="bigqr-code">${qrSVG(idUrl, { quiet: 3 })}</div>
-    <div class="bigqr-hint">Turn your screen brightness up. Tap anywhere to close.</div>`;
+    <div id="bigqr-code" class="live">${qrSVG(idUrl, { quiet: 3, animated: MOTION })}</div>
+    <div class="bigqr-hint">The moving colours show this is a live code, not a screenshot.<br>Turn your screen brightness up. Tap anywhere to close.</div>`;
   wrap.onclick = () => wrap.remove();
   document.body.appendChild(wrap);
 }
@@ -406,11 +409,12 @@ async function loadIdCode() {
   if (!box) return;
   try {
     const d = await api('/id/code');
-    box.innerHTML = qrSVG(d.url);
+    box.innerHTML = qrSVG(d.url, { animated: MOTION });
+    box.classList.add('live');
     box.onclick = () => openBigQr();
     idUrl = d.url;
     const big = document.getElementById('bigqr-code');
-    if (big) big.innerHTML = qrSVG(d.url, { quiet: 3 });
+    if (big) big.innerHTML = qrSVG(d.url, { quiet: 3, animated: MOTION });
     let left = Math.ceil(d.expiresInMs / 1000);
     const cd = document.getElementById('countdown');
     const tick = () => {
@@ -659,12 +663,21 @@ function viewProfile() {
   show(`
     ${topbar('Profile')}
     <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
-      <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">${esc(p.email)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div>
-      <button class="link-btn" id="editname">Edit</button></section>
+      <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div></section>
+    <section class="glass card" id="details">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Your details</h2><button class="link-btn" id="editname">Edit</button></div>
+      <ul class="list">
+        <li class="row"><div class="grow"><div class="meta">Name</div><div class="title">${esc(p.givenName)} ${esc(p.familyName)}</div></div></li>
+        <li class="row"><div class="grow"><div class="meta">Mobile</div><div class="title">${p.phone ? esc(p.phone) : '<span class="muted">Not added</span>'}</div></div></li>
+        <li class="row"><div class="grow"><div class="meta">Email (used to sign in)</div><div class="title">${esc(p.email)}</div></div></li>
+      </ul>
+    </section>
     <form class="glass card" id="namef" hidden>
+      <h2>Edit your details</h2>
       <div class="two"><label class="field">First name<input name="g" required autocomplete="given-name" value="${esc(p.givenName)}"></label>
       <label class="field">Last name<input name="f" required autocomplete="family-name" value="${esc(p.familyName)}"></label></div>
-      <p class="small muted">Use the name on your Blue Card and certificates.</p>
+      <label class="field">Mobile <span class="hint">optional</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0412 345 678" value="${esc(p.phone || '')}"></label>
+      <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your mobile number so they can contact you.</p>
       <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
     </form>
     <section class="glass card"><ul class="list">
@@ -672,13 +685,14 @@ function viewProfile() {
       <li id="orgapp" hidden><a class="row" href="/org/"><div class="grow"><div class="title">Organisation app</div><div class="meta">Members, approvals and reports</div></div>${icon('chev', 18)}</a></li>
       ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
-    <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>`);
+    <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
+    <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
   const nf = document.getElementById('namef');
-  document.getElementById('editname').onclick = () => { nf.hidden = false; nf.g.focus(); };
-  document.getElementById('cancelname').onclick = () => { nf.hidden = true; };
+  document.getElementById('editname').onclick = () => { nf.hidden = false; document.getElementById('details').hidden = true; nf.g.focus(); };
+  document.getElementById('cancelname').onclick = () => { nf.hidden = true; document.getElementById('details').hidden = false; };
   nf.onsubmit = async (ev) => {
     ev.preventDefault();
-    try { await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: nf.g.value, familyName: nf.f.value }) }); await refresh(); toast('Name updated'); render(); }
+    try { await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: nf.g.value, familyName: nf.f.value, phone: nf.phone.value }) }); await refresh(); toast('Details saved'); render(); }
     catch (e) { document.getElementById('nameout').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
   api('/my-organisations').then((o) => { if (o.length) document.getElementById('orgapp').hidden = false; }).catch(() => {});

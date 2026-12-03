@@ -39,8 +39,10 @@ function shell(content, active) {
         : `<div style="padding:4px 8px 14px;font-weight:700">${esc(orgs[0].name)}</div>`}
       ${nav.map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'reports' ? '' : '<span class="soon">SOON</span>'}</a>`).join('')}
       <a class="nav" href="/" style="margin-top:16px">My passport</a>
+      <div class="small" style="color:var(--faint);padding:14px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>`;
+  fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `SportsVIA for organisations · v${c.version}`; }).catch(() => {});
   const os = document.getElementById('orgsel');
   if (os) os.onchange = () => { orgId = os.value; localStorage.setItem('sv_org', orgId); options = null; sel.people.clear(); sel.quals.clear(); render(); };
 }

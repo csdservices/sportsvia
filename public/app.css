@@ -279,3 +279,18 @@ nav.tabbar a.add { width: 56px; height: 56px; border-radius: 28px; background: r
 #bigqr-code { width: min(86vw, 420px); }
 #bigqr-code svg { width: 100%; height: auto; display: block; }
 .bigqr-hint { font-size: 13px; color: #5e6b63; text-align: center; }
+
+/* ---- live QR: rotating holographic frame (a screenshot can't move) ---- */
+@property --spin { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.qr.live, #bigqr-code.live { position: relative; isolation: isolate; }
+.qr.live::before, #bigqr-code.live::before {
+  content: ''; position: absolute; inset: -4px; border-radius: 20px; z-index: -1;
+  background: conic-gradient(from var(--spin), #c8f55a, #1fb59a, #b8b6f5, #ffc24d, #c8f55a);
+  animation: spinframe 4s linear infinite;
+}
+#bigqr-code.live { padding: 6px; background: #fff; border-radius: 22px; }
+#bigqr-code.live::before { inset: -6px; border-radius: 26px; }
+@keyframes spinframe { to { --spin: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .qr.live::before, #bigqr-code.live::before { animation: none; } }
+
+nav.tabbar[hidden] { display: none; }

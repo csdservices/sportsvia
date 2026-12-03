@@ -170,10 +170,22 @@ export function makeQR(text) {
   return { size, version: ver, get: (x, y) => mod[y][x] };
 }
 
-// Renders as an SVG string (crisp at any size)
-export function qrSVG(text, { dark = '#0B1A10', light = '#FFFFFF', quiet = 2 } = {}) {
+// Renders as an SVG string (crisp at any size).
+// animated: the dark squares carry a slowly moving colour wave. Every colour
+// stays very dark against white, so scanners read it normally, but a person
+// can see at a glance that the code is live and not a screenshot.
+export function qrSVG(text, { dark = '#0B1A10', light = '#FFFFFF', quiet = 2, animated = false } = {}) {
   const q = makeQR(text), n = q.size + quiet * 2;
   let path = '';
   for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.get(x, y)) path += `M${x + quiet},${y + quiet}h1v1h-1z`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${n}" height="${n}" fill="${light}"/><path d="${path}" fill="${dark}"/></svg>`;
+  if (!animated) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${n}" height="${n}" fill="${light}"/><path d="${path}" fill="${dark}"/></svg>`;
+  }
+  const id = 'qg' + Math.random().toString(36).slice(2, 8);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="Live QR code">
+<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${n / 2}" y2="${n / 2}" spreadMethod="reflect">
+<stop offset="0" stop-color="#0B1A10"/><stop offset="0.35" stop-color="#0E4A3C"/><stop offset="0.6" stop-color="#2E237E"/><stop offset="0.85" stop-color="#14361F"/><stop offset="1" stop-color="#0B1A10"/>
+<animateTransform attributeName="gradientTransform" type="translate" values="0 0; ${n} ${n}" dur="5s" repeatCount="indefinite"/>
+</linearGradient></defs>
+<rect width="${n}" height="${n}" fill="${light}"/><path d="${path}" fill="url(#${id})"/></svg>`;
 }

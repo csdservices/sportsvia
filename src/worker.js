@@ -5,6 +5,7 @@ import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie,
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { ensureMigrated } from './migrate.js';
+import { VERSION, APP_NAME } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -54,7 +55,7 @@ async function api(request, env, url) {
 
   // Public endpoints
   if (p === '/auth/request' && m === 'POST') return requestLogin(request, env, url);
-  if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' });
+  if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev', version: VERSION, appName: APP_NAME });
 
   // Everything below needs a signed-in person
   const person = await currentPerson(request, env);
@@ -73,7 +74,12 @@ async function api(request, env, url) {
     const given = String(body.givenName || '').trim().slice(0, 60);
     const family = String(body.familyName || '').trim().slice(0, 60);
     if (!given || !family) throw new HttpError(400, 'Please enter your first and last name');
-    await run(db, 'UPDATE people SET given_name = ?, family_name = ? WHERE id = ?', given, family, person.id);
+    let phone = person.phone ?? null;
+    if (body.phone !== undefined) {
+      phone = normalisePhone(body.phone);
+      if (phone === false) throw new HttpError(400, 'Please check your phone number, e.g. 0412 345 678');
+    }
+    await run(db, 'UPDATE people SET given_name = ?, family_name = ?, phone = ? WHERE id = ?', given, family, phone, person.id);
     return json({ ok: true });
   }
 
@@ -460,13 +466,13 @@ async function orgApi(request, env, person, orgId, p) {
   }
 
   if (p === '/members' && m === 'GET') {
-    const mems = await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
+    const mems = await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id, pe.phone FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
       WHERE m.org_id = ? AND m.status IN ('invited','active') ORDER BY pe.family_name, m.email`, orgId);
     const catalogue = await loadCatalogue(db);
     const today = todayBrisbane();
     const out = [];
     for (const mem of mems) {
-      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: mem.person_id ? `${mem.given_name} ${mem.family_name}`.trim() : null, publicId: mem.public_id };
+      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: mem.person_id ? `${mem.given_name} ${mem.family_name}`.trim() : null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null };
       if (mem.status !== 'active') { out.push(base); continue; }
       const [records, appts] = await Promise.all([loadRecords(db, mem.person_id), loadAppointments(db, mem.person_id, today)]);
       const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
@@ -528,4 +534,19 @@ async function orgApi(request, env, person, orgId, p) {
   }
 
   throw new HttpError(404, 'Not found');
+}
+
+// Phone numbers: blank -> null; Australian mobiles tidied to "0412 345 678";
+// other numbers kept if they look like a phone number; false if invalid.
+export function normalisePhone(input) {
+  const raw = String(input ?? '').trim();
+  if (!raw) return null;
+  if (!/^[+\d][\d\s()-]{6,20}$/.test(raw)) return false;
+  let d = raw.replace(/[^\d+]/g, '');
+  if (d.startsWith('+61')) d = '0' + d.slice(3);
+  else if (d.startsWith('61') && d.length === 11) d = '0' + d.slice(2);
+  if (/^04\d{8}$/.test(d)) return `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}`;
+  const digits = d.replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) return false;
+  return raw.replace(/\s+/g, ' ');
 }

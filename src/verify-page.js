@@ -2,6 +2,7 @@
 // Server-rendered so it works on any phone camera, with no app or login.
 // Shows status and qualification names/expiry only – never card numbers.
 import { escapeHtml as e } from './util.js';
+import { VERSION } from './version.js';
 
 const OVERALL = {
   cleared: { word: 'CLEARED', sub: 'Cleared for all roles', tone: 'ok' },
@@ -52,7 +53,7 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
       </section>
       ${roles ? `<section class="card"><h2>Organisations and roles</h2><ul class="roles">${roles}</ul></section>` : ''}
       <section class="card"><h2>Verified by SportsVIA</h2><ul class="quals">${quals || '<li class="muted">None verified yet</li>'}</ul></section>
-      <p class="foot">Live check at ${e(time)} (Brisbane time). Verified by SportsVIA.</p>`;
+      <p class="foot">Live check at ${e(time)} (Brisbane time). Verified by SportsVIA · v${VERSION}</p>`;
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SportsVIA ID check</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/verify.css"></head>

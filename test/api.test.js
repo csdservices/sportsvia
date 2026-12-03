@@ -287,3 +287,25 @@ test('sign out ends the session', async () => {
   await post('/api/auth/logout', sam);
   assert.equal((await call('/api/me', { cookie: sam })).status, 401);
 });
+
+test('details: phone number is tidied, checked, and visible to linked organisations only', async () => {
+  const nia = await signIn('phone@example.com', 'Pat', 'Phone');
+  assert.equal((await post('/api/profile', nia, { givenName: 'Pat', familyName: 'Phone', phone: 'call me' })).status, 400);
+  assert.equal((await post('/api/profile', nia, { givenName: 'Pat', familyName: 'Phone', phone: '+61 412 345 678' })).status, 200);
+  assert.equal((await get('/api/me', nia)).person.phone, '0412 345 678');
+  await post('/api/profile', nia, { givenName: 'Pat', familyName: 'Phone' }); // phone not sent: kept
+  assert.equal((await get('/api/me', nia)).person.phone, '0412 345 678');
+  await post('/api/org/gsa/invitations', owner, { email: 'phone@example.com', positionIds: ['gsa_kiosk_assistant'] });
+  assert.equal((await get('/api/org/gsa/members', owner)).find((m) => m.email === 'phone@example.com').phone, null, 'not before they accept');
+  const inv = (await get('/api/me', nia)).invitations[0];
+  await post(`/api/memberships/${inv.id}/accept`, nia);
+  assert.equal((await get('/api/org/gsa/members', owner)).find((m) => m.email === 'phone@example.com').phone, '0412 345 678');
+  await post('/api/profile', nia, { givenName: 'Pat', familyName: 'Phone', phone: '' });
+  assert.equal((await get('/api/me', nia)).person.phone, null);
+});
+
+test('the app reports its version', async () => {
+  const c = await (await call('/api/config')).json();
+  assert.match(c.version, /^\d+\.\d+(\.\d+)?$/);
+  assert.equal(c.appName, 'SportsVIA Passport');
+});

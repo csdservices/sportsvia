@@ -176,7 +176,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
 }
 
 export const publicPerson = (p) => ({
-  id: p.id, publicId: p.public_id, email: p.email, givenName: p.given_name, familyName: p.family_name,
+  id: p.id, publicId: p.public_id, email: p.email, givenName: p.given_name, familyName: p.family_name, phone: p.phone || null,
   isAdmin: !!p.is_platform_admin, needsProfile: !p.given_name || !p.family_name,
 });
 
