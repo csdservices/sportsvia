@@ -104,6 +104,14 @@ const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</s
 // ------------------------------------------------------------ router
 window.addEventListener('hashchange', render);
 render();
+// Coming back to the app (e.g. after a verifier approved something): refresh
+// the screens that only show information, never ones with a half-filled form.
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !me) return;
+  const h = location.hash || '#/';
+  if (!(h === '#/' || h === '#' || h.startsWith('#/id') || h.startsWith('#/quals') || h.startsWith('#/qual/') || h.startsWith('#/orgs'))) return;
+  try { const before = JSON.stringify(me); await refresh(); if (JSON.stringify(me) !== before) render(); } catch { /* offline: keep what's on screen */ }
+});
 
 async function render() {
   clearInterval(idTimer);
@@ -135,6 +143,7 @@ async function render() {
 
 function show(html, { nav = true, tone = null } = {}) {
   app.innerHTML = html;
+  app.classList.remove('screen-in'); void app.offsetWidth; app.classList.add('screen-in');
   document.body.className = tone === 'bad' ? 'tone-bad' : '';
   tabbar.hidden = !nav;
   if (nav) {
@@ -149,6 +158,32 @@ function show(html, { nav = true, tone = null } = {}) {
   }
   window.scrollTo(0, 0);
 }
+// Small message that slides in at the top and fades away
+function toast(text, tone = 'ok') {
+  document.querySelectorAll('.toast').forEach((old) => old.remove());
+  const t = document.createElement('div');
+  t.className = `toast ${tone}`; t.setAttribute('role', 'status');
+  t.innerHTML = `${icon(toneIcon[tone] || 'check', 16, 3)}<span>${esc(text)}</span>`;
+  document.body.appendChild(t);
+  setTimeout(() => t.classList.add('out'), 2800);
+  setTimeout(() => t.remove(), 3300);
+}
+// Bottom sheet asking the person to confirm. Resolves true or false.
+function confirmSheet({ title, text, ok = 'Confirm', danger = false }) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sheet-backdrop';
+    wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+      <h2 id="sheet-t">${esc(title)}</h2>${text ? `<p class="muted">${esc(text)}</p>` : ''}
+      <div class="two" style="margin-top:16px"><button class="btn ghost" data-r="0">Cancel</button><button class="btn ${danger ? 'danger' : ''}" data-r="1">${esc(ok)}</button></div></div>`;
+    const done = (v) => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); resolve(v); };
+    wrap.onclick = (e) => { if (e.target === wrap) done(false); };
+    wrap.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => done(b.dataset.r === '1'); });
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-r="1"]').focus();
+  });
+}
+
 const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a><h1>${esc(title)}</h1><span class="spacer"></span></div>`;
 async function refresh() { me = await api('/me'); }
 
@@ -288,7 +323,8 @@ function bindInvitations() {
   for (const b of document.querySelectorAll('[data-inv]')) b.onclick = async () => {
     b.disabled = true;
     try { await api(`/memberships/${b.dataset.inv}/${b.dataset.act}`, { method: 'POST' }); await refresh(); types = null; render(); }
-    catch (e) { b.disabled = false; alert(e.message); }
+    catch (e) { b.disabled = false; toast(e.message, 'bad'); return; }
+    toast(b.dataset.act === 'accept' ? 'Linked. Your role’s requirements are now on your home screen.' : 'Invitation declined.', b.dataset.act === 'accept' ? 'ok' : 'none');
   };
 }
 function renewalBar(r) {
@@ -338,7 +374,7 @@ function viewId() {
       </div>
       <div class="perf"><span></span></div>
       <div class="qr-row">
-        <div class="qr" id="qr" aria-live="off"><div class="spinner" style="margin:40px auto;width:24px;height:24px"></div></div>
+        <button class="qr" id="qr" aria-label="Show the QR code full screen"><div class="spinner" style="margin:40px auto;width:24px;height:24px"></div></button>
         <div>
           <div style="font-size:15px;font-weight:800">Scan to verify</div>
           <div class="small muted" style="margin-top:4px;line-height:1.45">Shows your live status to a coordinator. The code changes every minute, so screenshots don’t work.</div>
@@ -351,12 +387,30 @@ function viewId() {
   `, { tone: o.tone });
   loadIdCode();
 }
+let idUrl = null;
+function openBigQr() {
+  if (!idUrl) return;
+  const o = overallInfo(me);
+  const wrap = document.createElement('div');
+  wrap.className = 'bigqr'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'QR code');
+  wrap.innerHTML = `<div class="bigqr-name">${esc(me.person.givenName)} ${esc(me.person.familyName)}</div>
+    <div class="bigqr-status ${o.tone}">${icon(o.icon, 18, 3)} ${esc(o.word)}</div>
+    <div id="bigqr-code">${qrSVG(idUrl, { quiet: 3 })}</div>
+    <div class="bigqr-hint">Turn your screen brightness up. Tap anywhere to close.</div>`;
+  wrap.onclick = () => wrap.remove();
+  document.body.appendChild(wrap);
+}
+
 async function loadIdCode() {
   const box = document.getElementById('qr');
   if (!box) return;
   try {
     const d = await api('/id/code');
     box.innerHTML = qrSVG(d.url);
+    box.onclick = () => openBigQr();
+    idUrl = d.url;
+    const big = document.getElementById('bigqr-code');
+    if (big) big.innerHTML = qrSVG(d.url, { quiet: 3 });
     let left = Math.ceil(d.expiresInMs / 1000);
     const cd = document.getElementById('countdown');
     const tick = () => {
@@ -378,17 +432,30 @@ function viewQuals() {
     ['Current', s.records.filter((r) => ['current', 'provisional'].includes(r.state))],
   ];
   const missing = attentionItems(s).filter((q) => q.result === 'missing');
+  const bar = (r) => {
+    if (!r.expires || r.state === 'pending') return '';
+    const start = r.lastUpdateDate || r.issueDate;
+    const pct = start ? Math.max(3, Math.min(100, Math.round(((Date.parse(r.expires) - Date.parse(s.today)) / ((Date.parse(r.expires) - Date.parse(start)) || 1)) * 100))) : 50;
+    const [tone] = recordLabel(r);
+    return `<div class="bar ${tone === 'ok' ? '' : tone === 'bad' ? 'bad' : 'warn'}" style="margin-top:6px"><span style="width:${r.state === 'expired' ? 100 : pct}%"></span></div>`;
+  };
   show(`
     ${topbar('My qualifications')}
+    ${s.records.length > 4 ? `<label class="field" style="margin-top:0"><span class="sr">Search your qualifications</span><input class="search" id="qs" type="search" placeholder="Search your qualifications"></label>` : ''}
     ${missing.length ? `<section class="glass card"><h2>Missing for your roles</h2><ul class="list">${missing.map(attentionRow).join('')}</ul></section>` : ''}
     ${groups.filter(([, list]) => list.length).map(([title, list]) => `
       <section class="glass card"><h2>${title}</h2><ul class="list">${list.map((r) => {
         const [tone, label] = recordLabel(r);
-        return `<li><a class="row" href="#/qual/${r.id}">${dot(tone)}<div class="grow"><div class="title">${esc(r.name)}</div>
-          <div class="meta">${esc(label)}${r.expires ? ' · expires ' + fmt(r.expires) : ''}</div></div>${icon('chev', 18)}</a></li>`;
+        return `<li data-name="${esc(r.name.toLowerCase())}"><a class="row" href="#/qual/${r.id}">${dot(tone)}<div class="grow"><div class="title">${esc(r.name)}</div>
+          <div class="meta">${esc(label)}${r.expires ? ' · expires ' + fmt(r.expires) : ''}</div>${bar(r)}</div>${icon('chev', 18)}</a></li>`;
       }).join('')}</ul></section>`).join('')}
     ${s.records.length ? '' : `<div class="glass card center"><p>You haven’t added any qualifications yet.</p><a class="btn" href="#/add">Add your first</a></div>`}
   `);
+  const qs = document.getElementById('qs');
+  if (qs) qs.oninput = () => {
+    const v = qs.value.trim().toLowerCase();
+    for (const li of document.querySelectorAll('li[data-name]')) li.hidden = v && !li.dataset.name.includes(v);
+  };
 }
 
 // ------------------------------------------------------------ record detail
@@ -421,7 +488,9 @@ async function viewRecord(id) {
         .filter(([, v]) => v).map(([k, v]) => `<li class="row"><div class="grow"><div class="meta">${esc(k)}</div><div class="title">${esc(v)}</div></div></li>`).join('')}
     </ul></section>
     <section class="glass card"><h2>Evidence</h2>
-      ${extra.documents.map((d) => `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('') || '<p class="muted small">No files</p>'}
+      <div class="doc-grid">${extra.documents.map((d) => d.content_type.startsWith('image/') && d.content_type !== 'image/heic' && d.content_type !== 'image/heif'
+        ? `<a class="doc-img" href="/api/documents/${d.id}" target="_blank" rel="noopener" aria-label="Open ${esc(d.filename)}"><img src="/api/documents/${d.id}" alt="Evidence: ${esc(d.filename)}" loading="lazy"></a>`
+        : `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('') || '<p class="muted small">No files</p>'}</div>
     </section>
     <section class="glass card"><h2>History</h2><ul class="list">
       ${extra.trail.filter((t) => t.action !== 'sportsvia_overturned').map((t) => `<li class="row">${dot(['rejected', 'org_rejected'].includes(t.action) ? 'bad' : t.action === 'submitted' ? 'info' : 'ok')}<div class="grow"><div class="title">${esc((trailWords[t.action] || t.action) + (t.orgName ? ' by ' + t.orgName : ''))}</div>
@@ -432,8 +501,8 @@ async function viewRecord(id) {
   `);
   const w = document.getElementById('withdraw');
   if (w) w.onclick = async () => {
-    if (!confirm('Withdraw this submission?')) return;
-    await api('/records/' + id, { method: 'DELETE' }); await refresh(); go('#/quals');
+    if (!(await confirmSheet({ title: 'Withdraw this submission?', text: 'It hasn’t been checked yet. You can upload it again later.', ok: 'Withdraw', danger: true }))) return;
+    await api('/records/' + id, { method: 'DELETE' }); await refresh(); toast('Submission withdrawn', 'none'); go('#/quals');
   };
 }
 
@@ -460,8 +529,8 @@ async function viewAdd(typeId) {
       <div class="notice"><strong>What to upload:</strong> ${esc(t.evidence)}</div></div>
     <form class="glass card" id="f">
       <div class="drop" id="drop"><strong>${icon('doc', 18)} Add photo or PDF</strong>Take a photo of your card or certificate${t.evidenceDocuments > 1 ? `, <b>${t.evidenceDocuments} documents needed</b>` : ''}
-        <input type="file" name="files" accept="image/*,application/pdf" multiple aria-label="Evidence files"></div>
-      <ul class="files" id="files"></ul>
+        <input type="file" accept="image/*,application/pdf" multiple aria-label="Evidence files"></div>
+      <div class="thumbs" id="files"></div>
       ${providerField}
       <label class="field">Card / certificate number <span class="hint">optional</span><input name="licenceNumber" maxlength="40" autocomplete="off"></label>
       <div class="${dateRow.length > 1 ? 'two' : ''}">${dateRow.join('')}</div>
@@ -474,25 +543,38 @@ async function viewAdd(typeId) {
     </form>`);
   const f = document.getElementById('f');
   const input = f.querySelector('input[type=file]');
+  let chosen = [];
+  const drawFiles = () => {
+    const box = document.getElementById('files');
+    box.querySelectorAll('img').forEach((img) => URL.revokeObjectURL(img.src));
+    box.innerHTML = chosen.map((file, i) => `<div class="thumb">
+      ${file.type.startsWith('image/') ? `<img src="${URL.createObjectURL(file)}" alt="">` : `<div class="thumb-doc">${icon('doc', 26)}<span>${esc(file.name)}</span></div>`}
+      <button type="button" class="thumb-x" data-i="${i}" aria-label="Remove ${esc(file.name)}">${icon('x', 14, 3)}</button></div>`).join('');
+    box.querySelectorAll('img').forEach((img) => { img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { className: 'thumb-doc', textContent: 'Photo' })); }; });
+    box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { chosen.splice(Number(b.dataset.i), 1); drawFiles(); }; });
+    document.querySelector('#drop strong').lastChild.textContent = chosen.length ? ' Add another' : ' Add photo or PDF';
+  };
   input.onchange = () => {
-    document.getElementById('files').innerHTML = [...input.files].map((x) => `<li><span>${esc(x.name)}</span><span class="muted">${(x.size / 1024 / 1024).toFixed(1)} MB</span></li>`).join('');
+    chosen = [...chosen, ...input.files].slice(0, 3);
+    if (input.files.length + chosen.length > 3 && chosen.length === 3) toast('Up to 3 files per qualification', 'warn');
+    input.value = '';
+    drawFiles();
   };
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const out = document.getElementById('out'); out.innerHTML = '';
-    if (!input.files.length) { out.innerHTML = '<div class="error">Please add a photo or PDF of your evidence.</div>'; return; }
+    if (!chosen.length) { out.innerHTML = '<div class="error">Please add a photo or PDF of your evidence.</div>'; document.getElementById('drop').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const btn = f.querySelector('button');
     btn.disabled = true; btn.textContent = 'Preparing…';
     const fd = new FormData(f);
-    fd.delete('files');
-    for (const file of input.files) fd.append('files', await toJpeg(file));
+    for (const file of chosen) fd.append('files', await toJpeg(file));
     fd.append('qualTypeId', t.id);
     const prov = document.getElementById('prov');
     if (prov?.checked) fd.set('note', ('Approval email – card not yet received. ' + (fd.get('note') || '')).trim());
     btn.textContent = 'Uploading…';
     try {
       const r = await api('/records', { method: 'POST', body: fd });
-      await refresh(); go('#/qual/' + r.id);
+      await refresh(); toast('Submitted. SportsVIA will check it soon.'); go('#/qual/' + r.id);
     } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = 'Submit for verification'; }
   };
 }
@@ -522,18 +604,32 @@ function viewPicker() {
   for (const t of types) (byCat[t.category] ||= []).push(t);
   const item = (t) => `<a class="pick" href="#/add?type=${encodeURIComponent(t.id)}" data-name="${esc(t.name.toLowerCase())}">
     <div class="grow"><div class="title">${esc(t.name)}</div><div class="meta">${esc(t.unitCode || t.category)}</div></div>${icon('chev', 18)}</a>`;
+  const popular = ['wwcc_paid', 'cpr', 'first_aid', 'swim_teacher', 'wwcc_volunteer', 'pool_lifeguard'].map((id) => types.find((t) => t.id === id)).filter(Boolean).slice(0, 4);
+  const short = { wwcc_paid: 'Blue Card (paid)', wwcc_volunteer: 'Blue Card (volunteer)', cpr: 'CPR', first_aid: 'First Aid', swim_teacher: 'Swim Teacher Licence', pool_lifeguard: 'Pool Lifeguard' };
   show(`
     ${topbar('Add a qualification')}
-    <label class="field"><span class="sr">Search</span><input class="search" id="q" type="search" placeholder="Search, e.g. CPR or Blue Card"></label>
+    <div class="quick">${popular.map((t) => `<a class="quick-tile glass" href="#/add?type=${encodeURIComponent(t.id)}"><span class="dot ok">${icon('plus', 12, 3.4)}</span><strong>${esc(short[t.id] || t.name)}</strong><span class="meta">${esc(t.unitCode || t.category)}</span></a>`).join('')}</div>
+    <label class="field"><span class="sr">Search</span><input class="search" id="q" type="search" placeholder="Search all ${types.length}, e.g. Tennis or Triathlon"></label>
+    <div class="chips" role="group" aria-label="Filter by category"><button class="chip-f on" data-cat="">All</button>${Object.keys(byCat).sort().map((c) => `<button class="chip-f" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <div id="list">
       ${neededIds.size ? `<div class="label group-title">Needed for your roles</div>${types.filter((t) => neededIds.has(t.id)).map(item).join('')}` : ''}
-      ${Object.keys(byCat).sort().map((c) => `<div class="label group-title">${esc(c)}</div>${byCat[c].map(item).join('')}`).join('')}
+      ${Object.keys(byCat).sort().map((c) => `<div class="cat" data-cat="${esc(c)}"><div class="label group-title">${esc(c)}</div>${byCat[c].map(item).join('')}</div>`).join('')}
     </div>`);
   const q = document.getElementById('q');
-  q.oninput = () => {
+  let cat = '';
+  const apply = () => {
     const v = q.value.trim().toLowerCase();
-    for (const el of document.querySelectorAll('#list .pick')) el.hidden = v && !el.dataset.name.includes(v);
+    for (const el of document.querySelectorAll('#list .pick')) el.hidden = !!v && !el.dataset.name.includes(v);
     for (const el of document.querySelectorAll('#list .group-title')) el.hidden = !!v;
+    for (const el of document.querySelectorAll('#list .cat')) el.hidden = !!cat && el.dataset.cat !== cat;
+    const needed = document.querySelector('#list > .label');
+    if (needed) { needed.hidden = !!v || !!cat; let n = needed.nextElementSibling; while (n && n.classList.contains('pick')) { n.hidden = needed.hidden; n = n.nextElementSibling; } }
+  };
+  q.oninput = apply;
+  for (const b of document.querySelectorAll('.chip-f')) b.onclick = () => {
+    cat = b.dataset.cat;
+    document.querySelectorAll('.chip-f').forEach((x) => x.classList.toggle('on', x === b));
+    apply();
   };
 }
 
@@ -552,8 +648,8 @@ function viewOrgs() {
     ${!s.organisations.length && !s.invitations.length ? `<div class="glass card center"><p>You’re not linked to any organisation.</p><p class="small muted">When a club, school or employer invites your email address, the invitation appears here. You choose whether to accept.</p></div>` : ''}`);
   bindInvitations();
   for (const b of document.querySelectorAll('[data-leave]')) b.onclick = async () => {
-    if (!confirm('Unlink from this organisation? Your roles there will end and they won’t see anything new. They keep copies of what they’ve already approved for 7 years.')) return;
-    await api(`/memberships/${b.dataset.leave}/leave`, { method: 'POST' }); await refresh(); types = null; render();
+    if (!(await confirmSheet({ title: 'Unlink from this organisation?', text: 'Your roles there will end and they won’t see anything new. They keep copies of what they’ve already approved for 7 years.', ok: 'Unlink', danger: true }))) return;
+    await api(`/memberships/${b.dataset.leave}/leave`, { method: 'POST' }); await refresh(); types = null; toast('Unlinked', 'none'); render();
   };
 }
 
@@ -563,13 +659,28 @@ function viewProfile() {
   show(`
     ${topbar('Profile')}
     <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
-      <div><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">${esc(p.email)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div></section>
+      <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">${esc(p.email)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div>
+      <button class="link-btn" id="editname">Edit</button></section>
+    <form class="glass card" id="namef" hidden>
+      <div class="two"><label class="field">First name<input name="g" required autocomplete="given-name" value="${esc(p.givenName)}"></label>
+      <label class="field">Last name<input name="f" required autocomplete="family-name" value="${esc(p.familyName)}"></label></div>
+      <p class="small muted">Use the name on your Blue Card and certificates.</p>
+      <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
+    </form>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs"><div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
       <li id="orgapp" hidden><a class="row" href="/org/"><div class="grow"><div class="title">Organisation app</div><div class="meta">Members, approvals and reports</div></div>${icon('chev', 18)}</a></li>
       ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>`);
+  const nf = document.getElementById('namef');
+  document.getElementById('editname').onclick = () => { nf.hidden = false; nf.g.focus(); };
+  document.getElementById('cancelname').onclick = () => { nf.hidden = true; };
+  nf.onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: nf.g.value, familyName: nf.f.value }) }); await refresh(); toast('Name updated'); render(); }
+    catch (e) { document.getElementById('nameout').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
   api('/my-organisations').then((o) => { if (o.length) document.getElementById('orgapp').hidden = false; }).catch(() => {});
   document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); me = null; types = null; go('#/login'); };
 }
@@ -581,13 +692,6 @@ async function viewAdmin() {
   show(`
     ${topbar('Verification queue', '#/me')}
     <p class="muted small">${queue.length} submission${queue.length === 1 ? '' : 's'} waiting. Check the document matches the person and the dates before verifying.</p>
-    <form class="glass card" id="orguser"><h2>Give someone access to an organisation account</h2>
-      <p class="small muted">Until organisations can manage their own team, add their owners, admins and approvers here.</p>
-      <label class="field">Organisation<select name="org" required></select></label>
-      <label class="field">Email<input type="email" name="email" required></label>
-      <label class="field">Access<select name="role"><option value="owner">Owner (everything)</option><option value="admin">Admin (members, roles, approvals, reports)</option><option value="approver">Approver (approvals and reports)</option></select></label>
-      <button class="btn block" style="margin-top:14px">Give access</button><div class="out"></div>
-    </form>
     ${queue.map((r) => `
       <form class="glass card" data-id="${esc(r.id)}">
         <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="title" style="font-weight:800">${esc(r.given_name)} ${esc(r.family_name)}</div><div class="small muted">${esc(r.email)}</div></div>
@@ -607,7 +711,14 @@ async function viewAdmin() {
           ${r.allows_provisional ? '<button class="btn ghost" value="provisional">Accept provisionally</button>' : ''}
           <button class="btn danger" value="rejected">Not accepted</button>
         </div><div class="out"></div>
-      </form>`).join('') || '<div class="glass card center muted">All caught up.</div>'}`);
+      </form>`).join('') || '<div class="glass card center muted">All caught up.</div>'}
+    <form class="glass card" id="orguser"><h2>Give someone access to an organisation account</h2>
+      <p class="small muted">Until organisations can manage their own team, add their owners, admins and approvers here.</p>
+      <label class="field">Organisation<select name="org" required></select></label>
+      <label class="field">Email<input type="email" name="email" required></label>
+      <label class="field">Access<select name="role"><option value="owner">Owner (everything)</option><option value="admin">Admin (members, roles, approvals, reports)</option><option value="approver">Approver (approvals and reports)</option></select></label>
+      <button class="btn block" style="margin-top:14px">Give access</button><div class="out"></div>
+    </form>`);
   const ou = document.getElementById('orguser');
   ou.org.innerHTML = (await api('/admin/organisations')).map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
   ou.onsubmit = async (ev) => {
@@ -625,7 +736,7 @@ async function viewAdmin() {
         await api(`/admin/records/${f.dataset.id}/review`, { method: 'POST', body: JSON.stringify({
           decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value,
         }) });
-        await refresh(); render();
+        await refresh(); toast({ verified: 'Verified', provisional: 'Accepted provisionally', rejected: 'Marked as not accepted' }[decision], decision === 'rejected' ? 'none' : 'ok'); render();
       } catch (e) { f.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
     };
   }
