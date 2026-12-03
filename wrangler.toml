@@ -1,0 +1,30 @@
+# Cloudflare configuration for the SportsVIA staff app.
+# The database and storage IDs are filled in during set-up (see README).
+name = "sportsvia"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/auth/*", "/v/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sportsvia"
+database_id = "REPLACE_WITH_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "DOCS"
+bucket_name = "sportsvia-documents"
+
+[vars]
+# "dev" shows the sign-in link on screen instead of emailing it.
+# Change to "email" once Resend is set up (needs RESEND_API_KEY secret and MAIL_FROM).
+AUTH_MODE = "dev"
+ADMIN_EMAILS = "REPLACE_WITH_YOUR_EMAIL"
+# MAIL_FROM = "SportsVIA <signin@yourdomain.com.au>"
+
+# Secrets (set in the Cloudflare dashboard, never in this file):
+#   ID_SECRET       – long random text used to sign Digital ID QR codes
+#   RESEND_API_KEY  – only when AUTH_MODE = "email"

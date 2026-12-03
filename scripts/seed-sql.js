@@ -1,5 +1,5 @@
 // Turns data/gsa_requirements_seed.json into SQL inserts for the database.
-// Usage: npm run seed:sql   (writes db/seed_gsa.sql)
+// Usage: npm run seed:sql   (writes migrations/0002_seed_gsa.sql)
 import { readFileSync } from 'node:fs';
 
 const seed = JSON.parse(readFileSync(new URL('../data/gsa_requirements_seed.json', import.meta.url)));
@@ -11,7 +11,7 @@ const q = (v) => (v === null || v === undefined ? 'NULL' : typeof v === 'number'
 const j = (v) => (v === null || v === undefined ? 'NULL' : q(JSON.stringify(v)));
 const slug = (s) => s.toLowerCase().replace(/\+/g, 'plus').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
-const out = ['-- Generated from ' + seed.source, 'BEGIN TRANSACTION;'];
+const out = ['-- Generated from ' + seed.source];
 out.push(`INSERT INTO organisations (id, name) VALUES (${q(ORG)}, ${q(seed.organisation)});`);
 
 for (const t of seed.qualifications) {
@@ -31,5 +31,5 @@ for (const p of seed.positions) {
     }
   }
 }
-out.push('COMMIT;');
+
 console.log(out.join('\n'));

@@ -1,0 +1,30 @@
+/* Public verification page shown after scanning a Digital ID */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #f2f5f3; color: #13201a; }
+main { max-width: 520px; margin: 0 auto; padding: 18px 16px 40px; }
+header { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; margin-bottom: 14px; }
+.logo { width: 28px; height: 28px; border-radius: 9px; background: #a8e336; color: #0b1a10; display: inline-flex; align-items: center; justify-content: center; }
+.banner { display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 22px; }
+.badge { width: 58px; height: 58px; border-radius: 29px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.word { font-size: 30px; font-weight: 900; letter-spacing: 0.02em; line-height: 1; }
+.sub { font-size: 14px; font-weight: 700; margin-top: 6px; }
+.banner.ok { background: #b8f23a; color: #0b1a10; } .banner.ok .badge { background: #0b1a10; color: #c8f55a; }
+.banner.warn { background: #ffc24d; color: #2e1e00; } .banner.warn .badge { background: #2e1e00; color: #ffc24d; }
+.banner.bad { background: #e5392d; color: #fff; } .banner.bad .badge { background: #fff; color: #c42519; }
+.card { background: #fff; border-radius: 20px; padding: 16px; margin-top: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+.card h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #5e6b63; }
+.person { display: flex; gap: 12px; align-items: center; }
+.avatar { width: 52px; height: 52px; border-radius: 26px; background: #13201a; color: #c8f55a; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+.name { font-size: 20px; font-weight: 800; }
+.muted { color: #5e6b63; font-size: 13px; }
+ul { list-style: none; margin: 0; padding: 0; }
+.roles li { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid #eef2ef; }
+.roles li:first-child { border-top: none; }
+.roles strong { display: block; } .roles span { font-size: 13px; color: #5e6b63; }
+.why { margin-top: 6px; font-size: 13px; color: #a3291b; font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.pill.ok { background: #b8f23a; color: #0b1a10; } .pill.bad { background: #e5392d; color: #fff; } .pill.warn { background: #ffc24d; color: #2e1e00; }
+.quals li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #eef2ef; font-size: 14px; }
+.quals li:first-child { border-top: none; }
+.quals li span:last-child { color: #5e6b63; white-space: nowrap; }
+.foot { text-align: center; color: #5e6b63; font-size: 12px; margin-top: 16px; }

@@ -1,0 +1,59 @@
+// The page a coordinator sees after scanning someone's Digital ID.
+// Server-rendered so it works on any phone camera, with no app or login.
+// Shows status and qualification names/expiry only – never card numbers.
+import { escapeHtml as e } from './util.js';
+
+const OVERALL = {
+  cleared: { word: 'CLEARED', sub: 'Cleared for all roles', tone: 'ok' },
+  cleared_due_soon: { word: 'CLEARED', sub: 'Cleared – a renewal is due soon', tone: 'ok' },
+  partly_cleared: { word: 'PARTLY CLEARED', sub: 'Cleared for some roles only – check the role below', tone: 'warn' },
+  not_cleared: { word: 'NOT CLEARED', sub: 'Must not work in their role until fixed', tone: 'bad' },
+  no_roles: { word: 'NO ROLE', sub: 'No role has been set up for this person yet', tone: 'warn' },
+};
+const ROLE = { cleared: ['Cleared', 'ok'], cleared_due_soon: ['Cleared', 'ok'], not_cleared: ['Not cleared', 'bad'] };
+const fmtDate = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No expiry');
+const REASON = { missing: 'missing', expired: 'expired', pending: 'awaiting verification', incomplete: 'details needed' };
+const ICON = {
+  ok: '<path d="m5 12 5 5 9-10"/>',
+  bad: '<path d="M6 6l12 12M18 6 6 18"/>',
+  warn: '<path d="M12 7v6M12 17h.01"/>',
+};
+const icon = (tone, size = 28) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[tone]}</svg>`;
+
+export function renderVerifyPage({ kind, summary, checkedAt }) {
+  let body;
+  if (kind === 'expired') {
+    body = message('bad', 'Code expired', 'This QR code is more than a minute old. Ask the person to open their Digital ID and show you the live code.');
+  } else if (kind === 'invalid') {
+    body = message('bad', 'Not a valid SportsVIA ID', 'This code could not be verified. It may have been altered. Ask the person to open their Digital ID again.');
+  } else {
+    const s = summary, o = OVERALL[s.overall];
+    const held = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+    const roles = s.roles.filter((r) => !r.ended).map((r) => {
+      const [label, tone] = ROLE[r.status];
+      const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
+      return `<li class="role"><div><strong>${e(r.positionName)}</strong><span>${e(r.orgName || '')}</span>${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></li>`;
+    }).join('');
+    const quals = held.map((q) => `<li><span>${e(q.name)}${q.state === 'provisional' ? ' <em>(provisional)</em>' : ''}</span><span>${fmtDate(q.graceUntil && q.state === 'grace' ? q.graceUntil : q.expires)}</span></li>`).join('');
+    const time = checkedAt.toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short', year: 'numeric' });
+    body = `
+      <section class="banner ${o.tone}">
+        <span class="badge">${icon(o.tone, 34)}</span>
+        <div><div class="word">${o.word}</div><div class="sub">${o.sub}</div></div>
+      </section>
+      <section class="card person">
+        <span class="avatar">${e((s.person.givenName[0] || '') + (s.person.familyName[0] || ''))}</span>
+        <div><div class="name">${e(s.person.givenName)} ${e(s.person.familyName)}</div><div class="muted">ID ${e(s.person.publicId)}</div></div>
+      </section>
+      <section class="card"><h2>Roles</h2><ul class="roles">${roles || '<li class="muted">No roles</li>'}</ul></section>
+      <section class="card"><h2>Qualifications held</h2><ul class="quals">${quals || '<li class="muted">None verified yet</li>'}</ul></section>
+      <p class="foot">Live check at ${e(time)} (Brisbane time). Verified by SportsVIA.</p>`;
+  }
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SportsVIA ID check</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/verify.css"></head>
+<body><main><header><span class="logo">${icon('ok', 16)}</span> SportsVIA ID check</header>${body}</main></body></html>`;
+}
+
+function message(tone, title, text) {
+  return `<section class="banner ${tone}"><span class="badge">${icon(tone, 34)}</span><div><div class="word">${e(title)}</div><div class="sub">${e(text)}</div></div></section>`;
+}

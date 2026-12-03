@@ -165,7 +165,7 @@ function evaluateRule(rule, best, catalogue, appt, today) {
     const r = fromQual(rule.qual, best, catalogue);
     if (r.blocks) {
       const dueBy = addDays(appt.start_date, ONCE_EMPLOYED_GRACE_DAYS);
-      if (today <= dueBy) return { ...r, result: 'due_after_start', blocks: false, dueBy };
+      if (today <= dueBy) return r.result === 'pending' ? { ...r, blocks: false, dueBy } : { ...r, result: 'due_after_start', blocks: false, dueBy };
     }
     return { ...r, onceEmployed: true };
   }

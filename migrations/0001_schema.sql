@@ -3,7 +3,6 @@
 -- Rules (expiry rules, requirement rules) are stored as JSON so new rule types
 -- can be added without changing the schema.
 
-PRAGMA foreign_keys = ON;
 
 -- Organisations using SportsVIA (e.g. Genesis Sport & Aquatics)
 CREATE TABLE organisations (

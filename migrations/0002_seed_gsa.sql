@@ -1,5 +1,4 @@
 -- Generated from GSA Staff Position Qualifications & Classification Policy – DRAFT 3 (6 Nov 2026), Part 1
-BEGIN TRANSACTION;
 INSERT INTO organisations (id, name) VALUES ('gsa', 'Genesis Sport & Aquatics (GSA)');
 INSERT INTO qualification_types (id, org_id, name, category, unit_code, expiry_rule, evidence, evidence_documents, approved_providers, needs_membership, allows_provisional, note) VALUES ('wwcc_paid', NULL, 'Working with Children Check (Paid) – QLD Blue Card', 'Child safety', NULL, '{"type":"years_from_issue","years":5}', 'Photo of a valid Paid Blue Card or evidence of a valid exemption. An approval email is accepted temporarily until the card arrives.', 1, NULL, NULL, 1, 'Allows a provisional status while the card is pending.');
 INSERT INTO qualification_types (id, org_id, name, category, unit_code, expiry_rule, evidence, evidence_documents, approved_providers, needs_membership, allows_provisional, note) VALUES ('wwcc_volunteer', NULL, 'Working with Children Check (Volunteer) – QLD Blue Card', 'Child safety', NULL, '{"type":"years_from_issue","years":5}', 'Photo of a valid Volunteer Blue Card or evidence of a valid exemption. An approval email is accepted temporarily until the card arrives.', 1, NULL, NULL, 1, 'Allows a provisional status while the card is pending.');
@@ -358,4 +357,3 @@ INSERT INTO position_requirements (position_id, level, rule, sort_order) VALUES 
 INSERT INTO position_requirements (position_id, level, rule, sort_order) VALUES ('gsa_kallangur_lts_instructor_plusendorsement', 'mandatory', '{"any_of":["end_comp_strokes","end_access_incl","end_adults","end_babies"]}', 4);
 INSERT INTO position_requirements (position_id, level, rule, sort_order) VALUES ('gsa_kallangur_lts_instructor_plusendorsement', 'mandatory', '{"qual":"gcc_annual_update","when":"once_employed"}', 5);
 INSERT INTO position_requirements (position_id, level, rule, sort_order) VALUES ('gsa_kallangur_lts_instructor_plusendorsement', 'desired', '"pool_lifeguard"', 6);
-COMMIT;

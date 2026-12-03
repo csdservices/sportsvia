@@ -7,8 +7,8 @@ import { evaluatePerson } from '../src/engine.js';
 // Proves the schema and generated seed load cleanly, and that data read
 // back from the database drives the engine correctly.
 const db = new DatabaseSync(':memory:');
-db.exec(readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8'));
-db.exec(readFileSync(new URL('../db/seed_gsa.sql', import.meta.url), 'utf8'));
+db.exec(readFileSync(new URL('../migrations/0001_schema.sql', import.meta.url), 'utf8'));
+db.exec(readFileSync(new URL('../migrations/0002_seed_gsa.sql', import.meta.url), 'utf8'));
 
 test('seed loads: 61 qualification types, 34 positions', () => {
   assert.equal(db.prepare('SELECT count(*) n FROM qualification_types').get().n, 61);

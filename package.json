@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "seed:sql": "node scripts/seed-sql.js > db/seed_gsa.sql"
+    "dev": "node --no-warnings dev/server.js",
+    "test": "node --no-warnings --test test/*.test.js",
+    "seed:sql": "node scripts/seed-sql.js > migrations/0002_seed_gsa.sql"
   }
 }

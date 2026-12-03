@@ -1,0 +1,560 @@
+// SportsVIA staff app. Plain JavaScript, no build step.
+// Screens: sign in, welcome, home, Digital ID, qualifications, add, detail, roles, profile, verifier queue.
+import { qrSVG } from './qr.js';
+
+const app = document.getElementById('app');
+const tabbar = document.getElementById('tabbar');
+let me = null;          // /api/me summary
+let types = null;       // qualification types (cached)
+let config = null;
+let idTimer = null;
+
+// ------------------------------------------------------------ helpers
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+const initials = (p) => esc((((p.givenName || '?')[0] || '') + ((p.familyName || '')[0] || '')).toUpperCase());
+const mask = (n) => (n ? '•••• ' + esc(String(n).replace(/\s+/g, '').slice(-4)) : '');
+
+async function api(path, opts = {}) {
+  const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts,
+    headers: opts.body && !(opts.body instanceof FormData) ? { 'content-type': 'application/json', ...(opts.headers || {}) } : opts.headers });
+  if (res.status === 401) { me = null; go('#/login'); throw new Error('Please sign in'); }
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (!res.ok) throw new Error(data?.error || 'Something went wrong');
+  return data;
+}
+const go = (hash) => { if (location.hash !== hash) location.hash = hash; else render(); };
+
+const I = {
+  check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bang: '<path d="M12 7v6M12 17h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', dots: '<path d="M8 12h.01M12 12h.01M16 12h.01"/>',
+  home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  id: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 14h2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', back: '<path d="m15 5-7 7 7 7"/>',
+  chev: '<path d="m9 5 7 7-7 7"/>', qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7"/>',
+  doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
+};
+const icon = (name, size = 20, sw = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[name]}</svg>`;
+const toneIcon = { ok: 'check', warn: 'bang', bad: 'x', info: 'clock', none: 'dots' };
+const dot = (tone) => `<span class="dot ${tone}">${icon(toneIcon[tone], 12, 3.4)}</span>`;
+const pill = (tone, text) => `<span class="pill ${tone}">${icon(toneIcon[tone], 11, 3.4)} ${esc(text)}</span>`;
+
+// Record state -> words + colour
+function recordLabel(r) {
+  switch (r.state) {
+    case 'current': return ['ok', r.expires ? 'Current' : 'Current · no expiry'];
+    case 'expiring': return ['warn', `Expires in ${r.daysLeft} day${r.daysLeft === 1 ? '' : 's'}`];
+    case 'grace': return ['warn', `Renew by ${fmt(r.graceUntil)}`];
+    case 'provisional': return ['warn', 'Provisional'];
+    case 'pending': return ['info', 'Awaiting verification'];
+    case 'expired': return ['bad', 'Expired'];
+    case 'incomplete': return ['bad', 'Details needed'];
+    case 'rejected': return ['bad', 'Not accepted'];
+    default: return ['none', r.state];
+  }
+}
+function reqLabel(q) {
+  switch (q.result) {
+    case 'met': return ['ok', 'Current'];
+    case 'expiring': return ['warn', `Expires in ${q.daysLeft} days`];
+    case 'grace': return ['warn', 'Renew now'];
+    case 'provisional': return ['warn', 'Provisional'];
+    case 'pending': return ['info', 'Awaiting verification'];
+    case 'missing': return ['bad', 'Missing'];
+    case 'expired': return ['bad', 'Expired'];
+    case 'incomplete': return ['bad', 'Details needed'];
+    case 'due_after_start': return ['warn', `Due by ${fmt(q.dueBy)}`];
+    case 'manual_check': return ['none', 'Checked by your organisation'];
+    default: return ['none', q.result];
+  }
+}
+function overallInfo(s) {
+  const active = s.roles.filter((r) => !r.ended);
+  const blocking = active.flatMap((r) => r.blocking);
+  const allPending = blocking.length > 0 && blocking.every((b) => b.result === 'pending');
+  const dueSoon = active.flatMap((r) => r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result)));
+  const uniq = (a) => [...new Map(a.map((x) => [x.qualTypeId || x.label, x])).values()];
+  switch (s.overall) {
+    case 'cleared': return { tone: 'ok', word: 'Cleared', sub: 'All requirements met', icon: 'check' };
+    case 'cleared_due_soon': { const n = uniq(dueSoon).length; return { tone: 'ok', word: 'Cleared', sub: `${n} renewal${n === 1 ? '' : 's'} due soon`, icon: 'check' }; }
+    case 'partly_cleared': return { tone: 'warn', word: 'Partly cleared', sub: 'Not cleared for every role', icon: 'bang' };
+    case 'not_cleared': {
+      const n = uniq(blocking).length;
+      return allPending ? { tone: 'bad', word: 'Not cleared yet', sub: `${n} awaiting verification`, icon: 'clock' }
+        : { tone: 'bad', word: 'Not cleared', sub: `${n} thing${n === 1 ? '' : 's'} to fix`, icon: 'x' };
+    }
+    default: return { tone: 'none', word: 'Add your role', sub: 'So we know what you need', icon: 'dots' };
+  }
+}
+const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>`).join(' and ');
+
+// ------------------------------------------------------------ router
+window.addEventListener('hashchange', render);
+render();
+
+async function render() {
+  clearInterval(idTimer);
+  const [path, query] = (location.hash.slice(1) || '/').split('?');
+  const params = new URLSearchParams(query || '');
+  const parts = path.split('/').filter(Boolean);
+  try {
+    if (!config) config = await fetch('/api/config').then((r) => r.json());
+    if (parts[0] === 'login') return viewLogin(params);
+    if (!me) {
+      try { me = await api('/me'); } catch { return; }
+    }
+    if (me.person.needsProfile) return viewWelcome();
+    if (!me.roles.length && parts[0] !== 'roles') return go('#/roles?first=1');
+    switch (parts[0]) {
+      case undefined: return viewHome();
+      case 'id': return viewId();
+      case 'quals': return viewQuals();
+      case 'qual': return viewRecord(parts[1]);
+      case 'add': return viewAdd(params.get('type'));
+      case 'roles': return viewRoles(params.get('first'));
+      case 'me': return viewProfile();
+      case 'admin': return viewAdmin();
+      default: return go('#/');
+    }
+  } catch (e) {
+    show(`<div class="error">${esc(e.message)}</div><p><a href="#/">Back to home</a></p>`);
+  }
+}
+
+function show(html, { nav = true, tone = null } = {}) {
+  app.innerHTML = html;
+  document.body.className = tone === 'bad' ? 'tone-bad' : '';
+  tabbar.hidden = !nav;
+  if (nav) {
+    const h = location.hash || '#/';
+    const on = (p) => (p === '#/' ? h === '#/' || h === '#' : h.startsWith(p)) ? 'on' : '';
+    tabbar.innerHTML = `
+      <a href="#/" class="${on('#/')}" aria-label="Home">${icon('home', 22, 1.9)}</a>
+      <a href="#/id" class="${on('#/id')}" aria-label="Digital ID">${icon('id', 22, 1.9)}</a>
+      <a href="#/add" class="add" aria-label="Add a qualification">${icon('plus', 24, 2.4)}</a>
+      <a href="#/quals" class="${on('#/qual')}" aria-label="My qualifications">${icon('shield', 22, 1.9)}</a>
+      <a href="#/me" class="${on('#/me')}" aria-label="Profile">${icon('user', 22, 1.9)}</a>`;
+  }
+  window.scrollTo(0, 0);
+}
+const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a><h1>${esc(title)}</h1><span class="spacer"></span></div>`;
+async function refresh() { me = await api('/me'); }
+
+// ------------------------------------------------------------ sign in
+function viewLogin(params) {
+  const err = params.get('error');
+  show(`
+    <div class="login-hero"><div class="logo">${icon('check', 32, 2.8)}</div><h1>SportsVIA</h1>
+      <p class="muted">Your qualifications and Digital ID, in one place.</p></div>
+    <form class="glass card" id="f">
+      <label class="field">Email address
+        <input type="email" name="email" autocomplete="email" required placeholder="you@example.com"></label>
+      <button class="btn block" style="margin-top:16px">Email me a sign-in link</button>
+      ${err ? `<div class="error">${esc(err)}</div>` : ''}
+      <div id="out"></div>
+    </form>
+    <p class="center muted small">No password needed. We’ll email you a link that signs you in.</p>`, { nav: false });
+  const f = document.getElementById('f');
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = f.querySelector('button'); btn.disabled = true;
+    const out = document.getElementById('out');
+    try {
+      const r = await fetch('/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: f.email.value }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      out.innerHTML = d.devLink
+        ? `<div class="notice"><strong>Test mode:</strong> emails aren’t switched on yet, so here’s your link.<br><a class="btn block" style="margin-top:10px" href="${esc(d.devLink)}">Sign in now</a></div>`
+        : `<div class="notice">Check your email for a sign-in link. It works once and expires in 15 minutes.</div>`;
+    } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; }
+  };
+}
+
+function viewWelcome() {
+  show(`
+    <div class="login-hero" style="margin-top:30px"><h1>Welcome</h1><p class="muted">Let’s set up your Digital ID.</p></div>
+    <form class="glass card" id="f">
+      <div class="two">
+        <label class="field">First name<input name="g" autocomplete="given-name" required value="${esc(me.person.givenName)}"></label>
+        <label class="field">Last name<input name="f" autocomplete="family-name" required value="${esc(me.person.familyName)}"></label>
+      </div>
+      <p class="small muted">Use the name on your Blue Card and certificates so they can be matched.</p>
+      <button class="btn block" style="margin-top:8px">Continue</button><div id="out"></div>
+    </form>`, { nav: false });
+  const f = document.getElementById('f');
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: f.g.value, familyName: f.f.value }) });
+      await refresh(); go('#/roles?first=1');
+    } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+}
+
+// ------------------------------------------------------------ home
+function attentionItems(s) {
+  const map = new Map();
+  for (const r of s.roles.filter((x) => !x.ended)) {
+    for (const q of r.requirements.filter((q) => q.level === 'mandatory' && !['met', 'manual_check'].includes(q.result))) {
+      const key = q.qualTypeId || q.label;
+      if (!map.has(key)) map.set(key, { ...q, roles: [] });
+      map.get(key).roles.push(r.positionName);
+    }
+  }
+  const order = { missing: 0, expired: 0, incomplete: 1, due_after_start: 2, grace: 2, expiring: 3, pending: 4, provisional: 5 };
+  return [...map.values()].sort((a, b) => (order[a.result] ?? 9) - (order[b.result] ?? 9));
+}
+function attentionRow(q) {
+  const [tone, label] = reqLabel(q);
+  const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start'].includes(q.result);
+  const target = q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
+  const action = needsAction ? `<a class="pill ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : 'Add'}</a>`
+    : q.recordId ? `<a class="pill none" href="#/qual/${q.recordId}">View</a>` : '';
+  return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
+    <div class="meta">${esc(label)} · needed for ${esc(q.roles.join(', '))}</div></div>${action}</li>`;
+}
+
+function viewHome() {
+  const s = me, o = overallInfo(s);
+  const active = s.roles.filter((r) => !r.ended);
+  const ok = active.filter((r) => r.status !== 'not_cleared'), notOk = active.filter((r) => r.status === 'not_cleared');
+  const caption = s.overall === 'no_roles' ? 'Add your role to see what you need.'
+    : notOk.length === 0 ? `You can work as ${roleNames(ok)}.`
+    : ok.length === 0 ? `You can’t work as ${roleNames(notOk)} until this is fixed.`
+    : `You can work as ${roleNames(ok)}, but not as ${roleNames(notOk)}.`;
+  const items = attentionItems(s);
+  const upcoming = s.records.filter((r) => r.expires && ['current', 'expiring', 'grace', 'provisional'].includes(r.state))
+    .sort((a, b) => a.expires.localeCompare(b.expires)).slice(0, 4);
+  show(`
+    <div class="topbar">
+      <span class="avatar">${initials(s.person)}</span>
+      <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
+      ${s.person.isAdmin ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
+    </div>
+    <div class="tone-${o.tone}">
+      <div class="orb-wrap"><div class="orb-ring"><div class="orb" role="status">
+        ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div></div></div></div>
+    </div>
+    <p class="orb-caption">${caption}</p>
+    <a class="glass card row" href="#/id" style="padding:16px;margin-top:20px">
+      <span class="avatar" style="background:#fff;color:#0b1a10;border-radius:16px;width:52px;height:52px">${icon('qr', 28)}</span>
+      <div class="grow"><div class="title" style="font-size:16px">Digital Sport ID</div><div class="meta">Show your qualifications to a coordinator</div></div>${icon('chev')}
+    </a>
+    ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
+    ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>` : ''}
+  `, { tone: o.tone });
+}
+function renewalBar(r) {
+  const [tone, label] = recordLabel(r);
+  const start = r.lastUpdateDate || r.issueDate;
+  let pct = 50;
+  if (start && r.expires) {
+    const total = (Date.parse(r.expires) - Date.parse(start)) || 1;
+    pct = Math.max(4, Math.min(100, Math.round(((Date.parse(r.expires) - Date.parse(me.today)) / total) * 100)));
+  }
+  const when = r.daysLeft != null && r.daysLeft < 120 ? `${r.daysLeft} days` : fmt(r.expires);
+  return `<a href="#/qual/${r.id}" style="display:block;color:inherit;padding:8px 0">
+    <div style="display:flex;justify-content:space-between;font-size:13px;gap:10px"><strong>${esc(r.name)}</strong>
+    <span style="font-weight:700;color:${tone === 'ok' ? '#d8ff6e' : '#ffd27a'}">${esc(tone === 'ok' ? when : label)}</span></div>
+    <div class="bar ${tone === 'ok' ? '' : 'warn'}"><span style="width:${pct}%"></span></div></a>`;
+}
+
+// ------------------------------------------------------------ Digital ID
+function viewId() {
+  const s = me, o = overallInfo(s);
+  const bannerTone = o.tone === 'none' ? 'none' : o.tone;
+  const held = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+  const roles = s.roles.filter((r) => !r.ended);
+  show(`
+    ${topbar('Digital Sport ID')}
+    <article class="glass pass">
+      <div class="pass-head">
+        <span class="avatar">${initials(s.person)}</span>
+        <div style="flex:1"><div class="name">${esc(s.person.givenName)} ${esc(s.person.familyName)}</div><div class="muted small">ID ${esc(s.person.publicId)}</div></div>
+        <span class="brand">SPORTSVIA<br>DIGITAL ID</span>
+      </div>
+      <div class="banner ${bannerTone}" role="status">
+        <span class="badge">${icon(o.icon, 28, 3)}</span>
+        <div><div class="word">${esc(o.word.toUpperCase())}</div><div class="sub">${esc(o.sub)}</div></div>
+      </div>
+      <div class="pass-section"><div class="roles-grid">
+        ${roles.map((r) => `<div class="role"><div class="label">Role</div><strong style="${r.status === 'not_cleared' ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}${r.status === 'not_cleared' ? ' · paused' : ''}</strong><span>${esc(r.orgName || '')}</span></div>`).join('')}
+      </div></div>
+      <div class="pass-section">
+        <div class="label" style="margin-bottom:4px">Qualifications held</div>
+        <ul class="list">${held.length ? held.map((r) => {
+          const [tone] = recordLabel(r);
+          return `<li class="row">${dot(tone)}<div class="grow"><div class="title" style="font-size:13px">${esc(r.name)}</div>
+            <div class="meta">${esc([r.unitCode, r.licenceNumber ? mask(r.licenceNumber) : ''].filter(Boolean).join(' · '))}</div></div>
+            <div style="text-align:right"><div class="label">Expires</div><div style="font-size:13px;font-weight:700">${r.expires ? esc(new Date(r.expires + 'T00:00:00Z').toLocaleDateString('en-AU', { month: '2-digit', year: '2-digit', timeZone: 'UTC' })) : 'Never'}</div></div></li>`;
+        }).join('') : '<li class="row muted small">Nothing verified yet.</li>'}</ul>
+        ${s.records.some((r) => r.state === 'pending') ? `<p class="small muted">${s.records.filter((r) => r.state === 'pending').length} more awaiting verification.</p>` : ''}
+      </div>
+      <div class="perf"><span></span></div>
+      <div class="qr-row">
+        <div class="qr" id="qr" aria-live="off"><div class="spinner" style="margin:40px auto;width:24px;height:24px"></div></div>
+        <div>
+          <div style="font-size:15px;font-weight:800">Scan to verify</div>
+          <div class="small muted" style="margin-top:4px;line-height:1.45">Shows your live status to a coordinator. The code changes every minute, so screenshots don’t work.</div>
+          <div class="live"><i></i><span id="countdown">Live</span></div>
+        </div>
+      </div>
+    </article>
+    ${o.tone === 'bad' ? `<a class="btn light block" style="margin-top:14px" href="#/">See what to fix</a>` : ''}
+  `, { tone: o.tone });
+  loadIdCode();
+}
+async function loadIdCode() {
+  const box = document.getElementById('qr');
+  if (!box) return;
+  try {
+    const d = await api('/id/code');
+    box.innerHTML = qrSVG(d.url);
+    let left = Math.ceil(d.expiresInMs / 1000);
+    const cd = document.getElementById('countdown');
+    const tick = () => {
+      if (!document.getElementById('qr')) return clearInterval(idTimer);
+      left--;
+      if (left <= 0) { clearInterval(idTimer); return loadIdCode(); }
+      cd.textContent = `Live · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    };
+    clearInterval(idTimer); tick(); idTimer = setInterval(tick, 1000);
+  } catch (e) { box.innerHTML = `<div class="over">Couldn’t load code. Check your connection.</div>`; }
+}
+
+// ------------------------------------------------------------ qualifications list
+function viewQuals() {
+  const s = me;
+  const groups = [
+    ['Needs action', s.records.filter((r) => ['expired', 'incomplete', 'rejected', 'expiring', 'grace'].includes(r.state))],
+    ['Awaiting verification', s.records.filter((r) => r.state === 'pending')],
+    ['Current', s.records.filter((r) => ['current', 'provisional'].includes(r.state))],
+  ];
+  const missing = attentionItems(s).filter((q) => q.result === 'missing');
+  show(`
+    ${topbar('My qualifications')}
+    ${missing.length ? `<section class="glass card"><h2>Missing for your roles</h2><ul class="list">${missing.map(attentionRow).join('')}</ul></section>` : ''}
+    ${groups.filter(([, list]) => list.length).map(([title, list]) => `
+      <section class="glass card"><h2>${title}</h2><ul class="list">${list.map((r) => {
+        const [tone, label] = recordLabel(r);
+        return `<li><a class="row" href="#/qual/${r.id}">${dot(tone)}<div class="grow"><div class="title">${esc(r.name)}</div>
+          <div class="meta">${esc(label)}${r.expires ? ' · expires ' + fmt(r.expires) : ''}</div></div>${icon('chev', 18)}</a></li>`;
+      }).join('')}</ul></section>`).join('')}
+    ${s.records.length ? '' : `<div class="glass card center"><p>You haven’t added any qualifications yet.</p><a class="btn" href="#/add">Add your first</a></div>`}
+  `);
+}
+
+// ------------------------------------------------------------ record detail
+async function viewRecord(id) {
+  const r = me.records.find((x) => x.id === id);
+  if (!r) return go('#/quals');
+  const [tone, label] = recordLabel(r);
+  const extra = await api('/records/' + id);
+  const start = r.lastUpdateDate || r.issueDate;
+  let pct = null;
+  if (start && r.expires) pct = Math.max(0, Math.min(100, Math.round(((Date.parse(r.expires) - Date.parse(me.today)) / ((Date.parse(r.expires) - Date.parse(start)) || 1)) * 100)));
+  const trailWords = { submitted: 'Submitted by you', verified: 'Verified by SportsVIA', provisional: 'Accepted provisionally', rejected: 'Not accepted', withdrawn: 'Withdrawn' };
+  show(`
+    ${topbar(r.name, '#/quals')}
+    <div class="banner ${tone}" role="status"><span class="badge">${icon(toneIcon[tone], 26, 3)}</span>
+      <div><div class="word" style="font-size:22px">${esc(label)}</div><div class="sub">${r.expires ? (r.state === 'expired' ? 'Expired ' : 'Valid until ') + fmt(r.expires) : r.state === 'pending' ? 'We’ll let you know once it’s checked' : 'Does not expire'}</div></div></div>
+    ${r.state === 'rejected' && r.reviewNote ? `<div class="error"><strong>Why:</strong> ${esc(r.reviewNote)}<br><a class="btn block" style="margin-top:10px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Submit again</a></div>` : ''}
+    ${pct !== null && r.state !== 'pending' ? `<div class="glass card"><div style="display:flex;justify-content:space-between;font-size:13px"><strong>Validity</strong><span class="muted">${r.daysLeft != null && r.daysLeft >= 0 ? r.daysLeft + ' days left' : ''}</span></div>
+      <div class="bar ${tone === 'ok' ? '' : tone === 'bad' ? 'bad' : 'warn'}"><span style="width:${pct}%"></span></div>
+      <div style="display:flex;justify-content:space-between" class="small muted"><span>${fmt(start)}</span><span>${fmt(r.expires)}</span></div></div>` : ''}
+    <section class="glass card"><h2>Details</h2><ul class="list">
+      ${[['Qualification', r.name + (r.unitCode ? ` (${r.unitCode})` : '')], ['Card / certificate number', r.licenceNumber], ['Provider', r.provider],
+        ['Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
+        .filter(([, v]) => v).map(([k, v]) => `<li class="row"><div class="grow"><div class="meta">${esc(k)}</div><div class="title">${esc(v)}</div></div></li>`).join('')}
+    </ul></section>
+    <section class="glass card"><h2>Evidence</h2>
+      ${extra.documents.map((d) => `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('') || '<p class="muted small">No files</p>'}
+    </section>
+    <section class="glass card"><h2>History</h2><ul class="list">
+      ${extra.trail.map((t) => `<li class="row">${dot(t.action === 'rejected' ? 'bad' : t.action === 'submitted' ? 'info' : 'ok')}<div class="grow"><div class="title">${esc(trailWords[t.action] || t.action)}</div>
+        <div class="meta">${esc(new Date(t.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }))}${t.detail?.note ? ' · ' + esc(t.detail.note) : ''}</div></div></li>`).join('')}
+    </ul></section>
+    ${r.status === 'submitted' ? `<button class="btn ghost block" id="withdraw" style="margin-top:14px">Withdraw this submission</button>` : ''}
+    ${['expiring', 'grace', 'expired'].includes(r.state) ? `<a class="btn block" style="margin-top:14px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Upload renewal</a>` : ''}
+  `);
+  const w = document.getElementById('withdraw');
+  if (w) w.onclick = async () => {
+    if (!confirm('Withdraw this submission?')) return;
+    await api('/records/' + id, { method: 'DELETE' }); await refresh(); go('#/quals');
+  };
+}
+
+// ------------------------------------------------------------ add a qualification
+async function viewAdd(typeId) {
+  if (!types) types = await api('/qualification-types');
+  if (!typeId) return viewPicker();
+  const t = types.find((x) => x.id === typeId);
+  if (!t) return go('#/add');
+  const dateRow = [];
+  const hasPrintedExpiry = ['years_from_issue', 'annual_update', 'org_managed_annual'].includes(t.expiryType);
+  dateRow.push(`<label class="field">${t.expiryType === 'none' || t.expiryType === 'calendar_annual' ? 'Date completed' : 'Date issued'}<input type="date" name="issueDate" required max="${me.today}"></label>`);
+  if (hasPrintedExpiry) dateRow.push(`<label class="field">Expiry date <span class="hint">if printed on it</span><input type="date" name="expiryDate"></label>`);
+  const providerField = t.approvedProviders
+    ? `<label class="field">Provider<select name="provider" required><option value="">Choose…</option>${t.approvedProviders.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>`
+    : `<label class="field">Training provider <span class="hint">optional</span><input name="provider" maxlength="120"></label>`;
+  const expiryText = { years_from_issue: `Valid for ${t.expiryYears} year${t.expiryYears === 1 ? '' : 's'} from issue.`, annual_update: 'Needs an annual update.',
+    calendar_annual: 'A new edition is released each December.', membership_annual: `Stays current while your ${t.needsMembership} membership is current.`,
+    while_parent_current: 'Valid while your Swim Teacher Licence is current.', org_managed_annual: 'Renewed each year.', none: 'Does not expire.' }[t.expiryType] || '';
+  show(`
+    ${topbar('Add a qualification', '#/add')}
+    <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${esc(t.name)}</div>
+      <div class="small muted" style="margin-top:4px">${esc([t.unitCode, expiryText].filter(Boolean).join(' · '))}</div>
+      <div class="notice"><strong>What to upload:</strong> ${esc(t.evidence)}</div></div>
+    <form class="glass card" id="f">
+      <div class="drop" id="drop"><strong>${icon('doc', 18)} Add photo or PDF</strong>Take a photo of your card or certificate${t.evidenceDocuments > 1 ? `, <b>${t.evidenceDocuments} documents needed</b>` : ''}
+        <input type="file" name="files" accept="image/*,application/pdf" multiple aria-label="Evidence files"></div>
+      <ul class="files" id="files"></ul>
+      ${providerField}
+      <label class="field">Card / certificate number <span class="hint">optional</span><input name="licenceNumber" maxlength="40" autocomplete="off"></label>
+      <div class="${dateRow.length > 1 ? 'two' : ''}">${dateRow.join('')}</div>
+      ${t.expiryType === 'annual_update' ? `<label class="field">Date of most recent annual update<input type="date" name="lastUpdateDate" max="${me.today}"></label>` : ''}
+      ${t.expiryType === 'membership_annual' ? `<label class="field">${esc(t.needsMembership)} membership expires<input type="date" name="membershipExpiry" required></label>` : ''}
+      ${t.allowsProvisional ? `<label class="check"><input type="checkbox" id="prov"> I have an approval email, but my card hasn’t arrived yet. I’ve uploaded the email.</label>` : ''}
+      <label class="field">Anything else we should know? <span class="hint">optional</span><textarea name="note" rows="2" maxlength="500"></textarea></label>
+      <button class="btn block" style="margin-top:18px">Submit for verification</button>
+      <div id="out"></div>
+    </form>`);
+  const f = document.getElementById('f');
+  const input = f.querySelector('input[type=file]');
+  input.onchange = () => {
+    document.getElementById('files').innerHTML = [...input.files].map((x) => `<li><span>${esc(x.name)}</span><span class="muted">${(x.size / 1024 / 1024).toFixed(1)} MB</span></li>`).join('');
+  };
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const out = document.getElementById('out'); out.innerHTML = '';
+    if (!input.files.length) { out.innerHTML = '<div class="error">Please add a photo or PDF of your evidence.</div>'; return; }
+    const fd = new FormData(f);
+    fd.append('qualTypeId', t.id);
+    const prov = document.getElementById('prov');
+    if (prov?.checked) fd.set('note', ('Approval email – card not yet received. ' + (fd.get('note') || '')).trim());
+    const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Uploading…';
+    try {
+      const r = await api('/records', { method: 'POST', body: fd });
+      await refresh(); go('#/qual/' + r.id);
+    } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = 'Submit for verification'; }
+  };
+}
+
+function viewPicker() {
+  const needed = attentionItems(me).filter((q) => q.result !== 'pending');
+  const neededIds = new Set(needed.flatMap((q) => q.kind === 'any_of' ? q.options.map((o) => o.qualTypeId) : [q.qualTypeId]));
+  const byCat = {};
+  for (const t of types) (byCat[t.category] ||= []).push(t);
+  const item = (t) => `<a class="pick" href="#/add?type=${encodeURIComponent(t.id)}" data-name="${esc(t.name.toLowerCase())}">
+    <div class="grow"><div class="title">${esc(t.name)}</div><div class="meta">${esc(t.unitCode || t.category)}</div></div>${icon('chev', 18)}</a>`;
+  show(`
+    ${topbar('Add a qualification')}
+    <label class="field"><span class="sr">Search</span><input class="search" id="q" type="search" placeholder="Search, e.g. CPR or Blue Card"></label>
+    <div id="list">
+      ${neededIds.size ? `<div class="label group-title">Needed for your roles</div>${types.filter((t) => neededIds.has(t.id)).map(item).join('')}` : ''}
+      ${Object.keys(byCat).sort().map((c) => `<div class="label group-title">${esc(c)}</div>${byCat[c].map(item).join('')}`).join('')}
+    </div>`);
+  const q = document.getElementById('q');
+  q.oninput = () => {
+    const v = q.value.trim().toLowerCase();
+    for (const el of document.querySelectorAll('#list .pick')) el.hidden = v && !el.dataset.name.includes(v);
+    for (const el of document.querySelectorAll('#list .group-title')) el.hidden = !!v;
+  };
+}
+
+// ------------------------------------------------------------ roles
+async function viewRoles(first) {
+  const orgs = await api('/organisations');
+  const s = me;
+  show(`
+    ${first ? `<div class="login-hero" style="margin-top:20px"><h1>What’s your role?</h1><p class="muted">We’ll work out which qualifications you need.</p></div>` : topbar('My roles', '#/me')}
+    ${s.roles.length ? `<section class="glass card"><h2>Your roles</h2><ul class="list">${s.roles.map((r) => `
+      <li class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.orgName || '')} · ${esc(r.department)} · since ${fmt(r.startDate)}</div></div>
+      <button class="link-btn" data-remove="${r.appointmentId}">Remove</button></li>`).join('')}</ul></section>` : ''}
+    <form class="glass card" id="f"><h2>${s.roles.length ? 'Add another role' : 'Add your role'}</h2>
+      <label class="field">Organisation<select name="org" required>${orgs.length > 1 ? '<option value="">Choose…</option>' : ''}${orgs.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></label>
+      <label class="field">Position<select name="position" required><option value="">Choose…</option></select></label>
+      <label class="field">Start date<input type="date" name="start" value="${me.today}" required></label>
+      <button class="btn block" style="margin-top:16px">Add role</button><div id="out"></div>
+    </form>
+    ${s.roles.length && first ? `<a class="btn ghost block" style="margin-top:14px" href="#/">Done</a>` : ''}
+    <p class="small muted center">Your organisation will confirm your role once their dashboard is live.</p>`, { nav: !first });
+  const f = document.getElementById('f');
+  const loadPositions = async () => {
+    if (!f.org.value) return;
+    const pos = await api(`/organisations/${encodeURIComponent(f.org.value)}/positions`);
+    const groups = {};
+    for (const p of pos) (groups[p.department] ||= []).push(p);
+    f.position.innerHTML = '<option value="">Choose…</option>' + Object.entries(groups).map(([d, list]) =>
+      `<optgroup label="${esc(d)}">${list.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('');
+  };
+  f.org.onchange = loadPositions; loadPositions();
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/appointments', { method: 'POST', body: JSON.stringify({ positionId: f.position.value, startDate: f.start.value }) });
+      await refresh(); types = null; render();
+    } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+  for (const b of document.querySelectorAll('[data-remove]')) b.onclick = async () => {
+    if (!confirm('Remove this role?')) return;
+    await api('/appointments/' + b.dataset.remove, { method: 'DELETE' }); await refresh(); render();
+  };
+}
+
+// ------------------------------------------------------------ profile
+function viewProfile() {
+  const p = me.person;
+  show(`
+    ${topbar('Profile')}
+    <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
+      <div><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">${esc(p.email)}</div><div class="small muted">ID ${esc(p.publicId)}</div></div></section>
+    <section class="glass card"><ul class="list">
+      <li><a class="row" href="#/roles"><div class="grow"><div class="title">My roles</div><div class="meta">${esc(me.roles.map((r) => r.positionName).join(', '))}</div></div>${icon('chev', 18)}</a></li>
+      ${p.isAdmin ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">SportsVIA verifier</div></div>${icon('chev', 18)}</a></li>` : ''}
+    </ul></section>
+    <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>`);
+  document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); me = null; types = null; go('#/login'); };
+}
+
+// ------------------------------------------------------------ verifier queue
+async function viewAdmin() {
+  if (!me.person.isAdmin) return go('#/');
+  const queue = await api('/admin/queue');
+  show(`
+    ${topbar('Verification queue', '#/me')}
+    <p class="muted small">${queue.length} submission${queue.length === 1 ? '' : 's'} waiting. Check the document matches the person and the dates before verifying.</p>
+    ${queue.map((r) => `
+      <form class="glass card" data-id="${esc(r.id)}">
+        <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="title" style="font-weight:800">${esc(r.given_name)} ${esc(r.family_name)}</div><div class="small muted">${esc(r.email)}</div></div>
+          <span class="small muted">${esc(new Date(r.created_at.replace(' ', 'T') + 'Z').toLocaleDateString('en-AU'))}</span></div>
+        <div style="margin-top:10px;font-weight:700">${esc(r.qual_name)}</div>
+        <div class="small muted">${esc([r.provider, r.licence_number].filter(Boolean).join(' · '))}</div>
+        ${r.review_note ? `<div class="notice">${esc(r.review_note)}</div>` : ''}
+        <div class="small muted" style="margin-top:8px">Required evidence: ${esc(r.evidence)}</div>
+        <div>${r.documents.map((d) => `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('')}</div>
+        <div class="two">
+          <label class="field">Issued<input type="date" name="issue_date" value="${esc(r.issue_date || '')}"></label>
+          <label class="field">Expiry printed<input type="date" name="expiry_date" value="${esc(r.expiry_date || '')}"></label>
+        </div>
+        <label class="field">Note to the person <span class="hint">required if not accepted</span><input name="note"></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+          <button class="btn" value="verified">Verify</button>
+          ${r.allows_provisional ? '<button class="btn ghost" value="provisional">Accept provisionally</button>' : ''}
+          <button class="btn danger" value="rejected">Not accepted</button>
+        </div><div class="out"></div>
+      </form>`).join('') || '<div class="glass card center muted">All caught up.</div>'}`);
+  for (const f of document.querySelectorAll('form[data-id]')) {
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const decision = ev.submitter?.value;
+      try {
+        await api(`/admin/records/${f.dataset.id}/review`, { method: 'POST', body: JSON.stringify({
+          decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value,
+        }) });
+        await refresh(); render();
+      } catch (e) { f.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+    };
+  }
+}
