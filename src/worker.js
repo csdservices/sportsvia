@@ -5,6 +5,7 @@ import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie,
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { evaluatePerson } from './engine.js';
+import { ROLE_TEMPLATES } from './templates.js';
 import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS } from './structure.js';
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
@@ -174,7 +175,52 @@ async function api(request, env, url) {
   // ---- SportsVIA verifier (platform admin) ----
   if (p.startsWith('/admin/')) {
     if (!person.is_platform_admin) throw new HttpError(403, 'Not allowed');
-    if (p === '/admin/organisations' && m === 'GET') return json(await all(db, 'SELECT id, name FROM organisations ORDER BY name'));
+    if (p === '/admin/organisations' && m === 'GET') {
+      return json(await all(db, `SELECT o.id, o.name, o.created_at AS createdAt,
+          (SELECT count(*) FROM memberships ms WHERE ms.org_id = o.id AND ms.status = 'active') AS members,
+          (SELECT count(*) FROM positions ps WHERE ps.org_id = o.id AND ps.active = 1) AS roles,
+          (SELECT group_concat(pe.email, ', ') FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = o.id AND u.role = 'owner') AS owners
+        FROM organisations o ORDER BY o.name`));
+    }
+    // A new organisation, with its first owner. It starts with no roles; the owner can start from a template.
+    if (p === '/admin/organisations' && m === 'POST') {
+      const body = await request.json();
+      const name = String(body.name || '').trim().slice(0, 100);
+      const email = String(body.ownerEmail || '').trim().toLowerCase();
+      if (!name) throw new HttpError(400, 'Please enter the organisation’s name');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Please enter the owner’s email address');
+      if (await first(db, 'SELECT 1 AS x FROM organisations WHERE lower(name) = lower(?)', name)) throw new HttpError(409, 'There’s already an organisation with this name');
+      const slug = name.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'org';
+      const id = `${slug}-${crypto.getRandomValues(new Uint16Array(1))[0].toString(36)}`;
+      await run(db, 'INSERT INTO organisations (id, name) VALUES (?, ?)', id, name);
+      let owner = await first(db, 'SELECT id FROM people WHERE email = ?', email);
+      if (!owner) {
+        owner = { id: newId() };
+        await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", owner.id, await uniquePublicId(db), email);
+      }
+      await run(db, "INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, 'owner')", id, owner.id);
+      // The owner needs to be able to sign in during the pilot
+      await run(db, 'INSERT OR IGNORE INTO pilot_emails (email, added_by) VALUES (?, ?)', email, person.id);
+      await audit(db, person.id, 'organisation_created', 'organisation', id, { name, ownerEmail: email });
+      return json({ id }, 201);
+    }
+    // Pilot testers (sign-in is limited to these while links are shown on screen)
+    if (p === '/admin/pilot' && m === 'GET') {
+      return json({ fixed: [...pilotEmails(env)], added: (await all(db, 'SELECT email, added_at AS addedAt FROM pilot_emails ORDER BY email')).map((r) => r.email), mode: env.AUTH_MODE });
+    }
+    if (p === '/admin/pilot' && m === 'POST') {
+      const email = String((await request.json()).email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Please enter a valid email address');
+      await run(db, 'INSERT OR IGNORE INTO pilot_emails (email, added_by) VALUES (?, ?)', email, person.id);
+      await audit(db, person.id, 'pilot_added', 'person', null, { email });
+      return json({ ok: true }, 201);
+    }
+    if ((match = p.match(/^\/admin\/pilot\/(.+)$/)) && m === 'DELETE') {
+      const email = decodeURIComponent(match[1]).toLowerCase();
+      await run(db, 'DELETE FROM pilot_emails WHERE email = ?', email);
+      await audit(db, person.id, 'pilot_removed', 'person', null, { email });
+      return json({ ok: true });
+    }
     if (p === '/admin/qualification-requests' && m === 'GET') {
       return json(await all(db, `SELECT q.*, o.name AS org_name, pe.given_name || ' ' || pe.family_name AS requested_by_name, pe.email AS requested_by_email
         FROM qualification_requests q JOIN organisations o ON o.id = q.org_id JOIN people pe ON pe.id = q.requested_by
@@ -307,7 +353,7 @@ async function requestLogin(request, env, url) {
   const email = String(body.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw new HttpError(400, 'Please enter a valid email address');
   // Pilot: the link is shown on screen, so only people on the list may sign in
-  if (env.AUTH_MODE === 'pilot' && !pilotEmails(env).has(email)) {
+  if (env.AUTH_MODE === 'pilot' && !pilotEmails(env).has(email) && !(await first(env.DB, 'SELECT 1 AS x FROM pilot_emails WHERE email = ?', email))) {
     throw new HttpError(403, 'SportsVIA is in a private pilot. If you’ve been invited to test it, use the email address you gave us.');
   }
   const token = randomToken();
@@ -922,6 +968,39 @@ async function orgApi(request, env, person, orgId, p) {
     await run(db, "UPDATE qualification_records SET status = 'withdrawn', updated_at = datetime('now') WHERE id = ?", rec.id);
     await audit(db, person.id, 'training_record_removed', 'record', rec.id, { orgId });
     return json({ ok: true });
+  }
+
+  // ---- role templates: starter roles an organisation can copy ----
+  if (p === '/role-templates' && m === 'GET') {
+    const cat = await loadCatalogue(db);
+    const have = new Set((await all(db, 'SELECT lower(name) AS n FROM positions WHERE org_id = ?', orgId)).map((r) => r.n));
+    const label = (rule) => typeof rule === 'string' ? cat[rule]?.name : rule.any_of ? rule.any_of.map((x) => cat[x]?.name).join(' or ') : cat[rule.qual]?.name;
+    return json(ROLE_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description,
+      roles: t.roles.map((r) => ({ name: r.name, department: r.department, notes: r.notes, alreadyAdded: have.has(r.name.toLowerCase()),
+        required: r.requirements.filter((q) => q.level === 'mandatory').map((q) => label(q.rule)).filter(Boolean),
+        desirable: r.requirements.filter((q) => q.level === 'desired').map((q) => label(q.rule)).filter(Boolean) })) })));
+  }
+  if ((match = p.match(/^\/role-templates\/([^/]+)\/apply$/)) && m === 'POST') {
+    needOrgAdmin();
+    const t = ROLE_TEMPLATES.find((x) => x.id === match[1]);
+    if (!t) throw new HttpError(404, 'Not found');
+    const body = await request.json();
+    const wanted = new Set(Array.isArray(body.roles) ? body.roles : t.roles.map((r) => r.name));
+    const have = new Set((await all(db, 'SELECT lower(name) AS n FROM positions WHERE org_id = ?', orgId)).map((r) => r.n));
+    const cat = await loadCatalogue(db);
+    const created = [], skipped = [];
+    for (const r of t.roles.filter((x) => wanted.has(x.name))) {
+      if (have.has(r.name.toLowerCase())) { skipped.push(r.name); continue; }
+      // Skip any qualification no longer on the SportsVIA list
+      const requirements = r.requirements.filter((q) => typeof q.rule === 'string' ? cat[q.rule] : true);
+      const role = await cleanRole(db, orgId, { name: r.name, department: r.department, notes: r.notes, requirements });
+      const id = newId();
+      await run(db, "INSERT INTO positions (id, org_id, department, name, notes, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))", id, orgId, role.department, role.name, role.notes, person.id);
+      await saveRequirements(db, id, role.requirements);
+      created.push(r.name);
+    }
+    await audit(db, person.id, 'roles_from_template', 'organisation', orgId, { template: t.id, created, skipped });
+    return json({ created, skipped }, 201);
   }
 
   // ---- qualification requests to SportsVIA ----

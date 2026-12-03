@@ -4,6 +4,21 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.6 – 3 December 2026
+Adding new organisations.
+- **New organisation** (SportsVIA, on the Verification queue screen): enter the
+  organisation's name and the owner's email. The owner can sign in straight
+  away (they're added to the pilot list) and becomes the organisation's owner.
+  A list shows every organisation with its members, roles and owner.
+- **Starts empty, with templates:** a new organisation has no roles. Its
+  Overview shows a four-step welcome (roles, branding, structure, invite). The
+  Roles page offers **Start from a template**: the first template is
+  **Learn to swim school** with Administration, Learn to Swim Instructor and
+  Cleaner. Pick which roles to add; they can be edited like any other role.
+  Templates live in `src/templates.js`.
+- **Pilot testers** can now be managed in the app (Verification queue screen)
+  instead of only in the app settings.
+
 ## v0.5 – 3 December 2026
 Organisations can mirror how they're really run: sites, sports and clubs.
 - **Structure page:** organisation admins add sites (venues), sports and clubs.

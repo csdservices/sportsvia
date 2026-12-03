@@ -64,7 +64,7 @@ function shell(content, active) {
     <aside class="glass side" aria-label="Organisation menu">
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
         <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
-      ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : '!'} ${esc(comp.word)}</a>` : ''}
+      ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : ''} ${esc(comp.word)}</a>` : ''}
       ${orgs.length > 1 ? `<label class="sr" for="orgsel">Switch organisation</label><select id="orgsel">${orgs.map((x) => `<option value="${esc(x.id)}" ${x.id === orgId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       ${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
       <a class="nav" href="/" style="margin-top:16px">My passport</a>
@@ -115,7 +115,7 @@ async function render() {
       return drawReports();
     }
     if (page === 'settings') { await load('members').catch(() => {}); shell('', page); return drawSettings(); }
-    const [members, approvals] = await Promise.all([load('members'), load('approvals')]);
+    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null]);
     shell('', page);
     if (page === 'training') {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
@@ -199,6 +199,21 @@ function orgCompliance(members) {
 
 // ------------------------------------------------------------ overview
 function drawOverview(members, approvals) {
+  // A brand-new organisation: show the steps to get going
+  if (isOrgAdmin() && !members.length && cache.roles && !cache.roles.some((r) => r.active)) {
+    document.querySelector('main').innerHTML = `
+      <div class="page-head"><h1>Welcome to SportsVIA</h1><span class="muted small">${esc(currentOrg().name)}</span></div>
+      <section class="glass panel getting-started"><h2>Get set up in four steps</h2>
+        <ol>
+          <li><a href="#/roles"><b>Add your roles.</b></a> Start from a template, like a learn to swim school, or build your own. Each role lists the qualifications people need.</li>
+          <li><a href="#/settings"><b>Add your logo and colour</b></a> so the portal feels like yours.</li>
+          <li><a href="#/structure"><b>Set up your structure</b></a> if you have more than one site, sport or club. Skip this if everything happens in one place.</li>
+          <li><a href="#/members"><b>Invite your people.</b></a> They accept on their phone, upload their qualifications, and you’ll see who’s compliant.</li>
+        </ol>
+        <a class="btn" href="#/roles">Start with roles</a>
+      </section>`;
+    return;
+  }
   const active = members.filter((m) => m.status === 'active'), invited = members.filter((m) => m.status === 'invited');
   const notCleared = active.filter((m) => m.overall === 'not_cleared' || m.overall === 'partly_cleared');
   const cleared = active.filter((m) => m.overall === 'cleared' || m.overall === 'cleared_due_soon');
@@ -653,7 +668,7 @@ function drawRoles(roles, catalogue, requests) {
   for (const r of active) (depts[r.department] ||= []).push(r);
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head"><h1>Roles</h1>${isOrgAdmin() ? '<button class="btn" id="newrole">New role</button>' : ''}</div>
+    <div class="page-head"><h1>Roles</h1>${isOrgAdmin() ? '<div class="row-btns" style="margin:0"><button class="btn ghost" id="fromtpl">Start from a template</button><button class="btn" id="newrole">New role</button></div>' : ''}</div>
     <p class="small muted" style="margin:-6px 0 14px">Each role lists the qualifications people need. Choose from the SportsVIA qualification list. If one is missing, request it and SportsVIA will add it so it’s checked the same way everywhere.</p>
     ${Object.entries(depts).map(([d, list]) => `<section class="glass panel" style="margin-bottom:14px"><h2>${esc(d)}</h2>
       <ul class="olist">${list.map((r) => {
@@ -661,7 +676,9 @@ function drawRoles(roles, catalogue, requests) {
         return `<li><button class="orow" data-role="${esc(r.id)}"><div class="grow"><div class="title">${esc(r.name)}</div>
           <div class="meta">${req} required${des ? ` · ${des} desirable` : ''} · ${esc(r.requirements.filter((q) => q.level === 'mandatory').slice(0, 4).map((q) => ruleLabel(q.rule, catalogue)).join(', '))}${req > 4 ? '…' : ''}</div></div>
           <span class="meta">${r.holders} ${r.holders === 1 ? 'person' : 'people'}</span></button></li>`;
-      }).join('')}</ul></section>`).join('') || '<div class="glass soon-card"><p class="muted">No roles yet. Create your first role to start inviting people.</p></div>'}
+      }).join('')}</ul></section>`).join('') || `<div class="glass soon-card"><h2 style="margin-top:0">No roles yet</h2>
+      <p class="muted">Roles list the qualifications and training each job needs. Start from a template made for your kind of organisation, or build your own.</p>
+      ${isOrgAdmin() ? '<div class="row-btns" style="justify-content:center"><button class="btn" id="fromtpl2">Start from a template</button><button class="btn ghost" id="newrole2">Build my own</button></div>' : ''}</div>`}
     ${archived.length ? `<details class="glass panel" style="margin-bottom:14px"><summary class="title" style="cursor:pointer">Archived roles (${archived.length})</summary>
       <ul class="olist">${archived.map((r) => `<li><button class="orow" data-role="${esc(r.id)}"><div class="grow"><div class="title">${esc(r.name)}</div><div class="meta">${esc(r.department)}</div></div><span class="tag">ARCHIVED</span></button></li>`).join('')}</ul></details>` : ''}
     <section class="glass panel" id="requests"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Qualification requests</h2>
@@ -673,6 +690,8 @@ function drawRoles(roles, catalogue, requests) {
         : '<p class="small muted">Need a qualification that isn’t on the list? Request it here.</p>'}
     </section>`;
   document.getElementById('newrole')?.addEventListener('click', () => roleEditor(null, roles, catalogue));
+  document.getElementById('newrole2')?.addEventListener('click', () => roleEditor(null, roles, catalogue));
+  for (const b of [document.getElementById('fromtpl'), document.getElementById('fromtpl2')]) b?.addEventListener('click', templatePicker);
   document.getElementById('newreq')?.addEventListener('click', () => requestForm());
   for (const b of main.querySelectorAll('[data-role]')) b.onclick = () => roleEditor(roles.find((r) => r.id === b.dataset.role), roles, catalogue);
 }
@@ -1015,5 +1034,32 @@ function teamForm(unitId, tree, reload) {
     e.preventDefault();
     try { await api(`/org/${encodeURIComponent(orgId)}/team`, { method: 'POST', body: JSON.stringify({ email: f.email.value, role: f.role.value, unitId }) }); closeDrawer(); reload('Added. They can sign in with that email address.'); }
     catch (err) { d.querySelector('#tmout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  };
+}
+
+// ------------------------------------------------------------ role templates
+async function templatePicker() {
+  let templates;
+  try { templates = await (await api(`/org/${encodeURIComponent(orgId)}/role-templates`)).json(); } catch (e) { return flash(e.message, 'bad'); }
+  const d = modal(`<h2>Start from a template</h2>
+    <p class="muted small">Templates are a starting point. Pick the roles you want, then change their qualifications on the Roles page any time.</p>
+    <div id="tpls">${templates.map((t) => `<section class="tpl" data-tpl="${esc(t.id)}">
+      <div class="title" style="font-size:16px">${esc(t.name)}</div><div class="meta">${esc(t.description)}</div>
+      ${t.roles.map((r) => `<label class="opt tplrole ${r.alreadyAdded ? 'done' : ''}"><input type="checkbox" value="${esc(r.name)}" ${r.alreadyAdded ? 'disabled' : 'checked'}>
+        <div class="grow"><div class="title">${esc(r.name)}${r.alreadyAdded ? ' <span class="tag">ADDED</span>' : ''}</div>
+          <div class="meta"><b>Required:</b> ${esc(r.required.join(', ') || 'nothing')}${r.desirable.length ? ` · <b>Desirable:</b> ${esc(r.desirable.join(', '))}` : ''}</div></div></label>`).join('')}
+      <button class="btn block" data-apply="${esc(t.id)}" style="margin-top:10px" ${t.roles.every((r) => r.alreadyAdded) ? 'disabled' : ''}>Add selected roles</button>
+    </section>`).join('')}</div>
+    <p class="small muted" style="margin-top:14px">More templates are coming. Need one for your kind of organisation? Let SportsVIA know.</p>`, { wide: true });
+  for (const b of d.querySelectorAll('[data-apply]')) b.onclick = async () => {
+    const sec = b.closest('.tpl');
+    const roles = [...sec.querySelectorAll('input:checked:not(:disabled)')].map((c) => c.value);
+    if (!roles.length) return flash('Tick at least one role', 'bad');
+    b.disabled = true;
+    try {
+      const r = await (await api(`/org/${encodeURIComponent(orgId)}/role-templates/${encodeURIComponent(b.dataset.apply)}/apply`, { method: 'POST', body: JSON.stringify({ roles }) })).json();
+      fresh(); closeDrawer(); flash(`${r.created.length} role${r.created.length === 1 ? '' : 's'} added. Check their qualifications fit how you work.`);
+      if (location.hash.startsWith('#/roles')) render(); else location.hash = '#/roles';
+    } catch (e) { b.disabled = false; flash(e.message, 'bad'); }
   };
 }

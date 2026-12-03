@@ -444,6 +444,12 @@ test('pilot mode: only listed emails get an on-screen sign-in link', async () =>
   assert.ok((await (await ask('tester@example.com')).json()).devLink);
   assert.ok((await (await ask('second@example.com')).json()).devLink, 'case-insensitive');
   assert.ok((await (await ask('admin@example.com')).json()).devLink, 'admins are always allowed');
+  // SportsVIA can add testers in the app
+  assert.equal((await post('/api/admin/pilot', admin, { email: 'Added@Example.com' })).status, 201);
+  assert.ok((await (await ask('added@example.com')).json()).devLink);
+  assert.ok((await get('/api/admin/pilot', admin)).added.includes('added@example.com'));
+  await call('/api/admin/pilot/added%40example.com', { cookie: admin, method: 'DELETE' });
+  assert.equal((await ask('added@example.com')).status, 403);
 });
 
 // ---------------------------------------------------------------- branding, roles, requests
@@ -594,4 +600,45 @@ test('organisations build a structure, and each admin only sees their own part',
 
   // A part can't be archived while roles are held there
   assert.equal((await post(`/api/org/gsa/units/${swim}/archive`, owner, {})).status, 409);
+});
+
+// ---------------------------------------------------------------- new organisations and templates
+test('SportsVIA creates a new organisation; its owner starts from a role template', async () => {
+  assert.equal((await post('/api/admin/organisations', owner, { name: 'Splash Swim School', ownerEmail: 'jo@splash.example' })).status, 403, 'only SportsVIA');
+  assert.equal((await post('/api/admin/organisations', admin, { name: '', ownerEmail: 'jo@splash.example' })).status, 400);
+  const r = await post('/api/admin/organisations', admin, { name: 'Splash Swim School', ownerEmail: 'jo@splash.example' });
+  assert.equal(r.status, 201);
+  const { id } = await r.json();
+  assert.match(id, /^splash-swim-school-/);
+  assert.equal((await post('/api/admin/organisations', admin, { name: 'splash swim school', ownerEmail: 'x@y.example' })).status, 409);
+  const list = await get('/api/admin/organisations', admin);
+  const row = list.find((o) => o.id === id);
+  assert.equal(row.roles, 0, 'starts with no roles');
+  assert.equal(row.owners, 'jo@splash.example');
+  assert.ok((await get('/api/admin/pilot', admin)).added.includes('jo@splash.example'), 'owner can sign in during the pilot');
+
+  // The owner signs in and sees their organisation, with no roles
+  const jo = await signIn('jo@splash.example', 'Jo', 'Owner');
+  assert.equal((await get('/api/my-organisations', jo))[0].role, 'owner');
+  assert.equal((await get(`/api/org/${id}/roles`, jo)).length, 0);
+  assert.equal((await get(`/api/org/${id}/members`, jo)).length, 0, 'no one from other organisations');
+
+  // Learn to swim school template
+  const templates = await get(`/api/org/${id}/role-templates`, jo);
+  const lts = templates.find((t) => t.id === 'learn_to_swim');
+  assert.deepEqual(lts.roles.map((x) => x.name), ['Administration', 'Learn to Swim Instructor', 'Cleaner']);
+  assert.ok(lts.roles[1].required.includes('Swim Teacher Licence'));
+  const applied = await post(`/api/org/${id}/role-templates/learn_to_swim/apply`, jo, { roles: ['Administration', 'Learn to Swim Instructor'] });
+  assert.equal(applied.status, 201);
+  assert.deepEqual((await applied.json()).created, ['Administration', 'Learn to Swim Instructor']);
+  const again = await (await post(`/api/org/${id}/role-templates/learn_to_swim/apply`, jo, {})).json();
+  assert.deepEqual(again, { created: ['Cleaner'], skipped: ['Administration', 'Learn to Swim Instructor'] });
+  const roles = await get(`/api/org/${id}/roles`, jo);
+  assert.equal(roles.length, 3);
+  const inst = roles.find((x) => x.name === 'Learn to Swim Instructor');
+  assert.ok(inst.requirements.some((q) => q.rule === 'swim_teacher' && q.level === 'mandatory'));
+  assert.ok(inst.requirements.some((q) => q.rule === 'end_babies' && q.level === 'desired'));
+  assert.ok((await get(`/api/org/${id}/role-templates`, jo))[0].roles.every((x) => x.alreadyAdded));
+  // Other organisations' admins can't touch it
+  assert.equal((await call(`/api/org/${id}/roles`, { cookie: owner })).status, 403);
 });

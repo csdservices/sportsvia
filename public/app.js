@@ -867,6 +867,21 @@ async function viewAdmin() {
           <div class="two" style="margin-top:8px"><button class="btn ghost" data-rs="declined">Decline</button><button class="btn" data-rs="added">Mark as added</button></div>` : ''}
       </li>`).join('') || '<li class="row muted small">No requests yet.</li>'}</ul>
     </section>
+    <section class="glass card" id="orgs"><h2>Organisations</h2>
+      <ul class="list" id="orglist"><li class="row muted small">Loading…</li></ul>
+      <form id="neworg" style="margin-top:10px"><h2 style="margin-top:10px">New organisation</h2>
+        <p class="small muted" style="margin:0">Any customer signing up is an organisation, from a large centre to a single club. It starts with no roles; the owner can start from a template in the Roles page.</p>
+        <label class="field">Organisation name<input name="name" required maxlength="100" placeholder="e.g. Splash Swim School"></label>
+        <label class="field">Owner’s email address<input type="email" name="email" required placeholder="owner@example.com"></label>
+        <p class="small muted">They sign in with this address. It’s added to the pilot list automatically.</p>
+        <button class="btn block" style="margin-top:8px">Create organisation</button><div class="out"></div>
+      </form>
+    </section>
+    <section class="glass card" id="pilot"><h2>Pilot testers</h2>
+      <p class="small muted" style="margin:0">While sign-in links are shown on screen, only these email addresses can sign in.</p>
+      <ul class="list" id="pilotlist"><li class="row muted small">Loading…</li></ul>
+      <form id="pilotadd" style="display:flex;gap:8px;align-items:flex-end;margin-top:8px"><label class="field" style="flex:1;margin:0">Add an email address<input type="email" name="email" required placeholder="tester@example.com"></label><button class="btn">Add</button></form>
+    </section>
     <form class="glass card" id="orguser"><h2>Give someone access to an organisation account</h2>
       <p class="small muted">Until organisations can manage their own team, add their owners, admins and approvers here.</p>
       <label class="field">Organisation<select name="org" required></select></label>
@@ -879,7 +894,28 @@ async function viewAdmin() {
     catch (e) { toast(e.message, 'bad'); }
   };
   const ou = document.getElementById('orguser');
-  ou.org.innerHTML = (await api('/admin/organisations')).map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
+  const orgList = await api('/admin/organisations');
+  ou.org.innerHTML = orgList.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
+  document.getElementById('orglist').innerHTML = orgList.map((o) => `<li class="row"><div class="grow"><div class="title">${esc(o.name)}</div>
+    <div class="meta">${esc([`${o.members} member${o.members === 1 ? '' : 's'}`, `${o.roles} role${o.roles === 1 ? '' : 's'}`, o.owners ? `owner: ${o.owners}` : 'no owner yet'].join(' · '))}</div></div></li>`).join('') || '<li class="row muted small">None yet.</li>';
+  const drawPilot = async () => {
+    const pl = await api('/admin/pilot');
+    document.getElementById('pilotlist').innerHTML = [...pl.fixed.map((e) => `<li class="row"><div class="grow"><div class="title">${esc(e)}</div><div class="meta">Set in the app’s settings</div></div></li>`),
+      ...pl.added.filter((e) => !pl.fixed.includes(e)).map((e) => `<li class="row"><div class="grow"><div class="title">${esc(e)}</div></div><button class="act none" data-unpilot="${esc(e)}">Remove</button></li>`)].join('');
+    for (const b of document.querySelectorAll('[data-unpilot]')) b.onclick = async () => { await api('/admin/pilot/' + encodeURIComponent(b.dataset.unpilot), { method: 'DELETE' }); toast('Removed', 'none'); drawPilot(); };
+  };
+  drawPilot();
+  const pa = document.getElementById('pilotadd');
+  pa.onsubmit = async (ev) => { ev.preventDefault(); try { await api('/admin/pilot', { method: 'POST', body: JSON.stringify({ email: pa.email.value }) }); pa.reset(); toast('Added to the pilot'); drawPilot(); } catch (e) { toast(e.message, 'bad'); } };
+  const no = document.getElementById('neworg');
+  no.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const out = no.querySelector('.out');
+    try {
+      await api('/admin/organisations', { method: 'POST', body: JSON.stringify({ name: no.name.value, ownerEmail: no.email.value }) });
+      toast(`${no.name.value.trim()} created`); render();
+    } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
   ou.onsubmit = async (ev) => {
     ev.preventDefault();
     const out = ou.querySelector('.out');
