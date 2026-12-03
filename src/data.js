@@ -36,7 +36,7 @@ export async function loadPositions(db, positionIds) {
 
 // Active roles inside active memberships
 export async function loadAppointments(db, personId, today = todayBrisbane()) {
-  const rows = await all(db, `SELECT a.id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
+  const rows = await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
     FROM appointments a JOIN memberships m ON m.id = a.membership_id
     WHERE a.person_id = ? AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)
     ORDER BY a.created_at`, personId, today);
@@ -120,14 +120,46 @@ export function combineOverall(roles) {
   return 'cleared';
 }
 
-// Compliance for one organisation, using only what it can see and has approved
-export function evaluateForOrg({ orgId, catalogue, records, approvals, appointments, today }) {
+// QLD Blue Card state for organisations: who they've linked in the Blue Card Services
+// portal, and any open suspension/cancellation notices. Keys are "orgId|personId".
+export async function loadBlueCard(db, { orgId = null, orgIds = null, personId = null } = {}) {
+  const ids = orgIds || (orgId ? [orgId] : null);
+  const where = ids ? `org_id IN (${ids.map(() => '?').join(',') || "''"})` : 'person_id = ?';
+  const args = ids || [personId];
+  const [links, notices] = await Promise.all([
+    all(db, `SELECT org_id, person_id, linked_on FROM bluecard_links WHERE ${where} AND unlinked_on IS NULL`, ...args),
+    all(db, `SELECT id, org_id, person_id, kind, notice_date, created_at FROM bluecard_notices WHERE ${where} AND cleared_at IS NULL ORDER BY created_at`, ...args),
+  ]);
+  return {
+    linked: new Map(links.map((l) => [`${l.org_id}|${l.person_id}`, l.linked_on])),
+    notices: new Map(notices.map((n) => [`${n.org_id}|${n.person_id}`, { id: n.id, kind: n.kind, noticeDate: n.notice_date, createdAt: n.created_at }])),
+  };
+}
+export const isBlueCard = (t) => t?.wwcc_state === 'QLD';
+
+// Compliance for one organisation, using only what it can see and has approved.
+// For QLD Blue Cards (when blueCard is given): the card only counts once the organisation
+// has linked the person in the Blue Card portal, and not while a suspension or
+// cancellation notice is open.
+export function evaluateForOrg({ orgId, catalogue, records, approvals, appointments, today, blueCard = null }) {
   const appts = appointments.filter((a) => a.org_id === orgId);
   const visible = visibleQualTypes(appts.map((a) => a.position), catalogue);
   // An organisation always sees its own items (e.g. staff training it recorded)
   for (const r of records) if (catalogue[r.qual_type_id]?.org_id === orgId) visible.add(r.qual_type_id);
   const latest = Object.fromEntries(approvals.filter((a) => a.org_id === orgId).map((a) => [a.record_id, a]));
-  const eff = records.filter((r) => visible.has(r.qual_type_id)).map((r) => effectiveForOrg(r, latest[r.id]));
+  const personId = appts[0]?.person_id || records[0]?.person_id;
+  const bcKey = `${orgId}|${personId}`;
+  const linkedOn = blueCard?.linked.get(bcKey) || null;
+  let notice = null;
+  const eff = records.filter((r) => visible.has(r.qual_type_id)).map((r) => {
+    const e = effectiveForOrg(r, latest[r.id]);
+    if (!blueCard || !isBlueCard(catalogue[r.qual_type_id])) return e;
+    const n = blueCard.notices.get(bcKey);
+    // A notice covers cards uploaded before it was recorded (a new card after it is a new check)
+    if (n && r.created_at <= n.createdAt.replace('T', ' ')) { notice = n; return { ...e, status: 'rejected', pendingWith: null }; }
+    if (!linkedOn && ['verified', 'provisional'].includes(e.status)) return { ...e, status: 'submitted', pendingWith: 'link' };
+    return e;
+  });
   const pendingWith = Object.fromEntries(eff.map((r) => [r.id, r.pendingWith]));
   const result = evaluatePerson({ catalogue, records: eff, appointments: appts, today });
   // Newest record of each type that this organisation marked "not approved", so staff see why
@@ -139,6 +171,10 @@ export function evaluateForOrg({ orgId, catalogue, records, approvals, appointme
   for (const role of result.roles) {
     for (const q of [...role.requirements, ...role.blocking]) {
       if (q.result === 'pending' && q.recordId) q.pendingWith = pendingWith[q.recordId];
+      const typeIds = q.qualTypeId ? [q.qualTypeId] : (q.options || []).map((o) => o.qualTypeId);
+      if (blueCard && typeIds.some((id) => isBlueCard(catalogue[id]))) {
+        q.blueCard = { linkedOn, notice: notice ? { kind: notice.kind, noticeDate: notice.noticeDate } : null };
+      }
       if (q.result === 'missing') {
         const ids = q.qualTypeId ? [q.qualTypeId] : (q.options || []).map((o) => o.qualTypeId);
         const hit = ids.map((id) => notApproved[id]).find(Boolean);
@@ -167,7 +203,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
     all(db, `SELECT m.*, o.name AS org_name, o.accent_color, o.logo_key, o.logo_version FROM memberships m JOIN organisations o ON o.id = m.org_id
       WHERE (m.person_id = ? OR (m.person_id IS NULL AND m.email = ?)) AND m.status IN ('invited','active') ORDER BY m.invited_at`, person.id, person.email),
   ]);
-  const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
+  const [approvals, blueCard] = await Promise.all([loadLatestApprovals(db, records.map((r) => r.id)), loadBlueCard(db, { personId: person.id })]);
 
   // Personal passport: SportsVIA status only
   const passport = evaluatePerson({ catalogue, records, appointments: [], today });
@@ -176,7 +212,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
   const active = memberships.filter((m) => m.status === 'active');
   const units = await loadUnitsFor(db, [...new Set(memberships.map((m) => m.org_id))]);
   const organisations = active.map((m) => {
-    const ev = evaluateForOrg({ orgId: m.org_id, catalogue, records, approvals, appointments, today });
+    const ev = evaluateForOrg({ orgId: m.org_id, catalogue, records, approvals, appointments, today, blueCard });
     return {
       membershipId: m.id, orgId: m.org_id, orgName: m.org_name, since: m.responded_at, overall: ev.overall,
       ...brand({ id: m.org_id, accent_color: m.accent_color, logo_key: m.logo_key, logo_version: m.logo_version }),

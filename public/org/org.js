@@ -58,7 +58,7 @@ function applyBrand(accent = currentOrg()?.accent) {
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 
 function shell(content, active) {
-  const nav = [['overview', 'Overview'], ['structure', 'Structure'], ['members', 'Members'], ['approvals', 'Approvals'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
+  const nav = [['overview', 'Overview'], ['structure', 'Structure'], ['members', 'Members'], ['approvals', 'Approvals'], ['bluecard', 'Blue Cards'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
   const o = currentOrg();
   const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
@@ -110,7 +110,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'structure', 'members', 'approvals', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   shell('<div class="spinner"></div>', page);
   try {
     if (page === 'reports') {
@@ -119,6 +119,7 @@ async function render() {
       return drawReports();
     }
     if (page === 'settings') { await load('members').catch(() => {}); shell('', page); return drawSettings(); }
+    if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
     const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null]);
     shell('', page);
     if (page === 'training') {
@@ -162,6 +163,8 @@ const withSportsVIA = (m) => m.status === 'active' && ['not_cleared', 'partly_cl
 const needsAction = (m) => m.status === 'active' && ['not_cleared', 'partly_cleared'].includes(m.overall) && !withSportsVIA(m);
 const memberPill = (m) => (m.status === 'invited' ? ['info', 'Invited'] : withSportsVIA(m) ? ['info', 'SportsVIA checking'] : COMPLIANCE[m.overall] || ['none', m.overall]);
 function reqText(q) {
+  if (q.blueCard?.notice) return `Blue Card ${q.blueCard.notice.kind} · notice ${dmy(q.blueCard.notice.noticeDate)}`;
+  if (q.pendingWith === 'link') return 'approved · not linked in the Blue Card portal yet';
   const w = q.pendingWith === 'organisation' ? 'waiting for your approval' : q.pendingWith === 'sportsvia' ? 'you approved · SportsVIA is double-checking' : q.pendingWith === 'both' ? 'waiting for you and SportsVIA' : 'being checked';
   return {
     missing: 'not provided', expired: 'expired', incomplete: 'details missing', pending: w, expiring: 'expires soon', grace: 'in grace period',
@@ -268,10 +271,138 @@ function drawOverview(members, approvals) {
         <p class="small muted" style="margin-top:-4px">You’ve approved these. SportsVIA is double-checking the documents, so there’s nothing for you or them to do. They’ll be compliant as soon as the check is finished.</p>
         <ul class="olist">${checking.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
           <div class="meta">${esc([...new Set(m.roles.flatMap((r) => r.blocking.map((q) => q.label)))].join(' · '))}</div></div>${pill('info', 'SportsVIA checking')}</button></li>`).join('')}</ul></section>` : ''}
+    ${(() => {
+      const bcItems = (m) => m.roles.filter((r) => !r.ended).flatMap((r) => r.blocking);
+      const noticed = active.filter((m) => bcItems(m).some((q) => q.blueCard?.notice));
+      const unlinked = active.filter((m) => bcItems(m).some((q) => q.pendingWith === 'link'));
+      return `${noticed.length ? `<a class="glass summary bc-alert" href="#/bluecard" style="color:inherit"><div class="grow"><div class="big">${noticed.length} Blue Card${noticed.length === 1 ? '' : 's'} suspended or cancelled</div>
+        <div class="small muted">${esc(noticed.map((m) => m.name).join(', '))} must not do child-related work.</div></div><span class="btn danger">View</span></a>` : ''}
+        ${unlinked.length ? `<a class="glass summary" href="#/bluecard" style="color:inherit"><div class="grow"><div class="big">${unlinked.length} ${unlinked.length === 1 ? 'person needs' : 'people need'} linking in the Blue Card portal</div>
+        <div class="small muted">In Queensland: No card. No link. No start. Their Blue Card counts once you mark them as linked.</div></div><span class="btn">Blue Cards</span></a>` : ''}`;
+    })()}
     ${approvals.waiting.length ? `<a class="glass summary" href="#/approvals" style="color:inherit"><div class="grow"><div class="big">${approvals.waiting.length} qualification${approvals.waiting.length === 1 ? '' : 's'} waiting for your approval</div>
       <div class="small muted">A qualification only counts towards compliance once SportsVIA has verified it and you have approved it.</div></div><span class="btn">Review now</span></a>` : ''}`;
   bindMemberButtons(members);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
+}
+
+// ------------------------------------------------------------ QLD Blue Cards
+const BC_PORTAL = 'https://orgportal.bluecard.qld.gov.au/';
+const BC_LINKING = 'https://www.qld.gov.au/jobs/blue-card/organisations/linking-requirements-for-organisations';
+const BC_CHECKER = 'https://www.qld.gov.au/law/laws-regulated-industries-and-accountability/queensland-laws-and-regulations/regulated-industries-and-licensing/blue-card/organisations/valid';
+function blueCardInfo() {
+  modal(`<h2>The Blue Card Organisation Portal</h2>
+    <div class="bc-info">
+      <h3>What it is</h3>
+      <p>The Queensland Government’s Blue Card Services runs an online <b>Organisation Portal</b>. Organisations use it to <b>link</b> the people who work or volunteer with them, de-link people when they leave, and see notices about their cards.</p>
+      <h3>Why it’s required in Queensland</h3>
+      <p>Under Queensland’s blue card laws, an organisation that provides regulated child-related services must link each blue card holder or applicant <b>before they start</b>: <b>No card. No link. No start.</b></p>
+      <p>The Queensland Police Service checks every card holder every day. If a card is suspended or cancelled, Blue Card Services tells <b>every organisation linked to that person</b>. If you haven’t linked someone, you won’t be told.</p>
+      <p>It’s an offence to let someone do regulated work while their blue card is suspended or cancelled, and penalties are significant. When someone stops working with you, you must de-link them.</p>
+      <h3>How SportsVIA fits in</h3>
+      <p>SportsVIA can’t see Blue Card Services’ notices, so:</p>
+      <ul>
+        <li>Once you’ve linked someone in the portal, mark them as <b>linked</b> here. Their Blue Card only counts as compliant once it’s linked.</li>
+        <li>If you get a suspension or cancellation notice, <b>record it</b> on the Blue Cards page. They become non-compliant straight away, and your admins and SportsVIA are emailed.</li>
+        <li>SportsVIA checks each Blue Card on the official validity checker before verifying it.</li>
+      </ul>
+      <div class="bc-links">
+        <a class="btn" href="${BC_PORTAL}" target="_blank" rel="noopener">Open the Organisation Portal</a>
+        <a class="btn ghost" href="${BC_LINKING}" target="_blank" rel="noopener">Linking requirements (qld.gov.au)</a>
+        <a class="btn ghost" href="${BC_CHECKER}" target="_blank" rel="noopener">Check a card’s validity</a>
+      </div>
+      <p class="small muted">General information only, not legal advice. Your organisation’s nominated representative can register for the portal through Blue Card Services.</p>
+    </div>`, { wide: true });
+}
+function bcStatus(x) {
+  if (x.notice) return pill('bad', `${x.notice.kind === 'suspended' ? 'Suspended' : 'Cancelled'} · ${dmy(x.notice.noticeDate)}`);
+  if (!x.card) return pill('none', 'No card uploaded yet');
+  if (x.linkedOn) return pill('ok', `Linked · ${dmy(x.linkedOn)}`);
+  return pill('warn', 'Not linked yet');
+}
+function drawBlueCards(bc) {
+  const notLinked = bc.people.filter((x) => !x.linkedOn && !x.notice && x.card);
+  const noticed = bc.people.filter((x) => x.notice);
+  const manage = canManage();
+  document.querySelector('main').innerHTML = `
+    <div class="page-head"><h1>Blue Cards</h1><button class="btn ghost" id="bcinfo">What’s the Blue Card portal?</button></div>
+    <p class="muted small" style="margin-top:-6px">Queensland Working with Children Checks for people whose roles need one. Link each person in the <a href="${BC_PORTAL}" target="_blank" rel="noopener">Blue Card Organisation Portal</a>, then mark them as linked here.</p>
+    <div class="tiles">
+      <div class="glass tile ok"><div class="n">${bc.people.filter((x) => x.linkedOn && !x.notice).length}</div><div class="l">Linked</div></div>
+      <div class="glass tile ${notLinked.length ? 'warn' : 'none'}"><div class="n">${notLinked.length}</div><div class="l">Not linked yet</div></div>
+      <div class="glass tile ${noticed.length ? 'bad' : 'none'}"><div class="n">${noticed.length}</div><div class="l">Suspended or cancelled</div></div>
+      <div class="glass tile ${bc.former.length ? 'warn' : 'none'}"><div class="n">${bc.former.length}</div><div class="l">Left, still linked</div></div>
+    </div>
+    ${bc.former.length ? `<section class="glass panel bc-former" style="margin-top:16px"><h2>Remember to de-link</h2>
+      <p class="small muted">These people no longer work with you. You must de-link them in the Blue Card portal, then mark it done here.</p>
+      <ul class="olist">${bc.former.map((x) => `<li><div class="orow"><div class="grow"><div class="title">${esc(x.name)}</div><div class="meta">Linked ${dmy(x.linkedOn)}</div></div>
+        ${manage ? `<button class="btn ghost sm" data-delink="${esc(x.membershipId)}">De-linked</button>` : ''}</div></li>`).join('')}</ul></section>` : ''}
+    <section class="glass panel" style="margin-top:16px;padding:6px 8px">
+      <table class="otable"><thead><tr><th>Name</th><th>Card</th><th>Status</th>${manage ? '<th></th>' : ''}</tr></thead><tbody>
+      ${bc.people.map((x) => `<tr><td><div class="title">${esc(x.name)}</div><div class="meta">${esc(x.neededBy.join(', ') || 'No role needs it')}</div></td>
+        <td>${x.card ? `<div>${esc(x.card.number || 'No number')}</div><div class="meta">${x.card.expiryDate ? 'Expires ' + dmy(x.card.expiryDate) : ''}${x.card.sportsviaStatus === 'submitted' ? ' · SportsVIA checking' : ''}</div>` : '<span class="meta">—</span>'}</td>
+        <td>${bcStatus(x)}</td>
+        ${manage ? `<td class="bc-acts">${x.notice ? `<button class="btn ghost sm" data-clear="${esc(x.notice.id)}" data-kind="${x.notice.kind}" data-name="${esc(x.name)}">${x.notice.kind === 'suspended' ? 'Suspension ended' : 'Correct this'}</button>`
+          : `${x.linkedOn ? '' : `<button class="btn sm" data-link="${esc(x.membershipId)}" data-name="${esc(x.name)}">Mark as linked</button>`}
+             <button class="btn ghost sm danger-text" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}">Record a notice</button>`}</td>` : ''}</tr>`).join('')
+        || `<tr><td colspan="4" class="muted small" style="padding:18px">No one’s roles need a Queensland Blue Card yet.</td></tr>`}
+      </tbody></table>
+    </section>
+    ${bc.history.length ? `<section class="glass panel" style="margin-top:16px"><h2>Notice history</h2><ul class="olist">${bc.history.map((h) => `<li><div class="orow"><div class="grow">
+      <div class="title">${esc(h.name)}: ${h.kind === 'suspended' ? 'suspended' : 'cancelled'} (notice ${dmy(h.noticeDate)})</div>
+      <div class="meta">Recorded by ${esc(h.reportedBy || 'an admin')} on ${dmy(h.at)}${h.note ? ` · ${esc(h.note)}` : ''}${h.clearedAt ? ` · Closed ${dmy(h.clearedAt)}: ${esc(h.clearNote || '')}` : ''}</div></div>
+      ${pill(h.clearedAt ? 'none' : 'bad', h.clearedAt ? 'Closed' : 'Open')}</div></li>`).join('')}</ul></section>` : ''}`;
+  const base = `/org/${encodeURIComponent(orgId)}/bluecard`;
+  const after = (msg) => { fresh(); flash(msg); render(); };
+  document.getElementById('bcinfo').onclick = blueCardInfo;
+  for (const b of document.querySelectorAll('[data-link]')) b.onclick = () => {
+    const d = modal(`<h2>Mark ${esc(b.dataset.name)} as linked</h2>
+      <p class="muted small">Only do this once you’ve linked them to ${esc(currentOrg().name)} in the <a href="${BC_PORTAL}" target="_blank" rel="noopener">Blue Card Organisation Portal</a>. <button type="button" class="link bc-why">What’s this?</button></p>
+      <form id="lf"><label class="field">Date linked in the portal<input type="date" name="d" required max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
+      <button class="btn block">Mark as linked</button><div id="lo"></div></form>`);
+    d.querySelector('.bc-why').onclick = blueCardInfo;
+    d.querySelector('#lf').onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api(`${base}/${encodeURIComponent(b.dataset.link)}/link`, { method: 'POST', body: JSON.stringify({ linkedOn: e.target.d.value }) }); closeDrawer(); after('Marked as linked'); }
+      catch (x) { d.querySelector('#lo').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+    };
+  };
+  for (const b of document.querySelectorAll('[data-delink]')) b.onclick = async () => {
+    if (!(await confirmBox('Mark as de-linked?', 'Only do this once you’ve de-linked them in the Blue Card Organisation Portal.', 'De-linked'))) return;
+    try { await api(`${base}/${encodeURIComponent(b.dataset.delink)}/link`, { method: 'DELETE' }); after('Marked as de-linked'); } catch (x) { flash(x.message, 'bad'); }
+  };
+  for (const b of document.querySelectorAll('[data-notice]')) b.onclick = () => {
+    const d = modal(`<h2>Record a Blue Card notice</h2>
+      <p class="muted small">Use this when Blue Card Services tells you ${esc(b.dataset.name)}’s Blue Card has been suspended or cancelled. They’ll show as non-compliant straight away, and your admins and SportsVIA will be emailed. Only your organisation’s admins, SportsVIA and ${esc(b.dataset.name.split(' ')[0])} can see this.</p>
+      <form id="nf2">
+        <div class="seg"><label><input type="radio" name="k" value="suspended" required> Suspended</label><label><input type="radio" name="k" value="cancelled"> Cancelled</label></div>
+        <label class="field">Date on the notice<input type="date" name="d" required max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
+        <label class="field">Note <span class="hint">optional, e.g. notice reference</span><input name="n" maxlength="300"></label>
+        <p class="small"><b>They must not do child-related work</b> while their card is suspended or cancelled.</p>
+        <button class="btn danger block">Record notice and alert admins</button><div id="no"></div></form>`);
+    d.querySelector('#nf2').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        const r = await api(`${base}/${encodeURIComponent(b.dataset.notice)}/notice`, { method: 'POST', body: JSON.stringify({ kind: f.k.value, noticeDate: f.d.value, note: f.n.value }) }).then((x) => x.json());
+        closeDrawer(); after(r.emailReady ? `Recorded. ${r.alerted} ${r.alerted === 1 ? 'person' : 'people'} emailed.` : 'Recorded. Alert emails will send once email is switched on.');
+      } catch (x) { d.querySelector('#no').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+    };
+  };
+  for (const b of document.querySelectorAll('[data-clear]')) b.onclick = () => {
+    const susp = b.dataset.kind === 'suspended';
+    const d = modal(`<h2>${susp ? 'Close this suspension' : 'Correct this notice'}</h2>
+      <form id="cf"><div class="seg col">
+        ${susp ? '<label><input type="radio" name="r" value="ended" required> Blue Card Services ended the suspension (card continued)</label>' : '<p class="small">A cancelled card doesn’t come back: they’ll need to apply for a new one. Only close this if it was recorded by mistake.</p>'}
+        <label><input type="radio" name="r" value="error" ${susp ? '' : 'checked'} required> It was recorded by mistake</label></div>
+        <label class="field">Note <span class="hint">optional</span><input name="n" maxlength="300"></label>
+        <button class="btn block">Close notice</button><div id="co"></div></form>`);
+    d.querySelector('#cf').onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api(`${base}/notices/${encodeURIComponent(b.dataset.clear)}/clear`, { method: 'POST', body: JSON.stringify({ reason: e.target.r.value, note: e.target.n.value }) }); closeDrawer(); after('Notice closed'); }
+      catch (x) { d.querySelector('#co').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+    };
+  };
 }
 
 // ------------------------------------------------------------ members
@@ -540,7 +671,9 @@ function memberDrawer(m) {
     b.disabled = false;
   });
   d.querySelector('#endmem')?.addEventListener('click', async () => {
-    if (!(await confirmBox(`Remove ${m.name}?`, 'Their roles end today and you won’t see anything new. You keep what you’ve already reviewed for 7 years, for your records.', 'Remove', true))) return;
+    const linked = m.roles.some((r) => r.requirements.some((q) => q.blueCard?.linkedOn));
+    if (!(await confirmBox(`Remove ${m.name}?`, 'Their roles end today and you won’t see anything new. You keep what you’ve already reviewed for 7 years, for your records.'
+      + (linked ? ' Remember: you must also de-link them in the Blue Card Organisation Portal.' : ''), 'Remove', true))) return;
     await act(`/members/${m.membershipId}/end`, `${m.name} removed`);
   });
 }
@@ -588,6 +721,11 @@ function approvalCard(a) {
     </div>
     ${a.evidence ? `<p class="small muted" style="margin:10px 0 0"><b>What we asked for:</b> ${esc(a.evidence)}</p>` : ''}
     ${a.decision?.note ? `<p class="small" style="margin:8px 0 0">Your note: ${esc(a.decision.note)}</p>` : ''}
+    ${a.blueCard ? `<div class="bc-box">
+      ${a.blueCard.validityCheckedAt ? `<p class="small" style="margin:0 0 8px">${svg('ok', 14, 3)} SportsVIA checked this card on the Blue Card Services validity checker on ${dmy(a.blueCard.validityCheckedAt)}.</p>` : ''}
+      ${a.blueCard.linkedOn ? `<p class="small" style="margin:0">${svg('ok', 14, 3)} Linked in the Blue Card portal on ${dmy(a.blueCard.linkedOn)}.</p>`
+        : `<label class="check"><input type="checkbox" class="bc-linked"> I’ve linked ${esc(a.person.name.split(' ')[0])} to ${esc(currentOrg().name)} in the Blue Card Organisation Portal</label>
+          <p class="small muted" style="margin:6px 0 0">A Blue Card only counts as compliant once it’s linked. <button type="button" class="link bc-why">What’s this?</button></p>`}</div>` : ''}
     <div class="aact">
       <div class="noteblock" hidden><label class="field" style="margin:0">Why isn’t it approved? <span class="hint">the person sees this</span><input class="note" maxlength="300" placeholder="e.g. Card has expired, please upload the new one"></label></div>
       <div class="row-btns">
@@ -597,7 +735,8 @@ function approvalCard(a) {
   </article>`;
 }
 function bindApproval(card, ap) {
-  const a0 = ap.find((x) => x.recordId === card.dataset.r);
+  const a0 = [...(ap.waiting || []), ...(ap.decided || [])].find((x) => x.recordId === card.dataset.r);
+  card.querySelector('.bc-why')?.addEventListener('click', blueCardInfo);
   for (const el of card.querySelectorAll('[data-doc]')) el.onclick = (e) => {
     e.preventDefault();
     const d = a0?.documents.find((x) => x.id === el.dataset.doc);
@@ -606,7 +745,8 @@ function bindApproval(card, ap) {
   const id = card.dataset.r, nb = card.querySelector('.noteblock'), btns = card.querySelector('.row-btns');
   const decide = async (decision, note) => {
     btns.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    try { await api(`/org/${encodeURIComponent(orgId)}/records/${encodeURIComponent(id)}/approval`, { method: 'POST', body: JSON.stringify({ decision, note }) }); }
+    const bcBox = card.querySelector('.bc-linked');
+    try { await api(`/org/${encodeURIComponent(orgId)}/records/${encodeURIComponent(id)}/approval`, { method: 'POST', body: JSON.stringify({ decision, note, blueCardLinked: !!bcBox?.checked }) }); }
     catch (e) { btns.querySelectorAll('button').forEach((b) => { b.disabled = false; }); return flash(e.message, 'bad'); }
     card.classList.add('gone');
     flash(decision === 'approved' ? 'Approved' : 'Marked as not approved. They’ll see your note.', decision === 'approved' ? 'ok' : 'none');

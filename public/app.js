@@ -64,8 +64,10 @@ function reqLabel(q) {
     case 'expiring': return ['warn', `Expires in ${q.daysLeft} days`];
     case 'grace': return ['warn', 'Renew now'];
     case 'provisional': return ['warn', 'Provisional'];
-    case 'pending': return ['info', q.pendingWith === 'organisation' ? `Awaiting ${q.orgName || 'organisation'} approval` : q.pendingWith === 'sportsvia' ? 'Awaiting SportsVIA check' : 'Awaiting checks'];
-    case 'missing': return q.notApproved ? ['bad', `Not approved by ${q.orgName || 'your organisation'}${q.notApproved.note ? ': ' + q.notApproved.note : ''}`] : ['bad', 'Missing'];
+    case 'pending': return ['info', q.pendingWith === 'organisation' ? `Awaiting ${q.orgName || 'organisation'} approval` : q.pendingWith === 'sportsvia' ? 'Awaiting SportsVIA check'
+      : q.pendingWith === 'link' ? `Waiting for ${q.orgName || 'your organisation'} to link your Blue Card` : 'Awaiting checks'];
+    case 'missing': if (q.blueCard?.notice) return ['bad', `Blue Card ${q.blueCard.notice.kind} (notice ${fmt(q.blueCard.notice.noticeDate)})`];
+      return q.notApproved ? ['bad', `Not approved by ${q.orgName || 'your organisation'}${q.notApproved.note ? ': ' + q.notApproved.note : ''}`] : ['bad', 'Missing'];
     case 'expired': return ['bad', 'Expired'];
     case 'incomplete': return ['bad', 'Details needed'];
     case 'due_after_start': return ['warn', `Due by ${fmt(q.dueBy)}`];
@@ -135,7 +137,7 @@ async function render() {
       case 'id': return viewId();
       case 'quals': return viewQuals();
       case 'qual': return viewRecord(parts[1]);
-      case 'add': return viewAdd(params.get('type'));
+      case 'add': return params.get('wwcc') ? viewWwcc() : viewAdd(params.get('type'));
       case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
       case 'admin': return viewAdmin();
@@ -684,10 +686,11 @@ async function viewAdd(typeId) {
     calendar_annual: 'A new edition is released each December.', membership_annual: `Stays current while your ${t.needsMembership} membership is current.`,
     while_parent_current: `Valid while your ${t.parentName || 'main licence'} is current.`, org_managed_annual: 'Renewed each year.', none: 'Does not expire.' }[t.expiryType] || '';
   show(`
-    ${topbar('Add a qualification', '#/add')}
+    ${topbar('Add a qualification', t.wwccState ? '#/add?wwcc=1' : '#/add')}
     <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${esc(t.name)}</div>
       <div class="small muted" style="margin-top:4px">${esc([t.unitCode, expiryText].filter(Boolean).join(' · '))}</div>
-      <div class="notice"><strong>What to upload:</strong> ${esc(t.evidence)}</div></div>
+      <div class="notice"><strong>What to upload:</strong> ${esc(t.evidence)}</div>
+      ${t.wwccState === 'QLD' ? '<p class="small muted" style="margin:8px 0 0">Queensland Blue Card. SportsVIA checks it on the official Blue Card Services validity checker, and your organisation links it in the Blue Card portal.</p>' : ''}</div>
     <form class="glass card" id="f">
       <div class="drop" id="drop"><strong>${icon('doc', 18)} Add photo or PDF</strong>Take a photo of your card or certificate${t.evidenceDocuments > 1 ? `, <b>${t.evidenceDocuments} documents needed</b>` : ''}
         <input type="file" accept="image/*,application/pdf" multiple aria-label="Evidence files"></div>
@@ -811,14 +814,18 @@ function viewPicker() {
   const needed = attentionItems(me).filter((q) => q.result !== 'pending');
   const neededIds = new Set(needed.flatMap((q) => q.kind === 'any_of' ? q.options.map((o) => o.qualTypeId) : [q.qualTypeId]));
   const byCat = {};
-  for (const t of types) (byCat[t.category] ||= []).push(t);
-  const item = (t) => `<a class="pick" href="#/add?type=${encodeURIComponent(t.id)}" data-name="${esc(t.name.toLowerCase())}">
+  const WWCC = { id: '__wwcc', name: 'Working with Children Check', category: 'Child safety', search: 'working with children check wwcc blue card' };
+  for (const t of types) if (!t.wwccState) (byCat[t.category] ||= []).push(t);
+  if (types.some((t) => t.wwccState)) (byCat[WWCC.category] ||= []).unshift(WWCC);
+  const item = (t) => t === WWCC
+    ? `<a class="pick" href="#/add?wwcc=1" data-name="${esc(WWCC.search)}"><div class="grow"><div class="title">${esc(WWCC.name)}</div><div class="meta">Choose your state: QLD Blue Card and more</div></div>${icon('chev', 18)}</a>`
+    : `<a class="pick" href="#/add?type=${encodeURIComponent(t.id)}" data-name="${esc(t.name.toLowerCase())}">
     <div class="grow"><div class="title">${esc(t.name)}</div><div class="meta">${esc(t.unitCode || t.category)}</div></div>${icon('chev', 18)}</a>`;
-  const popular = ['wwcc_paid', 'cpr', 'first_aid', 'swim_teacher', 'wwcc_volunteer', 'pool_lifeguard'].map((id) => types.find((t) => t.id === id)).filter(Boolean).slice(0, 4);
-  const short = { wwcc_paid: 'Blue Card (paid)', wwcc_volunteer: 'Blue Card (volunteer)', cpr: 'CPR', first_aid: 'First Aid', swim_teacher: 'Swim Teacher Licence', pool_lifeguard: 'Pool Lifeguard' };
+  const popular = [WWCC, ...['cpr', 'first_aid', 'swim_teacher', 'pool_lifeguard'].map((id) => types.find((t) => t.id === id))].filter(Boolean).slice(0, 4);
+  const short = { __wwcc: 'Working with Children Check', cpr: 'CPR', first_aid: 'First Aid', swim_teacher: 'Swim Teacher Licence', pool_lifeguard: 'Pool Lifeguard' };
   show(`
     ${topbar('Add a qualification')}
-    <div class="quick">${popular.map((t) => `<a class="quick-tile glass" href="#/add?type=${encodeURIComponent(t.id)}"><span class="dot ok">${icon('plus', 12, 3.4)}</span><strong>${esc(short[t.id] || t.name)}</strong><span class="meta">${esc(t.unitCode || t.category)}</span></a>`).join('')}</div>
+    <div class="quick">${popular.map((t) => `<a class="quick-tile glass" href="${t === WWCC ? '#/add?wwcc=1' : `#/add?type=${encodeURIComponent(t.id)}`}"><span class="dot ok">${icon('plus', 12, 3.4)}</span><strong>${esc(short[t.id] || t.name)}</strong><span class="meta">${esc(t === WWCC ? 'Choose your state' : t.unitCode || t.category)}</span></a>`).join('')}</div>
     <label class="field"><span class="sr">Search</span><input class="search" id="q" type="search" placeholder="Search all ${types.length}, e.g. Tennis or Triathlon"></label>
     <div class="chips" role="group" aria-label="Filter by category"><button class="chip-f on" data-cat="">All</button>${Object.keys(byCat).sort().map((c) => `<button class="chip-f" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <div id="list">
@@ -841,6 +848,26 @@ function viewPicker() {
     document.querySelectorAll('.chip-f').forEach((x) => x.classList.toggle('on', x === b));
     apply();
   };
+}
+
+const BC_CHECKER = 'https://www.qld.gov.au/law/laws-regulated-industries-and-accountability/queensland-laws-and-regulations/regulated-industries-and-licensing/blue-card/organisations/valid';
+// Working with Children Checks are different in each state: choose the state first
+const STATES = [['QLD', 'Queensland', 'Blue Card'], ['NSW', 'New South Wales', 'Working with Children Check'], ['VIC', 'Victoria', 'Working with Children Check'],
+  ['SA', 'South Australia', 'Working with Children Check'], ['WA', 'Western Australia', 'Working with Children Check'], ['TAS', 'Tasmania', 'Registration to Work with Vulnerable People'],
+  ['ACT', 'Australian Capital Territory', 'Working with Vulnerable People registration'], ['NT', 'Northern Territory', 'Working with Children Clearance (Ochre Card)']];
+async function viewWwcc() {
+  if (!types) types = await api('/qualification-types');
+  const short = (t) => t.name.replace(/^Working with Children Check\s*/i, '').replace(/\s*–\s*QLD Blue Card$/, '').replace(/[()]/g, '') || t.name;
+  show(`
+    ${topbar('Working with Children Check', '#/add')}
+    <p class="small muted" style="margin:0 4px 12px">Each state has its own check. Choose the state that issued yours.</p>
+    ${STATES.map(([code, name, card]) => {
+      const ts = types.filter((t) => t.wwccState === code);
+      return `<div class="glass card wwcc-state ${ts.length ? '' : 'soon'}"><div class="title" style="font-weight:800">${esc(name)} <span class="meta">· ${esc(card)}</span></div>
+        ${ts.length ? `<div class="wwcc-opts">${ts.map((t) => `<a class="btn ghost" href="#/add?type=${encodeURIComponent(t.id)}">${esc(short(t))}</a>`).join('')}</div>
+          ${code === 'QLD' ? '<p class="small muted" style="margin:8px 0 0">Your organisation links your Blue Card in the Blue Card Services portal, so they’re told if anything changes.</p>' : ''}`
+          : '<div class="meta" style="margin-top:4px">Coming soon. Ask your organisation, or contact SportsVIA, if you need it now.</div>'}</div>`;
+    }).join('')}`);
 }
 
 // ------------------------------------------------------------ organisations
@@ -998,10 +1025,16 @@ function bindCode(root, path, done) {
 async function viewAdmin() {
   if (me.person.adminStep) return viewTwoStep();
   if (!me.person.isAdmin) return go('#/');
-  const [queue, requests] = await Promise.all([api('/admin/queue'), api('/admin/qualification-requests')]);
+  const [queue, requests, notices] = await Promise.all([api('/admin/queue'), api('/admin/qualification-requests'), api('/admin/bluecard-notices')]);
   const openReqs = requests.filter((q) => q.status === 'open');
+  const openNotices = notices.filter((n) => n.open);
   show(`
     ${topbar('Verification queue', '#/me')}
+    ${openNotices.length ? `<section class="glass card bc-notices"><h2>Blue Card notices (${openNotices.length})</h2>
+      <p class="small muted" style="margin:0 0 8px">Recorded by organisations from Blue Card Services. Check the card on the <a href="${BC_CHECKER}" target="_blank" rel="noopener">validity checker</a>; if it’s cancelled, mark the record as not accepted.</p>
+      ${openNotices.map((n) => `<div class="bc-n"><div class="grow"><div class="title">${esc(n.person.name)} · ${n.kind === 'suspended' ? 'Suspended' : 'Cancelled'}</div>
+        <div class="meta">${esc(n.orgName)} · notice ${fmt(n.noticeDate)}${n.card ? ` · card ${esc(n.card.licence_number || '')} (${esc(n.card.status)})` : ''}${n.note ? ` · ${esc(n.note)}` : ''}</div></div>
+        ${n.card && n.kind === 'cancelled' && n.card.status !== 'rejected' ? `<button class="btn ghost sm" data-cancelrec="${esc(n.card.id)}">Mark card not accepted</button>` : ''}</div>`).join('')}</section>` : ''}
     <p class="muted small">${queue.length} submission${queue.length === 1 ? '' : 's'} waiting. Check the document matches the person and the dates before verifying.</p>
     ${queue.map((r) => `
       <form class="glass card" data-id="${esc(r.id)}">
@@ -1019,6 +1052,7 @@ async function viewAdmin() {
           <label class="field">Issued<input type="date" name="issue_date" value="${esc(r.issue_date || '')}"></label>
           <label class="field">Expiry printed<input type="date" name="expiry_date" value="${esc(r.expiry_date || '')}"></label>
         </div>
+        ${r.wwcc_state === 'QLD' ? `<label class="check vc"><input type="checkbox" name="vc"><span>I checked this card on the <a href="${BC_CHECKER}" target="_blank" rel="noopener">Blue Card Services validity checker</a> and it’s valid</span></label>` : ''}
         <label class="field">Note to the person <span class="hint">required if not accepted</span><input name="note"></label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
           <button class="btn" value="verified">Verify</button>
@@ -1116,6 +1150,11 @@ async function viewAdmin() {
       out.innerHTML = `<div class="notice">Done. They can now open the organisation app at <a href="/org/">/org</a>.</div>`; ou.email.value = ''; }
     catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
+  for (const b of document.querySelectorAll('[data-cancelrec]')) b.onclick = async () => {
+    if (!(await confirmSheet({ title: 'Mark this Blue Card not accepted?', text: 'Do this once you’ve confirmed on the validity checker that it’s cancelled. Every organisation using it will see it as not valid.', ok: 'Mark not accepted', danger: true }))) return;
+    try { await api(`/admin/records/${b.dataset.cancelrec}/review`, { method: 'POST', body: JSON.stringify({ decision: 'rejected', note: 'Blue Card cancelled by Blue Card Services' }) }); toast('Marked not accepted', 'none'); render(); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
   for (const f of document.querySelectorAll('form[data-id]')) {
     bindDocs(f, queue.find((x) => x.id === f.dataset.id)?.documents || [], { canCrop: true });
     f.onsubmit = async (ev) => {
@@ -1123,7 +1162,7 @@ async function viewAdmin() {
       const decision = ev.submitter?.value;
       try {
         await api(`/admin/records/${f.dataset.id}/review`, { method: 'POST', body: JSON.stringify({
-          decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value,
+          decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value, validityChecked: !!f.vc?.checked,
         }) });
         await refresh(); toast({ verified: 'Verified', provisional: 'Accepted provisionally', rejected: 'Marked as not accepted' }[decision], decision === 'rejected' ? 'none' : 'ok'); render();
       } catch (e) { f.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }

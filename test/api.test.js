@@ -120,8 +120,8 @@ test('free user uploads; SportsVIA verifies; passport shows current', async () =
   const queue = await get('/api/admin/queue', admin);
   assert.equal(queue.length, 4);
   assert.equal((await post(`/api/admin/records/${rec.cpr}/review`, admin, { decision: 'rejected' })).status, 400, 'reason required');
-  assert.equal((await post(`/api/admin/records/${rec.cpr}/review`, admin, { decision: 'provisional' })).status, 400, 'CPR cannot be provisional');
-  for (const id of Object.values(rec)) assert.equal((await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' })).status, 200);
+  assert.equal((await post(`/api/admin/records/${rec.cpr}/review`, admin, { decision: 'provisional', validityChecked: true })).status, 400, 'CPR cannot be provisional');
+  for (const id of Object.values(rec)) assert.equal((await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified', validityChecked: true })).status, 200);
   const me = await get('/api/me', sam);
   assert.equal(me.passport.tone, 'ok');
   assert.equal(me.passport.held, 4);
@@ -189,10 +189,10 @@ test('approvals queue lists what the organisation can see and has not decided', 
 });
 
 test('organisation approves -> Sam is cleared for GSA', async () => {
-  assert.equal((await post(`/api/org/gsa/records/${rec.marine_licence}/approval`, approver, { decision: 'approved' })).status, 404, 'cannot approve what it cannot see');
+  assert.equal((await post(`/api/org/gsa/records/${rec.marine_licence}/approval`, approver, { decision: 'approved', blueCardLinked: true })).status, 404, 'cannot approve what it cannot see');
   assert.equal((await post(`/api/org/gsa/records/${rec.cpr}/approval`, approver, { decision: 'rejected' })).status, 400, 'reason required');
   for (const q of ['wwcc_paid', 'cpr', 'swim_teacher']) {
-    assert.equal((await post(`/api/org/gsa/records/${rec[q]}/approval`, approver, { decision: 'approved' })).status, 200);
+    assert.equal((await post(`/api/org/gsa/records/${rec[q]}/approval`, approver, { decision: 'approved', blueCardLinked: true })).status, 200);
   }
   const me = await get('/api/me', sam);
   // GCC update is "once employed": due within 30 days, so cleared but due soon
@@ -214,7 +214,7 @@ test('when the organisation says "not approved", staff see why instead of "missi
   assert.equal(q.result, 'missing');
   assert.equal(q.notApproved.note, 'Name on the certificate doesn’t match');
   assert.equal(q.recordId, rec.cpr);
-  await post(`/api/org/gsa/records/${rec.cpr}/approval`, approver, { decision: 'approved' });
+  await post(`/api/org/gsa/records/${rec.cpr}/approval`, approver, { decision: 'approved', blueCardLinked: true });
   me = await get('/api/me', sam);
   assert.equal(me.organisations[0].overall, 'cleared_due_soon');
 });
@@ -222,12 +222,12 @@ test('when the organisation says "not approved", staff see why instead of "missi
 test('org approval alone is not enough: a new upload waits for SportsVIA too', async () => {
   const r = await submit(sam, { qualTypeId: 'first_aid', issueDate: '2026-11-25' });
   const id = (await r.json()).id;
-  await post(`/api/org/gsa/records/${id}/approval`, approver, { decision: 'approved' });
+  await post(`/api/org/gsa/records/${id}/approval`, approver, { decision: 'approved', blueCardLinked: true });
   let me = await get('/api/me', sam);
   let fa = me.organisations[0].roles[0].requirements.find((q) => q.qualTypeId === 'first_aid');
   assert.equal(fa.result, 'pending');
   assert.equal(fa.pendingWith, 'sportsvia');
-  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' });
+  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified', validityChecked: true });
   me = await get('/api/me', sam);
   fa = me.organisations[0].roles[0].requirements.find((q) => q.qualTypeId === 'first_aid');
   assert.equal(fa.result, 'met');
@@ -254,8 +254,8 @@ test('if SportsVIA later rejects something GSA approved, Sam is no longer cleare
   assert.equal(flag.n, 1);
   // Sam re-uploads, both check it, cleared again
   const id = (await (await submit(sam, { qualTypeId: 'cpr', issueDate: '2026-07-01' })).json()).id;
-  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' });
-  await post(`/api/org/gsa/records/${id}/approval`, owner, { decision: 'approved' });
+  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified', validityChecked: true });
+  await post(`/api/org/gsa/records/${id}/approval`, owner, { decision: 'approved', blueCardLinked: true });
   assert.equal((await get('/api/me', sam)).organisations[0].overall, 'cleared');
 });
 
@@ -692,6 +692,7 @@ test('expiry reminders go out at 30, 7, 3 days, on the day, then every 3 days wh
   const raeId = (await get('/api/me', rae)).person.id;
   env.DB._raw.prepare("INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, issue_date, expiry_date, status) VALUES ('rae-bc', ?, 'wwcc_paid', '123/1', '2024-01-31', '2027-01-31', 'verified')").run(raeId);
   env.DB._raw.prepare("INSERT INTO record_approvals (record_id, org_id, decision, decided_by) VALUES ('rae-bc', 'gsa', 'approved', ?)").run(raeId);
+  env.DB._raw.prepare("INSERT INTO bluecard_links (org_id, person_id, linked_on, linked_by) VALUES ('gsa', ?, '2024-02-01', ?)").run(raeId, raeId);
   const mine = (s) => s.emails.filter((e) => e.to === 'rae@example.com');
 
   let s = await run('2027-01-01');                       // 30 days
@@ -871,7 +872,7 @@ test('a photo can be cropped while waiting, and by SportsVIA; the original is ke
   assert.ok(await env.DOCS.get(row.original_key), 'original upload kept');
   assert.equal((await call(`/api/documents/${doc.id}`, { cookie: p })).headers.get('content-type'), 'image/jpeg');
   // Once it's checked, only SportsVIA can change it
-  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified' });
+  await post(`/api/admin/records/${id}/review`, admin, { decision: 'verified', validityChecked: true });
   assert.equal((await crop(p)).status, 409);
   assert.equal((await crop(admin)).status, 200);
   const again = env.DB._raw.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id);
@@ -920,4 +921,67 @@ test('when someone else opens a document, it shows in the owner’s history', as
   const trail = (await get('/api/records/' + id, p)).trail.filter((t) => t.action === 'document_viewed');
   assert.equal(trail.length, 1);
   assert.equal(trail[0].detail.by, 'sportsvia');
+});
+
+// ---------------------------------------------------------------- QLD Blue Card
+test('Blue Card: validity check, link in the BCS portal, suspension alerts', async () => {
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'Front Desk (BC test)', requirements: [{ level: 'mandatory', rule: 'wwcc_paid' }] })).json();
+  await post('/api/org/gsa/invitations', owner, { email: 'bo@example.com', positionIds: [role.id] });
+  const bo = await signIn('bo@example.com', 'Bo', 'Brown');
+  await post(`/api/memberships/${(await get('/api/me', bo)).invitations[0].id}/accept`, bo, {});
+  const rec = (await (await submit(bo, { qualTypeId: 'wwcc_paid', licenceNumber: '1678458/3', issueDate: '2024-08-20', expiryDate: '2029-08-20' })).json()).id;
+
+  // SportsVIA must tick the validity-checker box for a QLD Blue Card
+  assert.equal((await post(`/api/admin/records/${rec}/review`, admin, { decision: 'verified' })).status, 400);
+  assert.equal((await post(`/api/admin/records/${rec}/review`, admin, { decision: 'verified', validityChecked: true })).status, 200);
+
+  const boNow = async () => (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'bo@example.com');
+  // Approved but not linked: not compliant, waiting on the organisation to link
+  assert.equal((await post(`/api/org/gsa/records/${rec}/approval`, owner, { decision: 'approved' })).status, 200);
+  let m = await boNow();
+  assert.equal(m.overall, 'not_cleared');
+  const q = m.roles[0].blocking[0];
+  assert.equal(q.pendingWith, 'link');
+  assert.equal(q.blueCard.linkedOn, null);
+  const list = await get('/api/org/gsa/bluecard', owner);
+  const row = list.people.find((x) => x.email === 'bo@example.com');
+  assert.equal(row.linkedOn, null);
+  assert.equal(row.card.number, '1678458/3');
+  assert.ok(row.neededBy.includes('Front Desk (BC test)'));
+
+  // Linked: compliant
+  assert.equal((await post(`/api/org/gsa/bluecard/${m.membershipId}/link`, owner, { linkedOn: '2099-01-01' })).status, 400, 'not in the future');
+  assert.equal((await post(`/api/org/gsa/bluecard/${m.membershipId}/link`, owner, {})).status, 200);
+  assert.equal((await boNow()).overall, 'cleared');
+
+  // Suspension: non-compliant straight away, admins and SportsVIA emailed
+  assert.equal((await post(`/api/org/gsa/bluecard/${m.membershipId}/notice`, approver, { kind: 'suspended', noticeDate: '2026-11-30' })).status, 403);
+  const n = await post(`/api/org/gsa/bluecard/${m.membershipId}/notice`, owner, { kind: 'suspended', noticeDate: '2026-11-30' });
+  assert.equal(n.status, 201);
+  m = await boNow();
+  assert.equal(m.overall, 'not_cleared');
+  assert.equal(m.roles[0].blocking[0].blueCard.notice.kind, 'suspended');
+  const mails = env.DB._raw.prepare("SELECT to_email AS toEmail FROM email_log WHERE kind = 'bluecard'").all();
+  assert.ok(mails.some((e) => e.toEmail === 'owner@gsa.example'));
+  assert.ok(mails.some((e) => e.toEmail === 'admin@example.com'));
+  assert.ok(!mails.some((e) => e.toEmail === 'bo@example.com'), 'the card holder isn’t emailed by us');
+  // Bo sees it on their passport for GSA
+  const org = (await get('/api/me', bo)).organisations.find((o) => o.orgId === 'gsa');
+  assert.equal(org.roles[0].requirements[0].blueCard.notice.kind, 'suspended');
+  // SportsVIA sees the notice
+  assert.ok((await get('/api/admin/bluecard-notices', admin)).some((x) => x.person.email === 'bo@example.com' && x.open));
+
+  // Suspension ends: compliant again
+  const nid = (await n.json()).id;
+  assert.equal((await post(`/api/org/gsa/bluecard/notices/${nid}/clear`, owner, { reason: 'ended' })).status, 200);
+  assert.equal((await boNow()).overall, 'cleared');
+  // A cancellation can't be "ended", only corrected if it was a mistake
+  const c = await (await post(`/api/org/gsa/bluecard/${m.membershipId}/notice`, owner, { kind: 'cancelled', noticeDate: '2026-12-01' })).json();
+  assert.equal((await post(`/api/org/gsa/bluecard/notices/${c.id}/clear`, owner, { reason: 'ended' })).status, 400);
+  assert.equal((await boNow()).overall, 'not_cleared');
+  // History keeps both
+  assert.equal((await get('/api/org/gsa/bluecard', owner)).history.filter((h) => h.name === 'Bo Brown').length, 2);
+  // Approving a renewal with "linked" ticked links at the same time
+  assert.equal((await call(`/api/org/gsa/bluecard/${m.membershipId}/link`, { cookie: owner, method: 'DELETE' })).status, 200);
+  assert.equal((await get('/api/org/gsa/bluecard', owner)).people.find((x) => x.email === 'bo@example.com').linkedOn, null);
 });

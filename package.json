@@ -8,5 +8,5 @@
     "seed:sql": "node scripts/seed-sql.js > migrations/0002_seed_gsa.sql && node scripts/build-migrations.js",
     "build:migrations": "node scripts/build-migrations.js"
   },
-  "version": "0.9.0"
+  "version": "0.10.0"
 }

@@ -382,3 +382,10 @@ nav.tabbar[hidden] { display: none; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.04em; }
 .ts-input { font-size: 22px; letter-spacing: 0.25em; text-align: center; }
 .ts-codes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.08); font-size: 15px; text-align: center; }
+
+/* Working with Children Checks by state, Blue Card notices */
+.wwcc-state { margin-bottom: 10px; } .wwcc-state.soon { opacity: 0.6; }
+.wwcc-opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .wwcc-opts .btn { flex: 1 1 140px; text-decoration: none; }
+.check.vc { color: var(--text); font-weight: 600; padding: 10px 12px; border-radius: 14px; background: rgba(76, 195, 255, 0.1); border: 1px solid rgba(76, 195, 255, 0.35); }
+.bc-notices { border: 1px solid rgba(255, 107, 94, 0.5); }
+.bc-n { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }

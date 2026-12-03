@@ -2,12 +2,12 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder } from './reminders.js';
-import { sendEmails, emailReady, invitationEmail } from './email.js';
+import { sendEmails, emailReady, invitationEmail, emailLayout } from './email.js';
 import { readCertificate, flagsFor, compareWithEntered, READS_PER_DAY } from './reader.js';
 import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS } from './structure.js';
 import { ensureMigrated } from './migrate.js';
@@ -186,6 +186,7 @@ async function api(request, env, url) {
       evidenceDocuments: t.evidence_documents, approvedProviders: t.approved_providers,
       needsMembership: t.needs_membership, allowsProvisional: !!t.allows_provisional, note: t.note,
       expiryType: t.expiry_rule.type, expiryYears: t.expiry_rule.years || null, parentName: t.expiry_rule.parent ? cat[t.expiry_rule.parent]?.name || null : null,
+      wwccState: t.wwcc_state || null,
     })).sort((a, b) => a.name.localeCompare(b.name)));
   }
 
@@ -367,8 +368,18 @@ async function api(request, env, url) {
       await audit(db, person.id, 'org_user_set', 'organisation', body.orgId, { email, role: body.role });
       return json({ ok: true });
     }
+    // Blue Card suspensions/cancellations recorded by organisations
+    if (p === '/admin/bluecard-notices' && m === 'GET') {
+      const rows = await all(db, `SELECT n.id, n.kind, n.notice_date, n.note, n.created_at, n.cleared_at, n.clear_note, o.name AS org_name, pe.given_name, pe.family_name, pe.email, pe.id AS person_id
+        FROM bluecard_notices n JOIN organisations o ON o.id = n.org_id JOIN people pe ON pe.id = n.person_id ORDER BY n.created_at DESC LIMIT 100`);
+      const ids = [...new Set(rows.map((r) => r.person_id))];
+      const cards = ids.length ? await all(db, `SELECT r.id, r.person_id, r.status, r.licence_number, r.expiry_date FROM qualification_records r JOIN qualification_types t ON t.id = r.qual_type_id
+        WHERE t.wwcc_state = 'QLD' AND r.status IN ('verified','provisional','submitted') AND r.person_id IN (${ids.map(() => '?').join(',')}) ORDER BY r.created_at DESC`, ...ids) : [];
+      return json(rows.map((r) => ({ id: r.id, kind: r.kind, noticeDate: r.notice_date, note: r.note, at: r.created_at, open: !r.cleared_at, clearNote: r.clear_note, orgName: r.org_name,
+        person: { name: `${r.given_name} ${r.family_name}`.trim(), email: r.email }, card: cards.find((c) => c.person_id === r.person_id) || null })));
+    }
     if (p === '/admin/queue' && m === 'GET') {
-      const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, t.name AS qual_name, t.evidence, t.allows_provisional
+      const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, t.name AS qual_name, t.evidence, t.allows_provisional, t.wwcc_state
         FROM qualification_records r JOIN people p ON p.id = r.person_id JOIN qualification_types t ON t.id = r.qual_type_id
         WHERE r.status = 'submitted' ORDER BY r.created_at`);
       const docs = rows.length ? await all(db, `SELECT id, record_id, filename, content_type, size_bytes FROM documents WHERE record_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id)) : [];
@@ -376,12 +387,15 @@ async function api(request, env, url) {
     }
     if ((match = p.match(/^\/admin\/records\/([^/]+)\/review$/)) && m === 'POST') {
       const body = await request.json();
-      const rec = await first(db, 'SELECT r.*, t.allows_provisional FROM qualification_records r JOIN qualification_types t ON t.id = r.qual_type_id WHERE r.id = ?', match[1]);
+      const rec = await first(db, 'SELECT r.*, t.allows_provisional, t.wwcc_state FROM qualification_records r JOIN qualification_types t ON t.id = r.qual_type_id WHERE r.id = ?', match[1]);
       if (!rec) throw new HttpError(404, 'Not found');
       const decision = body.decision;
       if (!['verified', 'provisional', 'rejected'].includes(decision)) throw new HttpError(400, 'Unknown decision');
       if (decision === 'provisional' && !rec.allows_provisional) throw new HttpError(400, 'This qualification cannot be accepted provisionally');
       if (decision === 'rejected' && !String(body.note || '').trim()) throw new HttpError(400, 'Please say why it was rejected so the person can fix it');
+      // QLD Blue Cards: the reviewer must check the card on the official validity checker first
+      const bcCheck = rec.wwcc_state === 'QLD' && decision !== 'rejected';
+      if (bcCheck && !body.validityChecked) throw new HttpError(400, 'Check the card on the Blue Card Services validity checker first, then tick the box');
       // Verifier may correct dates read from the document
       const fix = {};
       for (const f of ['issue_date', 'expiry_date', 'last_update_date', 'membership_expiry']) {
@@ -390,7 +404,8 @@ async function api(request, env, url) {
       const sets = Object.keys(fix).map((k) => `${k} = ?`);
       await run(db, `UPDATE qualification_records SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')${sets.length ? ', ' + sets.join(', ') : ''} WHERE id = ?`,
         decision, body.note || null, person.id, ...Object.values(fix), rec.id);
-      await audit(db, person.id, decision, 'record', rec.id, { note: body.note || null, corrections: fix });
+      if (bcCheck) await run(db, "UPDATE qualification_records SET validity_checked_at = datetime('now'), validity_checked_by = ? WHERE id = ?", person.id, rec.id);
+      await audit(db, person.id, decision, 'record', rec.id, { note: body.note || null, corrections: fix, ...(bcCheck ? { validityChecked: true } : {}) });
       if (decision === 'rejected') {
         // Organisations that already approved it must be told (alerts come with the organisation app)
         const approvedBy = await all(db, `SELECT DISTINCT org_id FROM record_approvals a WHERE record_id = ? AND decision = 'approved'
@@ -657,6 +672,8 @@ async function orgApi(request, env, person, orgId, p) {
   const today = todayBrisbane();
   // Memberships this person may see: anyone with a role in their part (former
   // members too, for records), or invited to a role there.
+  let bcCache;
+  const orgBlueCard = () => (bcCache ||= loadBlueCard(db, { orgId }));
   let scopeSetCache;
   const scopeSet = async () => {
     if (orgLevel) return null;
@@ -807,7 +824,7 @@ async function orgApi(request, env, person, orgId, p) {
         continue;
       }
       const { records, appts, approvals } = bulk.get(mem.person_id);
-      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today , blueCard: await orgBlueCard() });
       const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
       // Admins of a site, sport or club only see roles held in their part
       const roles = ev.roles.filter((r) => unitInScope(scope, unitOf[r.appointmentId]))
@@ -871,7 +888,7 @@ async function orgApi(request, env, person, orgId, p) {
     const placed = []; // { personId, unitId, status }
     for (const mem of mems) {
       const { records, appts, approvals } = bulk.get(mem.person_id);
-      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today , blueCard: await orgBlueCard() });
       const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
       // A role only waiting on SportsVIA's check (the organisation has approved everything) is counted separately
       for (const r of ev.roles) if (!r.ended) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId],
@@ -1203,7 +1220,7 @@ async function orgApi(request, env, person, orgId, p) {
       const { records, appts, approvals } = bulk.get(mem.person_id);
       // Only roles in this admin's part
       const mine = appts.filter((a) => a.org_id !== orgId || unitInScope(scope, a.unit_id || null));
-      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: mine, today });
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: mine, today , blueCard: await orgBlueCard() });
       const places = Object.fromEntries(mine.filter((a) => a.unit_id).map((a) => [a.id, unitPath(units, a.unit_id)]));
       const msg = manualReminder(env, { org, person: { id: mem.person_id, email: mem.email, given_name: mem.given_name }, ev, sentBy: person.id, places });
       if (msg) msgs.push(msg); else skipped.upToDate++;
@@ -1297,7 +1314,7 @@ async function orgApi(request, env, person, orgId, p) {
     const waiting = [], decided = [];
     for (const mem of mems) {
       const { records, appts, approvals } = bulk.get(mem.person_id);
-      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today });
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today , blueCard: await orgBlueCard() });
       const newest = {};
       for (const r of records) if (r.source !== 'organisation' && ['submitted', 'verified', 'provisional'].includes(r.status) && (!newest[r.qual_type_id] || r.created_at > newest[r.qual_type_id].created_at)) newest[r.qual_type_id] = r;
       // Dates come from the qualification itself, not from this organisation's decision
@@ -1316,6 +1333,7 @@ async function orgApi(request, env, person, orgId, p) {
           sportsviaStatus: r.status, state: stateOf[r.id]?.state || null, expires: stateOf[r.id]?.expires || null,
           neededBy, submittedAt: r.created_at, documentCount: r.document_count,
           decision: latest ? { decision: latest.decision, note: latest.note, at: latest.decided_at } : null,
+          blueCard: isBlueCard(qt) ? { linkedOn: (await orgBlueCard()).linked.get(`${orgId}|${mem.person_id}`) || null, validityCheckedAt: r.validity_checked_at || null } : null,
         };
         (latest ? decided : waiting).push(item);
       }
@@ -1342,6 +1360,133 @@ async function orgApi(request, env, person, orgId, p) {
     await run(db, 'INSERT INTO record_approvals (record_id, org_id, decision, note, decided_by) VALUES (?, ?, ?, ?, ?)',
       rec.id, orgId, body.decision, body.note || null, person.id);
     await audit(db, person.id, 'org_' + body.decision, 'record', rec.id, { orgId, note: body.note || null });
+    // QLD Blue Card: "I've linked them in the Blue Card portal" ticked when approving
+    if (body.decision === 'approved' && body.blueCardLinked && isBlueCard((await loadCatalogue(db))[rec.qual_type_id])) {
+      await linkBlueCard(mem.id, rec.person_id, isDate(body.linkedOn) ? body.linkedOn : today);
+    }
+    return json({ ok: true });
+  }
+
+  // ---- QLD Blue Cards: linking in the Blue Card Services portal, and suspension/cancellation notices ----
+  async function linkBlueCard(membershipId, personId, linkedOn) {
+    if (linkedOn > today) throw new HttpError(400, 'The link date can’t be in the future');
+    await run(db, `INSERT INTO bluecard_links (org_id, person_id, linked_on, linked_by) VALUES (?, ?, ?, ?)
+      ON CONFLICT (org_id, person_id) DO UPDATE SET linked_on = excluded.linked_on, linked_by = excluded.linked_by, created_at = datetime('now'), unlinked_on = NULL, unlinked_by = NULL`,
+      orgId, personId, linkedOn, person.id);
+    await audit(db, person.id, 'bluecard_linked', 'membership', membershipId, { orgId, linkedOn });
+  }
+  const bcMember = async (membershipId) => {
+    const mem = await first(db, `SELECT m.id, m.person_id, m.status, pe.given_name, pe.family_name, pe.email FROM memberships m JOIN people pe ON pe.id = m.person_id
+      WHERE m.id = ? AND m.org_id = ?`, membershipId, orgId);
+    if (!mem) throw new HttpError(404, 'Not found');
+    await needMember(mem.id);
+    return mem;
+  };
+
+  // Everyone whose roles here need a QLD Blue Card (or who holds one), with link status and notices
+  if (p === '/bluecard' && m === 'GET') {
+    const inScope = await scopeSet();
+    const mems = (await all(db, `SELECT m.id, m.person_id, m.status, pe.given_name, pe.family_name, pe.email, pe.public_id FROM memberships m JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status IN ('active','ended')`, orgId)).filter((x) => !inScope || inScope.has(x.id));
+    const catalogue = await loadCatalogue(db);
+    const bcTypes = new Set(Object.values(catalogue).filter(isBlueCard).map((t) => t.id));
+    const active = mems.filter((x) => x.status === 'active');
+    const bulk = await loadPeopleBulk(db, active.map((x) => x.person_id), today);
+    const bc = await orgBlueCard();
+    const links = Object.fromEntries((await all(db, 'SELECT person_id, linked_on, unlinked_on FROM bluecard_links WHERE org_id = ?', orgId)).map((l) => [l.person_id, l]));
+    const notices = await all(db, `SELECT n.*, r.given_name || ' ' || r.family_name AS reported_name FROM bluecard_notices n LEFT JOIN people r ON r.id = n.reported_by WHERE n.org_id = ? ORDER BY n.created_at DESC`, orgId);
+    const people = [];
+    for (const mem of active) {
+      const { records, appts, approvals } = bulk.get(mem.person_id);
+      const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today, blueCard: bc });
+      const needs = ev.roles.filter((r) => !r.ended && r.requirements.some((q) => q.level === 'mandatory' && q.blueCard)).map((r) => r.positionName);
+      const cards = records.filter((r) => bcTypes.has(r.qual_type_id) && !['withdrawn'].includes(r.status)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+      if (!needs.length && !cards.length && !links[mem.person_id]) continue;
+      const card = cards[0];
+      const q = ev.roles.flatMap((r) => r.requirements).find((x) => x.blueCard);
+      people.push({
+        membershipId: mem.id, name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id, neededBy: [...new Set(needs)],
+        card: card ? { recordId: card.id, number: card.licence_number, expiryDate: card.expiry_date, sportsviaStatus: card.status, approved: ev.latest[card.id]?.decision || null, type: catalogue[card.qual_type_id]?.name } : null,
+        result: q?.result || null, linkedOn: links[mem.person_id]?.unlinked_on ? null : links[mem.person_id]?.linked_on || null,
+        notice: notices.find((n) => n.person_id === mem.person_id && !n.cleared_at) ? (({ id, kind, notice_date }) => ({ id, kind, noticeDate: notice_date }))(notices.find((n) => n.person_id === mem.person_id && !n.cleared_at)) : null,
+      });
+    }
+    // Former members still linked: remind to de-link
+    const former = mems.filter((x) => x.status === 'ended' && links[x.person_id] && !links[x.person_id].unlinked_on)
+      .map((x) => ({ membershipId: x.id, name: `${x.given_name} ${x.family_name}`.trim(), email: x.email, linkedOn: links[x.person_id].linked_on }));
+    const names = Object.fromEntries(mems.map((x) => [x.person_id, `${x.given_name} ${x.family_name}`.trim()]));
+    return json({
+      people: people.sort((a, b) => a.name.localeCompare(b.name)), former,
+      history: notices.filter((n) => names[n.person_id]).map((n) => ({ id: n.id, name: names[n.person_id], kind: n.kind, noticeDate: n.notice_date, note: n.note, reportedBy: n.reported_name, at: n.created_at, clearedAt: n.cleared_at, clearNote: n.clear_note })),
+    });
+  }
+  if ((match = p.match(/^\/bluecard\/([^/]+)\/link$/))) {
+    needManage();
+    const mem = await bcMember(match[1]);
+    if (m === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      await linkBlueCard(mem.id, mem.person_id, isDate(body.linkedOn) ? body.linkedOn : today);
+      return json({ ok: true });
+    }
+    if (m === 'DELETE') {
+      const r = await run(db, 'UPDATE bluecard_links SET unlinked_on = ?, unlinked_by = ? WHERE org_id = ? AND person_id = ? AND unlinked_on IS NULL', today, person.id, orgId, mem.person_id);
+      if (!r.meta.changes) throw new HttpError(404, 'They aren’t marked as linked');
+      await audit(db, person.id, 'bluecard_delinked', 'membership', mem.id, { orgId });
+      return json({ ok: true });
+    }
+  }
+  if ((match = p.match(/^\/bluecard\/([^/]+)\/notice$/)) && m === 'POST') {
+    needManage();
+    const mem = await bcMember(match[1]);
+    if (mem.status !== 'active') throw new HttpError(400, 'They no longer work with you');
+    const body = await request.json();
+    if (!['suspended', 'cancelled'].includes(body.kind)) throw new HttpError(400, 'Choose suspended or cancelled');
+    if (!isDate(body.noticeDate) || body.noticeDate > today) throw new HttpError(400, 'Enter the date on the notice');
+    const open = await first(db, 'SELECT id, kind FROM bluecard_notices WHERE org_id = ? AND person_id = ? AND cleared_at IS NULL', orgId, mem.person_id);
+    if (open && !(open.kind === 'suspended' && body.kind === 'cancelled')) throw new HttpError(409, 'There’s already an open notice for them');
+    const id = newId();
+    const stmts = [];
+    if (open) stmts.push(db.prepare("UPDATE bluecard_notices SET cleared_at = datetime('now'), cleared_by = ?, clear_note = 'Replaced by a cancellation' WHERE id = ?").bind(person.id, open.id));
+    stmts.push(db.prepare('INSERT INTO bluecard_notices (id, org_id, person_id, kind, notice_date, note, reported_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, orgId, mem.person_id, body.kind, body.noticeDate, String(body.note || '').trim().slice(0, 500) || null, person.id));
+    await db.batch(stmts);
+    await audit(db, person.id, 'bluecard_notice', 'membership', mem.id, { orgId, kind: body.kind, noticeDate: body.noticeDate });
+    // Alert now: this organisation's admins who look after them, and SportsVIA
+    const memUnits = (await all(db, 'SELECT unit_id FROM appointments WHERE membership_id = ? AND (end_date IS NULL OR end_date > ?)', mem.id, today)).map((x) => x.unit_id);
+    const team = await all(db, `SELECT u.unit_id, pe.id, pe.email, pe.given_name FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = ? AND u.role IN ('owner','admin') AND pe.email != ''`, orgId);
+    const who = team.filter((t) => !t.unit_id || memUnits.some((uid) => uid && subtree(units, t.unit_id).has(uid)));
+    const admins = await all(db, "SELECT id, email, given_name FROM people WHERE is_platform_admin = 1 AND email != ''");
+    for (const e of String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean)) if (!admins.some((a) => a.email === e)) admins.push({ id: null, email: e, given_name: '' });
+    const name = `${mem.given_name} ${mem.family_name}`.trim();
+    const word = body.kind === 'suspended' ? 'suspended' : 'cancelled';
+    const msgs = [], seen = new Set();
+    for (const [r, forSportsVIA] of [...who.map((x) => [x, false]), ...admins.map((x) => [x, true])]) {
+      if (seen.has(r.email)) continue;
+      seen.add(r.email);
+      const { html, text } = emailLayout(env, {
+        heading: `Blue Card ${word}: ${name}`,
+        intro: forSportsVIA
+          ? `${org.name} has recorded a Blue Card Services notice: ${name}’s Blue Card was ${word} on ${body.noticeDate.split('-').reverse().join('/')}. Please review their Blue Card record in SportsVIA.`
+          : `${name}’s Blue Card was ${word} (notice dated ${body.noticeDate.split('-').reverse().join('/')}), as recorded in SportsVIA by ${person.given_name || 'an admin'}. They must not do child-related work${body.kind === 'suspended' ? ' while the suspension is in place' : ''}. They now show as non-compliant for roles that need a Blue Card.`,
+        items: [], button: { label: forSportsVIA ? 'Open SportsVIA' : 'Open the organisation portal', path: forSportsVIA ? '/#/admin' : '/org/#/bluecard' },
+        footer: 'This is confidential. Please don’t forward it.',
+      });
+      msgs.push({ to: r.email, personId: r.id || null, orgId, kind: 'bluecard', subject: `Blue Card ${word}: ${name} (${org.name})`, html, text, items: [{ name: `Blue Card ${word}` }], sentBy: person.id });
+    }
+    await sendEmails(env, msgs);
+    return json({ id, alerted: msgs.length, emailReady: emailReady(env) }, 201);
+  }
+  if ((match = p.match(/^\/bluecard\/notices\/([^/]+)\/clear$/)) && m === 'POST') {
+    needManage();
+    const n = await first(db, 'SELECT n.*, m.id AS membership_id FROM bluecard_notices n JOIN memberships m ON m.person_id = n.person_id AND m.org_id = n.org_id WHERE n.id = ? AND n.org_id = ? AND n.cleared_at IS NULL', match[1], orgId);
+    if (!n) throw new HttpError(404, 'Not found');
+    await needMember(n.membership_id);
+    const body = await request.json().catch(() => ({}));
+    const reason = { ended: 'Suspension ended: card continued', error: 'Recorded in error' }[body.reason];
+    if (!reason) throw new HttpError(400, 'Choose why');
+    if (body.reason === 'ended' && n.kind !== 'suspended') throw new HttpError(400, 'A cancelled card doesn’t come back. They need to apply for a new one.');
+    await run(db, "UPDATE bluecard_notices SET cleared_at = datetime('now'), cleared_by = ?, clear_note = ? WHERE id = ?", person.id, reason + (body.note ? `: ${String(body.note).slice(0, 300)}` : ''), n.id);
+    await audit(db, person.id, 'bluecard_notice_cleared', 'membership', n.membership_id, { orgId, reason: body.reason });
     return json({ ok: true });
   }
 

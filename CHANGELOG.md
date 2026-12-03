@@ -4,6 +4,35 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.10 – 4 December 2026
+Queensland Blue Cards.
+- **Blue Cards page** (organisation portal): everyone whose roles need a QLD
+  Blue Card, with card number, expiry and status: Linked, Not linked yet,
+  Suspended or Cancelled. Includes people who've left but are still linked
+  ("Remember to de-link"), and the history of notices.
+- **Linking:** a Blue Card only counts as compliant once the organisation marks
+  the person as linked in the Blue Card Services Organisation Portal (No card.
+  No link. No start.). Mark as linked from the Blue Cards page, or tick "I've
+  linked them" when approving the card. Removing someone reminds you to de-link.
+- **Suspension/cancellation notices:** organisation admins record a notice from
+  Blue Card Services. The person is non-compliant at that organisation straight
+  away; the organisation's admins who look after them and SportsVIA are emailed.
+  Suspensions can be closed when Blue Card Services ends them; cancellations
+  only if recorded by mistake. Seen only by that organisation's admins,
+  SportsVIA and the card holder.
+- **SportsVIA reviewers** must tick "I checked this card on the Blue Card
+  Services validity checker" to verify a QLD Blue Card. Organisations see when
+  it was checked. Open notices show at the top of the verification queue.
+- **"What's the Blue Card portal?"** pop-up explains the portal, why linking is
+  required in Queensland, and how SportsVIA fits in, with links to the portal,
+  qld.gov.au and the validity checker.
+- **Working with Children Check by state:** staff choose the state that issued
+  their check. Queensland (Blue Card, paid or volunteer) is available; other
+  states are listed as coming soon.
+- **Fixed:** the organisation Approvals page showed "ap.find is not a function"
+  since v0.8.2.
+- Privacy policy: Blue Card notices and links, and document-view history.
+
 ## v0.9 – 4 December 2026
 Security.
 - **Two-step sign-in for SportsVIA admins.** Admin powers (verification queue,

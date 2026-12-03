@@ -4,7 +4,7 @@
 // on the day it expires, then every 3 days while a role still requires it.
 // Organisation admins: a summary of expired (and, if they choose, soon-expiring)
 // qualifications for the people they look after, daily, weekly or never.
-import { all, loadCatalogue, loadPeopleBulk, evaluateForOrg } from './data.js';
+import { all, loadCatalogue, loadPeopleBulk, evaluateForOrg, loadBlueCard } from './data.js';
 import { evaluatePerson, daysBetween } from './engine.js';
 import { loadUnitsFor, subtree, unitInScope } from './structure.js';
 import { sendEmails, emailLayout } from './email.js';
@@ -110,13 +110,14 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
         WHERE u.role IN ('owner','admin') AND pe.email != '' AND u.org_id IN (${ids.map(() => '?').join(',')})`, ...ids);
       const bulk = await loadPeopleBulk(db, mems.map((m) => m.person_id), today);
       const allUnits = await loadUnitsFor(db, ids);
+      const blueCard = await loadBlueCard(db, { orgIds: ids });
       for (const org of orgs) {
         const units = allUnits.filter((u) => u.org_id === org.id);
         // Problems per person, with the place of each role
         const rows = [];
         for (const mem of mems.filter((x) => x.org_id === org.id)) {
           const { records, appts, approvals } = bulk.get(mem.person_id);
-          const ev = evaluateForOrg({ orgId: org.id, catalogue, records, approvals, appointments: appts, today });
+          const ev = evaluateForOrg({ orgId: org.id, catalogue, records, approvals, appointments: appts, today, blueCard });
           const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
           for (const role of ev.roles) for (const q of role.requirements.filter((x) => x.level === 'mandatory')) {
             const expired = q.result === 'expired';
