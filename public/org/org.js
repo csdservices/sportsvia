@@ -27,24 +27,54 @@ async function start() {
   }
   orgId = localStorage.getItem('sv_org') && orgs.some((o) => o.id === localStorage.getItem('sv_org')) ? localStorage.getItem('sv_org') : orgs[0].id;
   window.addEventListener('hashchange', render);
+  applyBrand();
   render();
 }
 
+// ------------------------------------------------------------ branding
+// The organisation's colour drives buttons, links and highlights. Compliance colours
+// (green / amber / red) never change, so status always reads the same.
+const DEFAULT_ACCENT = '#c8f55a';
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const mix = (c, w, t) => c.map((v, i) => Math.round(v + (w[i] - v) * t));
+const hex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+function palette(accent) {
+  const a = rgb(accent || DEFAULT_ACCENT), bg = [14, 30, 21];
+  let text = a; // lighten until readable on the dark background
+  for (let t = 0.1; contrast(text, bg) < 4.5 && t <= 1; t += 0.1) text = mix(a, [255, 255, 255], t);
+  const ink = contrast(a, [11, 26, 16]) >= contrast(a, [255, 255, 255]) ? '#0b1a10' : '#ffffff';
+  return { accent: hex(a), light: hex(mix(a, [255, 255, 255], 0.55)), text: hex(text), ink, glow: `rgba(${a.join(',')},0.35)`, soft: `rgba(${a.join(',')},0.16)` };
+}
+function applyBrand(accent = currentOrg()?.accent) {
+  const p = palette(accent), r = document.documentElement.style;
+  r.setProperty('--accent', p.accent); r.setProperty('--accent-light', p.light); r.setProperty('--accent-text', p.text);
+  r.setProperty('--accent-ink', p.ink); r.setProperty('--accent-glow', p.glow); r.setProperty('--accent-soft', p.soft);
+  r.setProperty('--ok', p.text);
+  document.title = `${currentOrg()?.name || 'SportsVIA'} · Staff compliance`;
+}
+const currentOrg = () => orgs.find((o) => o.id === orgId);
+
 function shell(content, active) {
-  const nav = [['overview', 'Overview'], ['members', 'Members'], ['approvals', 'Approvals'], ['reports', 'Reports']];
+  const nav = [['overview', 'Overview'], ['members', 'Members'], ['approvals', 'Approvals'], ['roles', 'Roles'], ['reports', 'Reports'], ['settings', 'Branding']];
+  const o = currentOrg();
+  const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
     <aside class="glass side" aria-label="Organisation menu">
-      <div class="brand"><span>${check}</span>SportsVIA</div>
-      ${orgs.length > 1 ? `<label class="sr" for="orgsel">Organisation</label><select id="orgsel">${orgs.map((o) => `<option value="${esc(o.id)}" ${o.id === orgId ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`
-        : `<div style="padding:4px 8px 14px;font-weight:700">${esc(orgs[0].name)}</div>`}
-      ${nav.map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
+      <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
+        <div class="org-name">${esc(o.name)}</div></div>
+      ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : '!'} ${esc(comp.word)}</a>` : ''}
+      ${orgs.length > 1 ? `<label class="sr" for="orgsel">Switch organisation</label><select id="orgsel">${orgs.map((x) => `<option value="${esc(x.id)}" ${x.id === orgId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+      ${nav.filter(([id]) => !['roles', 'settings'].includes(id) || canManage() || id === 'roles').map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}</a>`).join('')}
       <a class="nav" href="/" style="margin-top:16px">My passport</a>
-      <div class="small" style="color:var(--faint);padding:14px 12px 0" id="ver"></div>
+      <div class="powered"><span>${check}</span> Powered by SportsVIA</div>
+      <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>`;
-  fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `SportsVIA for organisations · v${c.version}`; }).catch(() => {});
+  fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `v${c.version}`; }).catch(() => {});
   const os = document.getElementById('orgsel');
-  if (os) os.onchange = () => { orgId = os.value; localStorage.setItem('sv_org', orgId); options = null; cache = {}; sel.people.clear(); sel.quals.clear(); render(); };
+  if (os) os.onchange = () => { orgId = os.value; localStorage.setItem('sv_org', orgId); options = null; cache = {}; applyBrand(); sel.people.clear(); sel.quals.clear(); render(); };
 }
 
 let cache = {};
@@ -59,16 +89,18 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'members', 'approvals', 'reports'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'members', 'approvals', 'roles', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   shell('<div class="spinner"></div>', page);
   try {
     if (page === 'reports') {
       if (!options) options = await (await api(`/org/${encodeURIComponent(orgId)}/report-options`)).json();
-      load('approvals').then(() => shell(document.querySelector('main').innerHTML, page)).catch(() => {});
+      Promise.all([load('approvals'), load('members')]).then(() => { shell('', page); drawReports(); }).catch(() => {});
       return drawReports();
     }
+    if (page === 'settings') { await load('members').catch(() => {}); shell('', page); return drawSettings(); }
     const [members, approvals] = await Promise.all([load('members'), load('approvals')]);
     shell('', page);
+    if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
     if (page === 'members') { await load('positions'); drawMembers(members); }
     if (page === 'approvals') drawApprovals(approvals);
@@ -125,6 +157,23 @@ function flash(text, tone = 'ok') {
   document.body.appendChild(t); setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3100);
 }
 
+// ------------------------------------------------------------ compliance
+// Organisation is compliant when everyone holding a role is cleared for all of their roles.
+const initialsOf = (name) => String(name || '?').replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const COMPLIANCE = {
+  cleared: ['ok', 'Compliant'], cleared_due_soon: ['warn', 'Compliant · due soon'], not_cleared: ['bad', 'Non-compliant'],
+  partly_cleared: ['bad', 'Non-compliant'], no_roles: ['none', 'No role'],
+};
+function orgCompliance(members) {
+  const withRoles = members.filter((m) => m.status === 'active' && m.overall !== 'no_roles');
+  const non = withRoles.filter((m) => ['not_cleared', 'partly_cleared'].includes(m.overall));
+  const due = withRoles.filter((m) => m.overall === 'cleared_due_soon');
+  if (!withRoles.length) return { tone: 'none', word: 'Nothing to check yet', sub: 'Compliance shows once people accept their roles.', total: 0, non: 0, pct: null };
+  const pct = Math.round(((withRoles.length - non.length) / withRoles.length) * 100);
+  if (non.length) return { tone: 'bad', word: 'Non-compliant', sub: `${non.length} of ${withRoles.length} ${withRoles.length === 1 ? 'person isn’t' : 'people aren’t'} cleared for their roles`, total: withRoles.length, non: non.length, pct };
+  return { tone: 'ok', word: 'Compliant', sub: due.length ? `Everyone is cleared · ${due.length} due for renewal soon` : `All ${withRoles.length} ${withRoles.length === 1 ? 'person is' : 'people are'} cleared for their roles`, total: withRoles.length, non: 0, pct };
+}
+
 // ------------------------------------------------------------ overview
 function drawOverview(members, approvals) {
   const active = members.filter((m) => m.status === 'active'), invited = members.filter((m) => m.status === 'invited');
@@ -133,17 +182,21 @@ function drawOverview(members, approvals) {
   const dueSoon = active.filter((m) => m.overall === 'cleared_due_soon');
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
-    <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(orgs.find((o) => o.id === orgId)?.name || '')} · as of today</span></div>
+    <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().name)} · as of today</span></div>
+    ${(() => { const c = orgCompliance(members); return `<section class="comp-banner ${c.tone}" role="status">
+      <span class="comp-badge">${c.tone === 'ok' ? svg('ok', 40, 3) : c.tone === 'bad' ? svg('x', 38, 3) : svg('info', 38, 2.4)}</span>
+      <div class="grow"><div class="comp-word">${esc(c.word.toUpperCase())}</div><div class="comp-sub">${esc(c.sub)}</div></div>
+      ${c.pct !== null ? `<div class="comp-pct"><div class="n">${c.pct}%</div><div class="l">cleared</div></div>` : ''}</section>`; })()}
     <div class="tiles">
-      ${tile(cleared.length, 'Cleared', 'ok', '#/members')}
-      ${tile(notCleared.length, 'Not cleared', notCleared.length ? 'bad' : 'none', '#/members')}
+      ${tile(cleared.length, 'Compliant', 'ok', '#/members')}
+      ${tile(notCleared.length, 'Non-compliant', notCleared.length ? 'bad' : 'none', '#/members')}
       ${tile(approvals.waiting.length, 'Waiting for your approval', approvals.waiting.length ? 'warn' : 'none', '#/approvals')}
       ${tile(invited.length, 'Invitations not yet accepted', 'none', '#/members')}
     </div>
     <div class="cols" style="margin-top:16px">
-      <section class="glass panel"><h2>Not cleared</h2>
+      <section class="glass panel"><h2>Non-compliant</h2>
         ${notCleared.length ? `<ul class="olist">${notCleared.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
-          <div class="meta">${esc(m.roles.filter((r) => r.status === 'not_cleared').map((r) => `${r.positionName}: ${r.blocking.map((q) => `${q.label} ${reqText(q)}`).join('; ')}`).join(' · '))}</div></div>${pill('bad', 'Not cleared')}</button></li>`).join('')}</ul>`
+          <div class="meta">${esc(m.roles.filter((r) => r.status === 'not_cleared').map((r) => `${r.positionName}: ${r.blocking.map((q) => `${q.label} ${reqText(q)}`).join('; ')}`).join(' · '))}</div></div>${pill('bad', 'Non-compliant')}</button></li>`).join('')}</ul>`
           : `<p class="muted small">Everyone with a role is cleared.</p>`}
       </section>
       <section class="glass panel"><h2>Due soon</h2>
@@ -169,13 +222,13 @@ function drawMembers(members) {
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
-        ${[['all', 'Everyone'], ['not', 'Not cleared'], ['ok', 'Cleared'], ['invited', 'Invited']].map(([v, l]) => `<option value="${v}" ${mfilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}
+        ${[['all', 'Everyone'], ['not', 'Non-compliant'], ['ok', 'Compliant'], ['invited', 'Invited']].map(([v, l]) => `<option value="${v}" ${mfilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
     </div>
     <section class="glass panel" style="padding:6px 8px">
-      <table class="otable"><thead><tr><th>Name</th><th>Roles</th><th>Status</th><th class="hide-sm">Contact</th></tr></thead><tbody>
+      <table class="otable"><thead><tr><th>Name</th><th>Roles</th><th>Compliance</th><th class="hide-sm">Contact</th></tr></thead><tbody>
       ${list.map((m) => {
-        const [tone, label] = m.status === 'invited' ? ['info', 'Invited'] : OVERALL[m.overall] || ['none', m.overall];
+        const [tone, label] = m.status === 'invited' ? ['info', 'Invited'] : COMPLIANCE[m.overall] || ['none', m.overall];
         return `<tr data-m="${esc(m.membershipId)}" tabindex="0"><td><div class="title">${esc(m.name || m.email)}</div>${m.publicId ? `<div class="meta">${esc(m.publicId)}</div>` : ''}</td>
           <td>${m.status === 'invited' ? '<span class="meta">Waiting for them to accept</span>' : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${ROLE[r.status][0]}"></span>${esc(r.positionName)}</div>`).join('') || '<span class="meta">No role</span>')}</td>
           <td>${pill(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
@@ -245,7 +298,7 @@ function memberDrawer(m) {
   const d = modal(`
     <div class="dhead"><span class="oavatar">${esc((m.name || '?').split(' ').map((x) => x[0]).join('').slice(0, 2))}</span>
       <div><h2 style="margin:0">${esc(m.name)}</h2><div class="meta">${esc([m.publicId, m.email, m.phone].filter(Boolean).join(' · '))}</div></div></div>
-    <div style="margin-top:12px">${pill(...(OVERALL[m.overall] || ['none', m.overall]))}</div>
+    <div style="margin-top:12px">${pill(...(COMPLIANCE[m.overall] || ['none', m.overall]))}</div>
     <h3>Roles</h3>
     ${roles.map((r) => `<div class="rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.department || '')}</div></div>${pill(...ROLE[r.status])}
         ${canManage() ? `<button class="link" data-end="${esc(r.appointmentId)}" data-name="${esc(r.positionName)}">End role</button>` : ''}</div>
@@ -476,4 +529,229 @@ async function generate() {
     out.innerHTML = `<div class="notice" style="margin-top:14px">Your report has downloaded. <a href="${url}" download="${esc(name)}">Download again</a> · <a href="${url}" target="_blank" rel="noopener">Open</a></div>`;
   } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   btn.disabled = false; btn.textContent = 'Download PDF';
+}
+
+// ------------------------------------------------------------ branding settings
+const SWATCHES = ['#c8f55a', '#2f9e44', '#12b5a6', '#1e66f5', '#3b2fc9', '#7b3fe4', '#d6336c', '#e8590c', '#f2b705', '#0b3d91', '#8b1a1a', '#1f2937'];
+function drawSettings() {
+  const o = currentOrg();
+  let accent = o.accent || DEFAULT_ACCENT, logoFile = null, removeLogo = false;
+  const main = document.querySelector('main');
+  if (!canManage()) { main.innerHTML = `<div class="page-head"><h1>Branding</h1></div><div class="glass soon-card"><p class="muted">Only organisation owners and admins can change branding.</p></div>`; return; }
+  main.innerHTML = `
+    <div class="page-head"><h1>Branding</h1><span class="muted small">Make the portal yours. Your logo and colour appear for everyone in your team, and your logo shows on staff passports.</span></div>
+    <div class="cols">
+      <section class="glass panel">
+        <h2>Logo</h2>
+        <p class="small muted">A square or wide logo works best. PNG with a transparent background is ideal. Up to 1 MB.</p>
+        <div class="logo-drop"><div id="logoprev" class="logo-prev"></div>
+          <div class="row-btns" style="justify-content:flex-start;margin:0"><label class="btn ghost" style="cursor:pointer">Choose image<input type="file" id="logofile" accept="image/png,image/jpeg,image/webp" hidden></label>
+          <button class="btn ghost" id="logorm" ${o.logoUrl ? '' : 'hidden'}>Remove</button></div></div>
+        <h2 style="margin-top:22px">Accent colour</h2>
+        <p class="small muted">Used for buttons, links and highlights. Compliance colours stay green, amber and red so status always reads the same.</p>
+        <div class="swatches">${SWATCHES.map((c) => `<button class="sw" data-c="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}
+          <label class="sw custom" title="Custom colour" aria-label="Custom colour"><input type="color" id="custom" value="${esc(accent)}">+</label></div>
+        <div class="small muted" style="margin-top:8px">Selected: <b id="hexout"></b> · <button class="link" id="reset">Use SportsVIA green</button></div>
+      </section>
+      <section class="glass panel"><h2>Preview</h2>
+        <div class="preview" id="preview"></div>
+      </section>
+    </div>
+    <section class="glass summary"><div class="grow"><div class="big">Save your branding</div><div class="small muted">Changes apply straight away for everyone in your team.</div></div>
+      <button class="btn" id="savebrand">Save</button></section>`;
+  const draw = () => {
+    const p = palette(accent);
+    document.getElementById('hexout').textContent = accent.toUpperCase();
+    for (const b of main.querySelectorAll('.sw[data-c]')) b.classList.toggle('on', b.dataset.c === accent);
+    const logoSrc = removeLogo ? null : logoFile ? URL.createObjectURL(logoFile) : o.logoUrl;
+    document.getElementById('logoprev').innerHTML = logoSrc ? `<img src="${esc(logoSrc)}" alt="Your logo">` : `<span class="org-mono big">${esc(initialsOf(o.name))}</span>`;
+    document.getElementById('logorm').hidden = !logoSrc;
+    document.getElementById('preview').innerHTML = `
+      <div class="pv" style="--accent:${p.accent};--accent-light:${p.light};--accent-text:${p.text};--accent-ink:${p.ink};--accent-glow:${p.glow};--accent-soft:${p.soft}">
+        <div class="pv-side"><div class="org-brand">${logoSrc ? `<img src="${esc(logoSrc)}" class="org-logo" alt="">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}<div class="org-name">${esc(o.name)}</div></div>
+          <div class="nav on">Overview</div><div class="nav">Members</div><div class="nav">Approvals</div></div>
+        <div class="pv-main"><div class="comp-banner ok mini"><span class="comp-badge">${svg('ok', 22, 3)}</span><div><div class="comp-word">COMPLIANT</div></div></div>
+          <button class="btn" tabindex="-1">Invite someone</button> <a style="color:${p.text};font-weight:700;font-size:13px">A link</a></div></div>`;
+  };
+  draw();
+  for (const b of main.querySelectorAll('.sw[data-c]')) b.onclick = () => { accent = b.dataset.c; draw(); };
+  document.getElementById('custom').oninput = (e) => { accent = e.target.value; draw(); };
+  document.getElementById('reset').onclick = () => { accent = DEFAULT_ACCENT; draw(); };
+  document.getElementById('logofile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { logoFile = await shrinkLogo(f); removeLogo = false; draw(); } catch (err) { flash(err.message, 'bad'); }
+  };
+  document.getElementById('logorm').onclick = () => { logoFile = null; removeLogo = true; draw(); };
+  document.getElementById('savebrand').onclick = async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true;
+    try {
+      await api(`/org/${encodeURIComponent(orgId)}/settings`, { method: 'POST', body: JSON.stringify({ accent: accent === DEFAULT_ACCENT ? null : accent }) });
+      if (logoFile) {
+        const fd = new FormData(); fd.append('logo', logoFile, 'logo.png');
+        const res = await fetch(`/api/org/${encodeURIComponent(orgId)}/logo`, { method: 'POST', body: fd, credentials: 'same-origin' });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Logo upload failed');
+      } else if (removeLogo && o.logoUrl) await api(`/org/${encodeURIComponent(orgId)}/logo`, { method: 'DELETE' });
+      orgs = await (await api('/my-organisations')).json();
+      applyBrand(); flash('Branding saved'); render();
+    } catch (err) { flash(err.message, 'bad'); btn.disabled = false; }
+  };
+}
+// Resize to at most 512px and save as PNG, keeping transparency
+async function shrinkLogo(file) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Please choose a PNG, JPEG or WebP image');
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 512 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  if (blob.size > 1024 * 1024) throw new Error('That image is too large even after resizing');
+  return blob;
+}
+
+// ------------------------------------------------------------ roles
+function ruleLabel(rule, catalogue) {
+  const n = (id) => catalogue.find((q) => q.id === id)?.name || id;
+  if (typeof rule === 'string') return n(rule);
+  if (rule.any_of) return 'Any one of: ' + rule.any_of.map(n).join(' / ');
+  if (rule.when === 'once_employed') return n(rule.qual);
+  if (rule.free_text) return rule.free_text;
+  return '?';
+}
+function drawRoles(roles, catalogue, requests) {
+  const active = roles.filter((r) => r.active), archived = roles.filter((r) => !r.active);
+  const depts = {};
+  for (const r of active) (depts[r.department] ||= []).push(r);
+  const main = document.querySelector('main');
+  main.innerHTML = `
+    <div class="page-head"><h1>Roles</h1>${canManage() ? '<button class="btn" id="newrole">New role</button>' : ''}</div>
+    <p class="small muted" style="margin:-6px 0 14px">Each role lists the qualifications people need. Choose from the SportsVIA qualification list. If one is missing, request it and SportsVIA will add it so it’s checked the same way everywhere.</p>
+    ${Object.entries(depts).map(([d, list]) => `<section class="glass panel" style="margin-bottom:14px"><h2>${esc(d)}</h2>
+      <ul class="olist">${list.map((r) => {
+        const req = r.requirements.filter((q) => q.level === 'mandatory').length, des = r.requirements.length - req;
+        return `<li><button class="orow" data-role="${esc(r.id)}"><div class="grow"><div class="title">${esc(r.name)}</div>
+          <div class="meta">${req} required${des ? ` · ${des} desired` : ''} · ${esc(r.requirements.filter((q) => q.level === 'mandatory').slice(0, 4).map((q) => ruleLabel(q.rule, catalogue)).join(', '))}${req > 4 ? '…' : ''}</div></div>
+          <span class="meta">${r.holders} ${r.holders === 1 ? 'person' : 'people'}</span></button></li>`;
+      }).join('')}</ul></section>`).join('') || '<div class="glass soon-card"><p class="muted">No roles yet. Create your first role to start inviting people.</p></div>'}
+    ${archived.length ? `<details class="glass panel" style="margin-bottom:14px"><summary class="title" style="cursor:pointer">Archived roles (${archived.length})</summary>
+      <ul class="olist">${archived.map((r) => `<li><button class="orow" data-role="${esc(r.id)}"><div class="grow"><div class="title">${esc(r.name)}</div><div class="meta">${esc(r.department)}</div></div><span class="tag">ARCHIVED</span></button></li>`).join('')}</ul></details>` : ''}
+    <section class="glass panel" id="requests"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Qualification requests</h2>
+      ${canManage() ? '<button class="btn ghost" id="newreq">Request a qualification</button>' : ''}</div>
+      ${requests.length ? `<ul class="olist">${requests.map((q) => `<li class="orow" style="cursor:default"><div class="grow"><div class="title">${esc(q.name)}</div>
+        <div class="meta">${esc([q.details, `Requested by ${q.requestedBy} on ${dmy(q.createdAt)}`].filter(Boolean).join(' · '))}</div>
+        ${q.response ? `<div class="small" style="margin-top:4px">SportsVIA: ${esc(q.response)}</div>` : ''}</div>
+        ${pill({ open: 'info', added: 'ok', declined: 'bad' }[q.status], { open: 'With SportsVIA', added: 'Added', declined: 'Declined' }[q.status])}</li>`).join('')}</ul>`
+        : '<p class="small muted">Need a qualification that isn’t on the list? Request it here.</p>'}
+    </section>`;
+  document.getElementById('newrole')?.addEventListener('click', () => roleEditor(null, roles, catalogue));
+  document.getElementById('newreq')?.addEventListener('click', () => requestForm());
+  for (const b of main.querySelectorAll('[data-role]')) b.onclick = () => roleEditor(roles.find((r) => r.id === b.dataset.role), roles, catalogue);
+}
+function requestForm(prefill = '') {
+  const d = modal(`<h2>Request a qualification</h2>
+    <p class="muted small">SportsVIA adds every qualification centrally, with its expiry rules and what evidence to upload, so it’s checked the same way for everyone. We’ll let you know here when it’s added.</p>
+    <form id="rq">
+      <label class="field">Qualification name<input name="name" required maxlength="120" value="${esc(prefill)}" placeholder="e.g. Bronze Medallion"></label>
+      <label class="field">Details <span class="hint">optional</span><textarea name="details" rows="4" maxlength="1000" placeholder="Who issues it, unit code, how long it lasts, a link to more information"></textarea></label>
+      <button class="btn block" style="margin-top:14px">Send request</button><div id="rqout"></div>
+    </form>`);
+  const f = d.querySelector('#rq'); f.name.focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/org/${encodeURIComponent(orgId)}/qualification-requests`, { method: 'POST', body: JSON.stringify({ name: f.name.value, details: f.details.value }) });
+      delete cache['qualification-requests']; flash('Request sent to SportsVIA'); closeDrawer(); if (location.hash === '#/roles') render(); else location.hash = '#/roles';
+    } catch (err) { d.querySelector('#rqout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  };
+}
+function roleEditor(role, roles, catalogue) {
+  const editing = !!role, manage = canManage();
+  // Working copy of requirements: { level, rule }
+  let reqs = role ? role.requirements.map((r) => ({ level: r.level, rule: JSON.parse(JSON.stringify(r.rule)) })) : [];
+  const depts = [...new Set(roles.map((r) => r.department))].sort();
+  const d = modal(`
+    <h2>${editing ? esc(role.name) : 'New role'}</h2>
+    ${editing && role.holders ? `<div class="notice" style="margin-top:6px">${role.holders} ${role.holders === 1 ? 'person holds' : 'people hold'} this role. Changes to requirements apply to them straight away.</div>` : ''}
+    ${editing && !role.active ? '<div class="notice" style="margin-top:6px">This role is archived and can’t be given to anyone.</div>' : ''}
+    <form id="rf">
+      <label class="field">Role name<input name="name" required maxlength="80" value="${esc(role?.name || '')}" ${manage ? '' : 'disabled'} placeholder="e.g. Swim Teacher"></label>
+      <label class="field">Department or area<input name="department" maxlength="60" list="deptlist" value="${esc(role?.department || '')}" ${manage ? '' : 'disabled'} placeholder="e.g. Learn to Swim"><datalist id="deptlist">${depts.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <label class="field">Notes <span class="hint">optional</span><textarea name="notes" rows="2" maxlength="500" ${manage ? '' : 'disabled'}>${esc(role?.notes || '')}</textarea></label>
+      <h3>Qualifications for this role</h3>
+      <div id="reqlist"></div>
+      ${manage ? `<div class="addreq">
+        <input type="search" id="qsearch" class="psearch" placeholder="Search the SportsVIA list to add a qualification" aria-label="Search qualifications">
+        <div id="qresults" class="qresults"></div>
+        <div class="small muted" style="margin-top:8px">Can’t find it? <button type="button" class="link" id="askreq">Request it from SportsVIA</button></div>
+      </div>` : ''}
+      ${manage ? `<div class="row-btns" style="margin-top:20px">
+        ${editing ? `<button type="button" class="btn ghost" id="archive">${role.active ? 'Archive role' : 'Restore role'}</button>` : ''}
+        <button class="btn">${editing ? 'Save changes' : 'Create role'}</button></div>` : ''}
+      <div id="rout"></div>
+    </form>`, { wide: true });
+  const list = d.querySelector('#reqlist');
+  const drawReqs = () => {
+    list.innerHTML = reqs.length ? reqs.map((r, i) => {
+      const single = typeof r.rule === 'string' || r.rule.when === 'once_employed';
+      const qid = typeof r.rule === 'string' ? r.rule : r.rule.qual;
+      return `<div class="reqrow">
+        <div class="grow"><div class="title">${esc(ruleLabel(r.rule, catalogue))}</div>
+          ${r.rule.free_text ? '<div class="meta">Checked by your team (set up by SportsVIA)</div>' : ''}
+          ${single && manage ? `<label class="mini-check"><input type="checkbox" data-grace="${i}" ${r.rule.when === 'once_employed' ? 'checked' : ''}> Can start first, must have it within 30 days</label>` : single && r.rule.when === 'once_employed' ? '<div class="meta">Within 30 days of starting</div>' : ''}
+          ${qid && catalogue.find((q) => q.id === qid)?.ownOrg ? '<div class="meta">Added by SportsVIA for your organisation</div>' : ''}</div>
+        <div class="lvl" role="group" aria-label="Required or desired">
+          <button type="button" data-lvl="${i}" data-v="mandatory" class="${r.level === 'mandatory' ? 'on' : ''}" ${manage ? '' : 'disabled'}>Required</button>
+          <button type="button" data-lvl="${i}" data-v="desired" class="${r.level === 'desired' ? 'on' : ''}" ${manage ? '' : 'disabled'}>Desired</button></div>
+        ${manage ? `<button type="button" class="x-sm" data-rm="${i}" aria-label="Remove">${svg('x', 14, 2.6)}</button>` : ''}
+      </div>`;
+    }).join('') : '<p class="small muted">No qualifications yet. Search below to add one.</p>';
+    for (const b of list.querySelectorAll('[data-lvl]')) b.onclick = () => { reqs[+b.dataset.lvl].level = b.dataset.v; drawReqs(); };
+    for (const b of list.querySelectorAll('[data-rm]')) b.onclick = () => { reqs.splice(+b.dataset.rm, 1); drawReqs(); drawResults(); };
+    for (const c of list.querySelectorAll('[data-grace]')) c.onchange = () => {
+      const r = reqs[+c.dataset.grace]; const id = typeof r.rule === 'string' ? r.rule : r.rule.qual;
+      r.rule = c.checked ? { qual: id, when: 'once_employed' } : id;
+    };
+  };
+  const used = () => new Set(reqs.flatMap((r) => typeof r.rule === 'string' ? [r.rule] : r.rule.qual ? [r.rule.qual] : r.rule.any_of || []));
+  const anyPick = new Set();
+  const drawResults = () => {
+    const box = d.querySelector('#qresults'); if (!box) return;
+    const t = d.querySelector('#qsearch').value.trim().toLowerCase();
+    const u = used();
+    const hits = catalogue.filter((q) => !u.has(q.id) && (!t || q.name.toLowerCase().includes(t) || (q.unitCode || '').toLowerCase().includes(t) || q.category.toLowerCase().includes(t)));
+    const groups = {};
+    for (const q of hits.slice(0, t ? 40 : 200)) (groups[q.category] ||= []).push(q);
+    box.innerHTML = `${anyPick.size ? `<div class="anybar"><span class="small"><b>${anyPick.size}</b> selected for “any one of”</span>
+        <button type="button" class="btn ghost sm" id="anyclear">Clear</button><button type="button" class="btn sm" id="anyadd" ${anyPick.size < 2 ? 'disabled' : ''}>Add as “any one of”</button></div>` : ''}
+      ${Object.entries(groups).map(([c, qs]) => `<div class="label" style="margin:10px 4px 4px">${esc(c)}</div>${qs.map((q) => `<div class="qhit">
+        <div class="grow"><div class="title">${esc(q.name)}</div>${q.unitCode ? `<div class="meta">${esc(q.unitCode)}</div>` : ''}</div>
+        <label class="mini-check" title="Pick several, then add them as alternatives"><input type="checkbox" data-any="${esc(q.id)}" ${anyPick.has(q.id) ? 'checked' : ''}> Either/or</label>
+        <button type="button" class="btn sm" data-add="${esc(q.id)}">Add</button></div>`).join('')}`).join('') || `<p class="small muted" style="padding:6px 4px">No match on the SportsVIA list. <button type="button" class="link" data-askname="${esc(t)}">Request “${esc(t)}”</button></p>`}`;
+    for (const b of box.querySelectorAll('[data-add]')) b.onclick = () => { reqs.push({ level: 'mandatory', rule: b.dataset.add }); anyPick.delete(b.dataset.add); drawReqs(); drawResults(); };
+    for (const c of box.querySelectorAll('[data-any]')) c.onchange = () => { c.checked ? anyPick.add(c.dataset.any) : anyPick.delete(c.dataset.any); drawResults(); };
+    box.querySelector('#anyclear')?.addEventListener('click', () => { anyPick.clear(); drawResults(); });
+    box.querySelector('#anyadd')?.addEventListener('click', () => { reqs.push({ level: 'mandatory', rule: { any_of: [...anyPick] } }); anyPick.clear(); drawReqs(); drawResults(); });
+    box.querySelector('[data-askname]')?.addEventListener('click', (e) => requestForm(e.currentTarget.dataset.askname));
+  };
+  drawReqs();
+  if (manage) {
+    d.querySelector('#qsearch').oninput = drawResults;
+    drawResults();
+    d.querySelector('#askreq').onclick = () => requestForm();
+  }
+  const f = d.querySelector('#rf');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { name: f.name.value, department: f.department.value, notes: f.notes.value, requirements: reqs };
+    try {
+      if (editing) await api(`/org/${encodeURIComponent(orgId)}/roles/${encodeURIComponent(role.id)}`, { method: 'PUT', body: JSON.stringify(body) });
+      else await api(`/org/${encodeURIComponent(orgId)}/roles`, { method: 'POST', body: JSON.stringify(body) });
+      fresh(); flash(editing ? 'Role saved' : 'Role created'); closeDrawer(); render();
+    } catch (err) { d.querySelector('#rout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  };
+  d.querySelector('#archive')?.addEventListener('click', async () => {
+    if (role.active && !(await confirmBox(`Archive ${role.name}?`, 'It won’t be offered when inviting people or adding roles. You can restore it later.', 'Archive', true))) return;
+    try { await api(`/org/${encodeURIComponent(orgId)}/roles/${encodeURIComponent(role.id)}/${role.active ? 'archive' : 'restore'}`, { method: 'POST', body: '{}' }); }
+    catch (err) { return flash(err.message, 'bad'); }
+    fresh(); flash(role.active ? 'Role archived' : 'Role restored'); closeDrawer(); render();
+  });
 }

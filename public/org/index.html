@@ -114,6 +114,61 @@
     .aact { margin-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 4px; }
     .noteblock { margin-top: 10px; }
     .opt[hidden], .dept[hidden] { display: none; }
+
+    /* ---- organisation branding: --accent* set from the organisation's colour ---- */
+    :root { --accent: #c8f55a; --accent-light: #eaffb8; --accent-text: #c8f55a; --accent-ink: #0b1a10; --accent-glow: rgba(200,245,90,.35); --accent-soft: rgba(200,245,90,.16); }
+    body { background: radial-gradient(circle at 12% 0%, var(--accent-glow), transparent 42%), radial-gradient(circle at 100% 70%, rgba(31,181,154,.22), transparent 45%), radial-gradient(circle at 0% 100%, rgba(120,110,255,.18), transparent 40%), var(--bg); background-attachment: fixed; }
+    .btn:not(.ghost):not(.danger):not(.light) { background: radial-gradient(circle at 35% 30%, var(--accent-light), var(--accent)); color: var(--accent-ink); box-shadow: 0 8px 20px var(--accent-glow); }
+    .btn.sm { min-height: 34px; padding: 0 14px; font-size: 13px; border-radius: 17px; }
+    aside.side a.nav.on, .pv .nav.on { background: var(--accent-soft); color: var(--accent-text); }
+    .step { background: var(--accent); color: var(--accent-ink); }
+    .chip:hover, .ev:hover { border-color: var(--accent); }
+    .opt input, .toggle input, .mini-check input { accent-color: var(--accent); }
+    .org-brand { display: flex; align-items: center; gap: 12px; padding: 0 6px 14px; }
+    .org-logo { width: 48px; height: 48px; object-fit: contain; border-radius: 12px; background: rgba(255,255,255,0.92); padding: 4px; flex: none; }
+    .org-mono { width: 48px; height: 48px; border-radius: 14px; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 17px; background: radial-gradient(circle at 35% 30%, var(--accent-light), var(--accent)); color: var(--accent-ink); }
+    .org-mono.big { width: 96px; height: 96px; font-size: 32px; border-radius: 24px; }
+    .org-name { font-weight: 800; font-size: 16px; line-height: 1.25; }
+    .powered { display: flex; align-items: center; gap: 8px; padding: 18px 12px 0; font-size: 12px; color: var(--faint); font-weight: 700; }
+    .powered span { width: 20px; height: 20px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; background: #c8f55a; color: #0b1a10; }
+    .powered svg { width: 12px; height: 12px; }
+    .comp-chip { display: flex; align-items: center; gap: 8px; margin: 0 4px 14px; padding: 9px 12px; border-radius: 14px; font-size: 13px; font-weight: 800; }
+    .comp-chip svg { width: 15px; height: 15px; }
+    .comp-chip.ok { background: rgba(184,242,58,.18); color: #d6ff7a; } .comp-chip.bad { background: rgba(229,57,45,.25); color: #ffb3aa; } .comp-chip.none { background: rgba(255,255,255,.1); color: var(--muted); }
+    .comp-banner { display: flex; align-items: center; gap: 18px; padding: 20px 22px; border-radius: 26px; margin-bottom: 16px; }
+    .comp-banner.ok { background: linear-gradient(135deg, #d8ff6e, #9ee03a); color: #0b1a10; box-shadow: 0 10px 30px rgba(184,242,58,.3); }
+    .comp-banner.bad { background: linear-gradient(135deg, #ff6b5e, #d7261a); color: #fff; box-shadow: 0 10px 30px rgba(229,57,45,.3); }
+    .comp-banner.none { background: rgba(255,255,255,.1); border: 1px solid var(--line); }
+    .comp-badge { width: 64px; height: 64px; border-radius: 32px; flex: none; display: flex; align-items: center; justify-content: center; }
+    .comp-banner.ok .comp-badge { background: #0b1a10; color: #c8f55a; } .comp-banner.bad .comp-badge { background: #fff; color: #c42519; } .comp-banner.none .comp-badge { background: rgba(255,255,255,.14); }
+    .comp-word { font-size: 32px; font-weight: 900; letter-spacing: 0.02em; line-height: 1; }
+    .comp-sub { font-size: 15px; font-weight: 700; margin-top: 6px; opacity: .9; }
+    .comp-pct { text-align: right; } .comp-pct .n { font-size: 36px; font-weight: 900; line-height: 1; } .comp-pct .l { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; opacity: .8; }
+    .comp-banner.mini { padding: 10px 14px; gap: 10px; border-radius: 16px; margin-bottom: 12px; } .comp-banner.mini .comp-badge { width: 34px; height: 34px; } .comp-banner.mini .comp-word { font-size: 16px; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+    .sw { width: 40px; height: 40px; border-radius: 20px; border: 2px solid rgba(255,255,255,.25); cursor: pointer; padding: 0; }
+    .sw.on { outline: 3px solid #fff; outline-offset: 2px; }
+    .sw.custom { display: flex; align-items: center; justify-content: center; background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); color: #fff; font-weight: 900; font-size: 20px; position: relative; text-shadow: 0 1px 3px #000; }
+    .sw.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .logo-drop { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .logo-prev { width: 120px; height: 120px; border-radius: 22px; background: rgba(255,255,255,.08); border: 1px dashed var(--line); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .logo-prev img { max-width: 100%; max-height: 100%; object-fit: contain; background: rgba(255,255,255,.92); padding: 8px; border-radius: 18px; }
+    .pv { display: flex; gap: 12px; padding: 14px; border-radius: 20px; background: radial-gradient(circle at 10% 0%, var(--accent-glow), transparent 55%), #08160f; border: 1px solid var(--line); }
+    .pv-side { width: 190px; display: flex; flex-direction: column; gap: 4px; } .pv-side .org-logo, .pv-side .org-mono { width: 38px; height: 38px; font-size: 14px; }
+    .pv-side .org-name { font-size: 13px; } .pv .nav { padding: 8px 10px; border-radius: 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .pv-main { flex: 1; } .pv-main .btn { min-height: 40px; font-size: 13px; }
+    .reqrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); margin-bottom: 8px; }
+    .lvl { display: inline-flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.08); flex: none; }
+    .lvl button { border: none; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 800; padding: 6px 10px; border-radius: 9px; cursor: pointer; }
+    .lvl button.on[data-v="mandatory"] { background: var(--accent); color: var(--accent-ink); } .lvl button.on[data-v="desired"] { background: rgba(255,255,255,.22); color: var(--text); }
+    .x-sm { width: 30px; height: 30px; border-radius: 15px; border: 1px solid var(--line); background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+    .mini-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 4px; cursor: pointer; }
+    .addreq { margin-top: 12px; }
+    .qresults { max-height: 320px; overflow-y: auto; margin-top: 6px; }
+    .qhit { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 10px; }
+    .qhit:hover { background: rgba(255,255,255,.05); }
+    .anybar { position: sticky; top: 0; z-index: 1; display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: #13281c; border: 1px solid var(--accent); }
+    .anybar .small { flex: 1; }
   </style>
 </head>
 <body>

@@ -196,6 +196,18 @@ test('organisation approves -> Sam is cleared for GSA', async () => {
   assert.ok(!q.waiting.some((d) => d.qualTypeId === 'cpr'));
 });
 
+test('when the organisation says "not approved", staff see why instead of "missing"', async () => {
+  await post(`/api/org/gsa/records/${rec.cpr}/approval`, approver, { decision: 'rejected', note: 'Name on the certificate doesn’t match' });
+  let me = await get('/api/me', sam);
+  const q = me.organisations[0].roles.flatMap((x) => x.requirements).find((x) => x.qualTypeId === 'cpr');
+  assert.equal(q.result, 'missing');
+  assert.equal(q.notApproved.note, 'Name on the certificate doesn’t match');
+  assert.equal(q.recordId, rec.cpr);
+  await post(`/api/org/gsa/records/${rec.cpr}/approval`, approver, { decision: 'approved' });
+  me = await get('/api/me', sam);
+  assert.equal(me.organisations[0].overall, 'cleared_due_soon');
+});
+
 test('org approval alone is not enough: a new upload waits for SportsVIA too', async () => {
   const r = await submit(sam, { qualTypeId: 'gcc_annual_update', issueDate: '2026-11-25' });
   const id = (await r.json()).id;
@@ -349,4 +361,80 @@ test('pilot mode: only listed emails get an on-screen sign-in link', async () =>
   assert.ok((await (await ask('tester@example.com')).json()).devLink);
   assert.ok((await (await ask('second@example.com')).json()).devLink, 'case-insensitive');
   assert.ok((await (await ask('admin@example.com')).json()).devLink, 'admins are always allowed');
+});
+
+// ---------------------------------------------------------------- branding, roles, requests
+const png = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])], 'logo.png', { type: 'image/png' });
+test('organisations brand their portal with a colour and logo', async () => {
+  assert.equal((await post('/api/org/gsa/settings', owner, { accent: 'blue' })).status, 400);
+  assert.equal((await post('/api/org/gsa/settings', approver, { accent: '#1e66f5' })).status, 403, 'approvers cannot change branding');
+  assert.equal((await post('/api/org/gsa/settings', owner, { accent: '#1E66F5' })).status, 200);
+  const svgFd = new FormData(); svgFd.append('logo', new File(['<svg onload="alert(1)"/>'], 'x.svg', { type: 'image/svg+xml' }));
+  assert.equal((await call('/api/org/gsa/logo', { cookie: owner, method: 'POST', form: svgFd })).status, 400, 'SVG is refused');
+  const fd = new FormData(); fd.append('logo', png());
+  assert.equal((await call('/api/org/gsa/logo', { cookie: owner, method: 'POST', form: fd })).status, 200);
+  const mine = (await get('/api/my-organisations', owner)).find((o) => o.id === 'gsa');
+  assert.equal(mine.accent, '#1e66f5');
+  assert.match(mine.logoUrl, /^\/api\/orgs\/gsa\/logo\?v=\d+$/);
+  const logo = await call(mine.logoUrl);
+  assert.equal(logo.status, 200);
+  assert.equal(logo.headers.get('content-type'), 'image/png');
+});
+
+test('organisations build roles only from the SportsVIA qualification list', async () => {
+  env.DB._raw.prepare("INSERT INTO organisations (id, name) VALUES ('other', 'Other Club')").run();
+  env.DB._raw.prepare(`INSERT INTO qualification_types (id, org_id, name, category, expiry_rule, evidence) VALUES ('other_only', 'other', 'Other club induction', 'Induction', '{"type":"none"}', 'Certificate')`).run();
+  const cat = await get('/api/org/gsa/catalogue', owner);
+  assert.ok(cat.some((q) => q.id === 'cpr'));
+  assert.ok(cat.some((q) => q.id === 'gcc_annual_update' && q.ownOrg), 'own SportsVIA-added items are included');
+  assert.ok(!cat.some((q) => q.id === 'other_only'), 'another organisation’s items are not');
+
+  const bad = await post('/api/org/gsa/roles', owner, { name: 'Bad role', requirements: [{ level: 'mandatory', rule: 'other_only' }] });
+  assert.equal(bad.status, 400);
+  assert.equal((await post('/api/org/gsa/roles', owner, { name: 'Made up', requirements: [{ level: 'mandatory', rule: 'my_own_cert' }] })).status, 400);
+  assert.equal((await post('/api/org/gsa/roles', approver, { name: 'X', requirements: [] })).status, 403);
+
+  const created = await post('/api/org/gsa/roles', owner, { name: 'Aqua Aerobics Instructor', department: 'Fitness', notes: 'Weekday mornings',
+    requirements: [{ level: 'mandatory', rule: 'wwcc_paid' }, { level: 'mandatory', rule: { any_of: ['cpr', 'first_aid'] } },
+      { level: 'mandatory', rule: { qual: 'gcc_annual_update', when: 'once_employed' } }, { level: 'desired', rule: 'swim_teacher' }] });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  assert.equal((await post('/api/org/gsa/roles', owner, { name: 'Aqua Aerobics Instructor' })).status, 409, 'names are unique');
+  let role = (await get('/api/org/gsa/roles', owner)).find((r) => r.id === id);
+  assert.equal(role.requirements.length, 4);
+  assert.equal(role.notes, 'Weekday mornings');
+
+  const upd = await call(`/api/org/gsa/roles/${id}`, { cookie: owner, method: 'PUT', json: { name: 'Aqua Instructor', department: 'Fitness', requirements: [{ level: 'mandatory', rule: 'cpr' }] } });
+  assert.equal(upd.status, 200);
+  role = (await get('/api/org/gsa/roles', owner)).find((r) => r.id === id);
+  assert.equal(role.name, 'Aqua Instructor');
+  assert.deepEqual(role.requirements, [{ level: 'mandatory', rule: 'cpr' }]);
+
+  // Archive is blocked while someone holds the role
+  const members = await get('/api/org/gsa/members', owner);
+  const someone = members.find((x) => x.status === 'active');
+  assert.equal((await post(`/api/org/gsa/members/${someone.membershipId}/roles`, owner, { positionId: id })).status, 201);
+  assert.equal((await post(`/api/org/gsa/roles/${id}/archive`, owner, {})).status, 409);
+  const appt = (await get('/api/org/gsa/members', owner)).find((x) => x.membershipId === someone.membershipId).roles.find((r) => r.positionId === id);
+  await post(`/api/org/gsa/appointments/${appt.appointmentId}/end`, owner, {});
+  env.DB._raw.prepare("UPDATE appointments SET end_date = '2000-01-01' WHERE id = ?").run(appt.appointmentId);
+  assert.equal((await post(`/api/org/gsa/roles/${id}/archive`, owner, {})).status, 200);
+  assert.ok(!(await get('/api/org/gsa/positions', owner)).some((p) => p.id === id), 'archived roles are not offered');
+  assert.equal((await post(`/api/org/gsa/roles/${id}/restore`, owner, {})).status, 200);
+});
+
+test('organisations request new qualifications from SportsVIA', async () => {
+  assert.equal((await post('/api/org/gsa/qualification-requests', owner, { name: '' })).status, 400);
+  const r = await post('/api/org/gsa/qualification-requests', owner, { name: 'Bronze Medallion', details: 'Royal Life Saving, renewed yearly' });
+  assert.equal(r.status, 201);
+  const { id } = await r.json();
+  assert.equal((await get('/api/org/gsa/qualification-requests', owner))[0].status, 'open');
+  assert.equal((await call('/api/admin/qualification-requests', { cookie: owner })).status, 403, 'only SportsVIA sees all requests');
+  const all = await get('/api/admin/qualification-requests', admin);
+  assert.ok(all.some((q) => q.id === id && q.org_name));
+  assert.equal((await post(`/api/admin/qualification-requests/${id}`, admin, { status: 'declined' })).status, 400, 'decline needs a reason');
+  assert.equal((await post(`/api/admin/qualification-requests/${id}`, admin, { status: 'added', response: 'Added as Bronze Medallion' })).status, 200);
+  const mine = (await get('/api/org/gsa/qualification-requests', owner)).find((q) => q.id === id);
+  assert.equal(mine.status, 'added');
+  assert.equal(mine.response, 'Added as Bronze Medallion');
 });

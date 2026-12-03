@@ -4,6 +4,29 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.3 – 3 December 2026
+Organisations make the portal their own.
+- **Branding:** owners and admins choose an accent colour (12 presets or any
+  custom colour) and upload a logo (PNG, JPEG or WebP; SVG refused for safety).
+  The portal uses the organisation's logo, name and colour, with "Powered by
+  SportsVIA" at the bottom. Text colours are adjusted automatically so they stay
+  readable. Compliance colours never change. The logo also appears on staff
+  passports, invitations and the Digital ID scan page.
+- **Compliant / Non-compliant:** a large banner on Overview (with % cleared), a
+  chip under the organisation's name on every page, and a Compliance column in
+  Members. The organisation is compliant when everyone holding a role is
+  cleared for it.
+- **Roles:** organisations create, edit, archive and restore their own roles.
+  Each qualification is Required or Desired, can allow 30 days after starting,
+  or can be "any one of" several. Qualifications can only come from the
+  SportsVIA list. A role can't be archived while someone holds it.
+- **Qualification requests:** if something's missing, organisations request it
+  from SportsVIA and see the status (With SportsVIA / Added / Declined). SportsVIA
+  sees and answers requests on the Verification queue screen.
+- **Staff see why:** when an organisation marks a qualification "not approved",
+  the staff app shows the organisation's note and a Fix button instead of
+  "Missing".
+
 ## v0.2 – 3 December 2026
 Organisation app is usable end to end.
 - **Overview:** counts of cleared, not cleared, waiting for approval and

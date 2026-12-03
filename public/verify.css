@@ -30,3 +30,6 @@ ul { list-style: none; margin: 0; padding: 0; }
 .quals li:first-child { border-top: none; }
 .quals li span:last-child { color: #5e6b63; white-space: nowrap; }
 .foot { text-align: center; color: #5e6b63; font-size: 12px; margin-top: 16px; }
+
+.orgname { display: flex; align-items: center; gap: 8px; }
+.orglogo { width: 28px; height: 28px; object-fit: contain; border-radius: 7px; background: #fff; border: 1px solid #e3e8e5; padding: 2px; }

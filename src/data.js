@@ -99,8 +99,21 @@ export function evaluateForOrg({ orgId, catalogue, records, approvals, appointme
   const eff = records.filter((r) => visible.has(r.qual_type_id)).map((r) => effectiveForOrg(r, latest[r.id]));
   const pendingWith = Object.fromEntries(eff.map((r) => [r.id, r.pendingWith]));
   const result = evaluatePerson({ catalogue, records: eff, appointments: appts, today });
+  // Newest record of each type that this organisation marked "not approved", so staff see why
+  const notApproved = {};
+  for (const r of [...records].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    if (!visible.has(r.qual_type_id)) continue;
+    notApproved[r.qual_type_id] = latest[r.id]?.decision === 'rejected' && r.status !== 'rejected' ? { recordId: r.id, note: latest[r.id].note } : null;
+  }
   for (const role of result.roles) {
-    for (const q of [...role.requirements, ...role.blocking]) if (q.result === 'pending' && q.recordId) q.pendingWith = pendingWith[q.recordId];
+    for (const q of [...role.requirements, ...role.blocking]) {
+      if (q.result === 'pending' && q.recordId) q.pendingWith = pendingWith[q.recordId];
+      if (q.result === 'missing') {
+        const ids = q.qualTypeId ? [q.qualTypeId] : (q.options || []).map((o) => o.qualTypeId);
+        const hit = ids.map((id) => notApproved[id]).find(Boolean);
+        if (hit) { q.notApproved = hit; q.recordId = hit.recordId; }
+      }
+    }
   }
   return { ...result, overall: combineOverall(result.roles), visible, latest };
 }
@@ -120,7 +133,7 @@ function passportInfo(states) {
 export async function personSummary(db, person, today = todayBrisbane()) {
   const [catalogue, records, appointments, memberships] = await Promise.all([
     loadCatalogue(db), loadRecords(db, person.id), loadAppointments(db, person.id, today),
-    all(db, `SELECT m.*, o.name AS org_name FROM memberships m JOIN organisations o ON o.id = m.org_id
+    all(db, `SELECT m.*, o.name AS org_name, o.accent_color, o.logo_key, o.logo_version FROM memberships m JOIN organisations o ON o.id = m.org_id
       WHERE (m.person_id = ? OR (m.person_id IS NULL AND m.email = ?)) AND m.status IN ('invited','active') ORDER BY m.invited_at`, person.id, person.email),
   ]);
   const approvals = await loadLatestApprovals(db, records.map((r) => r.id));
@@ -134,6 +147,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
     const ev = evaluateForOrg({ orgId: m.org_id, catalogue, records, approvals, appointments, today });
     return {
       membershipId: m.id, orgId: m.org_id, orgName: m.org_name, since: m.responded_at, overall: ev.overall,
+      ...brand({ id: m.org_id, accent_color: m.accent_color, logo_key: m.logo_key, logo_version: m.logo_version }),
       visibleQualTypes: [...ev.visible],
       roles: ev.roles.map((r) => ({ ...r, startDate: appointments.find((a) => a.id === r.appointmentId)?.start_date })),
     };
@@ -144,6 +158,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
     const pos = parseJSON(m.proposed_positions, []).map((id) => proposed[id]).filter(Boolean);
     return {
       id: m.id, orgId: m.org_id, orgName: m.org_name, invitedAt: m.invited_at,
+      ...brand({ id: m.org_id, accent_color: m.accent_color, logo_key: m.logo_key, logo_version: m.logo_version }),
       positions: pos.map((p) => p.name),
       willSee: [...visibleQualTypes(pos, catalogue)].map((id) => catalogue[id]?.name || id).sort(),
     };
@@ -181,6 +196,11 @@ export const publicPerson = (p) => ({
   isAdmin: !!p.is_platform_admin, needsProfile: !p.given_name || !p.family_name,
   dataNoticeAt: p.data_notice_version === DATA_NOTICE_VERSION ? p.data_notice_at : null,
 });
+
+// Branding fields sent to the apps
+export function brand(o) {
+  return { accent: o.accent_color || null, logoUrl: o.logo_key ? `/api/orgs/${encodeURIComponent(o.id)}/logo?v=${o.logo_version}` : null };
+}
 
 export { recordState };
 

@@ -64,7 +64,7 @@ function reqLabel(q) {
     case 'grace': return ['warn', 'Renew now'];
     case 'provisional': return ['warn', 'Provisional'];
     case 'pending': return ['info', q.pendingWith === 'organisation' ? `Awaiting ${q.orgName || 'organisation'} approval` : q.pendingWith === 'sportsvia' ? 'Awaiting SportsVIA check' : 'Awaiting checks'];
-    case 'missing': return ['bad', 'Missing'];
+    case 'missing': return q.notApproved ? ['bad', `Not approved by ${q.orgName || 'your organisation'}${q.notApproved.note ? ': ' + q.notApproved.note : ''}`] : ['bad', 'Missing'];
     case 'expired': return ['bad', 'Expired'];
     case 'incomplete': return ['bad', 'Details needed'];
     case 'due_after_start': return ['warn', `Due by ${fmt(q.dueBy)}`];
@@ -347,7 +347,7 @@ function attentionRow(q) {
   const [tone, label] = reqLabel(q);
   const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start'].includes(q.result);
   const target = q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
-  const action = needsAction ? `<a class="pill ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : 'Add'}</a>`
+  const action = needsAction ? `<a class="pill ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a>`
     : q.recordId ? `<a class="pill none" href="#/qual/${q.recordId}">View</a>` : '';
   return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
     <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${action}</li>`;
@@ -389,13 +389,13 @@ function viewHome() {
 const ROLE_PILL = { cleared: ['ok', 'Cleared'], cleared_due_soon: ['ok', 'Cleared'], not_cleared: ['bad', 'Not cleared'] };
 function orgBlock(org) {
   const roles = org.roles.filter((r) => !r.ended);
-  return `<div style="padding:8px 0"><div class="label">${esc(org.orgName)}</div>
+  return `<div style="padding:8px 0"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
     ${roles.map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:8px 0"><div class="grow title">${esc(r.positionName)}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}</div>`;
 }
 function invitationCard(inv) {
   return `<section class="glass card" style="border-color:rgba(200,245,90,.6)">
     <div class="label">Invitation</div>
-    <div style="font-size:17px;font-weight:800;margin-top:4px">${esc(inv.orgName)} wants to link with you</div>
+    <div style="display:flex;gap:12px;align-items:center;margin-top:6px">${inv.logoUrl ? `<img src="${esc(inv.logoUrl)}" alt="" class="org-logo-sm big">` : ''}<div style="font-size:17px;font-weight:800">${esc(inv.orgName)} wants to link with you</div></div>
     ${inv.positions.length ? `<div class="small muted" style="margin-top:4px">Role${inv.positions.length > 1 ? 's' : ''}: <strong style="color:var(--text)">${esc(inv.positions.join(', '))}</strong></div>` : ''}
     <div class="notice"><strong>They’ll be able to see:</strong> ${inv.willSee.length ? esc(inv.willSee.join(', ')) : 'nothing until a role is assigned'}.<br>Nothing else in your passport is shared. If you unlink later, they keep copies of what they’ve already approved for 7 years, as part of their records.</div>
     <div class="two" style="margin-top:12px"><button class="btn ghost" data-inv="${esc(inv.id)}" data-act="decline">Decline</button><button class="btn" data-inv="${esc(inv.id)}" data-act="accept">Accept</button></div>
@@ -448,7 +448,7 @@ function viewId() {
         <span class="badge">${icon(o.icon, 28, 3)}</span>
         <div><div class="word">${esc(o.word.toUpperCase())}</div><div class="sub">${esc(o.sub)}</div></div>
       </div>
-      ${s.organisations.map((org) => `<div class="pass-section"><div class="label">${esc(org.orgName)}</div>
+      ${s.organisations.map((org) => `<div class="pass-section"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
         ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row" style="border:none;padding:6px 0"><div class="grow title" style="${r.status === 'not_cleared' ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
       </div>`).join('')}
       <div class="pass-section">
@@ -798,7 +798,8 @@ function viewProfile() {
 // ------------------------------------------------------------ verifier queue
 async function viewAdmin() {
   if (!me.person.isAdmin) return go('#/');
-  const queue = await api('/admin/queue');
+  const [queue, requests] = await Promise.all([api('/admin/queue'), api('/admin/qualification-requests')]);
+  const openReqs = requests.filter((q) => q.status === 'open');
   show(`
     ${topbar('Verification queue', '#/me')}
     <p class="muted small">${queue.length} submission${queue.length === 1 ? '' : 's'} waiting. Check the document matches the person and the dates before verifying.</p>
@@ -822,6 +823,18 @@ async function viewAdmin() {
           <button class="btn danger" value="rejected">Not accepted</button>
         </div><div class="out"></div>
       </form>`).join('') || '<div class="glass card center muted">All caught up.</div>'}
+    <section class="glass card"><h2>Qualification requests${openReqs.length ? ` (${openReqs.length} open)` : ''}</h2>
+      <p class="small muted">Organisations can only use qualifications on the SportsVIA list. Add the qualification to the list first (for now, with a code update), then mark the request as added.</p>
+      <ul class="list">${requests.slice(0, 30).map((q) => `<li class="row" style="display:block" data-req="${esc(q.id)}">
+        <div style="display:flex;gap:10px;align-items:flex-start"><div class="grow"><div class="title">${esc(q.name)}</div>
+          <div class="meta">${esc(q.org_name)} · ${esc(q.requested_by_name)} (${esc(q.requested_by_email)}) · ${esc(fmt(q.created_at.slice(0, 10)))}</div>
+          ${q.details ? `<div class="small" style="margin-top:4px">${esc(q.details)}</div>` : ''}
+          ${q.response ? `<div class="small muted" style="margin-top:4px">Reply: ${esc(q.response)}</div>` : ''}</div>
+          ${pill({ open: 'info', added: 'ok', declined: 'bad' }[q.status], { open: 'Open', added: 'Added', declined: 'Declined' }[q.status])}</div>
+        ${q.status === 'open' ? `<label class="field" style="margin-top:8px">Reply to the organisation <span class="hint">required to decline</span><input class="reqreply" maxlength="300"></label>
+          <div class="two" style="margin-top:8px"><button class="btn ghost" data-rs="declined">Decline</button><button class="btn" data-rs="added">Mark as added</button></div>` : ''}
+      </li>`).join('') || '<li class="row muted small">No requests yet.</li>'}</ul>
+    </section>
     <form class="glass card" id="orguser"><h2>Give someone access to an organisation account</h2>
       <p class="small muted">Until organisations can manage their own team, add their owners, admins and approvers here.</p>
       <label class="field">Organisation<select name="org" required></select></label>
@@ -829,6 +842,10 @@ async function viewAdmin() {
       <label class="field">Access<select name="role"><option value="owner">Owner (everything)</option><option value="admin">Admin (members, roles, approvals, reports)</option><option value="approver">Approver (approvals and reports)</option></select></label>
       <button class="btn block" style="margin-top:14px">Give access</button><div class="out"></div>
     </form>`);
+  for (const li of document.querySelectorAll('[data-req]')) for (const b of li.querySelectorAll('[data-rs]')) b.onclick = async () => {
+    try { await api(`/admin/qualification-requests/${li.dataset.req}`, { method: 'POST', body: JSON.stringify({ status: b.dataset.rs, response: li.querySelector('.reqreply').value }) }); toast(b.dataset.rs === 'added' ? 'Marked as added' : 'Request declined'); render(); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
   const ou = document.getElementById('orguser');
   ou.org.innerHTML = (await api('/admin/organisations')).map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
   ou.onsubmit = async (ev) => {

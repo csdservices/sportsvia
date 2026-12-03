@@ -2,7 +2,7 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ensureMigrated } from './migrate.js';
@@ -58,6 +58,15 @@ async function api(request, env, url) {
   if (p === '/auth/request' && m === 'POST') return requestLogin(request, env, url);
   if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
 
+  // Organisation logos are public (they appear on Digital ID pages)
+  let lm;
+  if ((lm = p.match(/^\/orgs\/([^/]+)\/logo$/)) && m === 'GET') {
+    const org = await first(db, 'SELECT logo_key, logo_type FROM organisations WHERE id = ?', lm[1]);
+    const obj = org?.logo_key && await env.DOCS.get(org.logo_key);
+    if (!obj) throw new HttpError(404, 'No logo');
+    return new Response(obj.body, { headers: { 'content-type': org.logo_type, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
+  }
+
   // Everything below needs a signed-in person
   const person = await currentPerson(request, env);
   if (!person) throw new HttpError(401, 'Please sign in');
@@ -100,7 +109,8 @@ async function api(request, env, url) {
   if ((match = p.match(/^\/org\/([^/]+)(\/.*)$/))) return orgApi(request, env, person, match[1], match[2]);
 
   if (p === '/my-organisations' && m === 'GET') {
-    return json(await all(db, 'SELECT o.id, o.name, u.role FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ? ORDER BY o.name', person.id));
+    const rows = await all(db, 'SELECT o.id, o.name, o.accent_color, o.logo_version, o.logo_key, u.role FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ? ORDER BY o.name', person.id);
+    return json(rows.map((o) => ({ id: o.id, name: o.name, role: o.role, ...brand(o) })));
   }
 
   if (p === '/qualification-types' && m === 'GET') {
@@ -157,6 +167,22 @@ async function api(request, env, url) {
   if (p.startsWith('/admin/')) {
     if (!person.is_platform_admin) throw new HttpError(403, 'Not allowed');
     if (p === '/admin/organisations' && m === 'GET') return json(await all(db, 'SELECT id, name FROM organisations ORDER BY name'));
+    if (p === '/admin/qualification-requests' && m === 'GET') {
+      return json(await all(db, `SELECT q.*, o.name AS org_name, pe.given_name || ' ' || pe.family_name AS requested_by_name, pe.email AS requested_by_email
+        FROM qualification_requests q JOIN organisations o ON o.id = q.org_id JOIN people pe ON pe.id = q.requested_by
+        ORDER BY q.status = 'open' DESC, q.created_at DESC LIMIT 200`));
+    }
+    if ((match = p.match(/^\/admin\/qualification-requests\/([^/]+)$/)) && m === 'POST') {
+      const body = await request.json();
+      if (!['added', 'declined', 'open'].includes(body.status)) throw new HttpError(400, 'Unknown status');
+      const response = String(body.response || '').trim().slice(0, 1000) || null;
+      if (body.status === 'declined' && !response) throw new HttpError(400, 'Please say why, so the organisation knows');
+      const r = await run(db, "UPDATE qualification_requests SET status = ?, response = ?, resolved_at = CASE WHEN ? = 'open' THEN NULL ELSE datetime('now') END, resolved_by = ? WHERE id = ?",
+        body.status, response, body.status, person.id, match[1]);
+      if (!r.meta.changes) throw new HttpError(404, 'Not found');
+      await audit(db, person.id, 'qualification_request_' + body.status, 'qualification_request', match[1], { response });
+      return json({ ok: true });
+    }
     if (p === '/admin/org-users' && m === 'POST') {
       // Gives someone access to an organisation's account (until organisations can manage this themselves)
       const body = await request.json();
@@ -535,6 +561,112 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ ok: true });
   }
 
+  // ---- branding ----
+  if (p === '/settings' && m === 'GET') return json({ name: org.name, ...brand(org), canManage });
+  if (p === '/settings' && m === 'POST') {
+    needManage();
+    const body = await request.json();
+    const accent = body.accent === null || body.accent === '' ? null : String(body.accent || '').toLowerCase();
+    if (accent !== null && !/^#[0-9a-f]{6}$/.test(accent)) throw new HttpError(400, 'Please choose a colour');
+    await run(db, 'UPDATE organisations SET accent_color = ? WHERE id = ?', accent, orgId);
+    await audit(db, person.id, 'org_branding', 'organisation', orgId, { accent });
+    return json({ ok: true });
+  }
+  if (p === '/logo' && m === 'POST') {
+    needManage();
+    const form = await request.formData();
+    const f = form.get('logo');
+    if (!f || typeof f === 'string') throw new HttpError(400, 'Please choose an image');
+    if (f.size > 1024 * 1024) throw new HttpError(400, 'Logo must be under 1 MB');
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const type = sniffImage(bytes);
+    if (!type) throw new HttpError(400, 'Logo must be a PNG, JPEG or WebP image');
+    const key = `orgs/${orgId}/logo`;
+    await env.DOCS.put(key, bytes, { httpMetadata: { contentType: type } });
+    await run(db, 'UPDATE organisations SET logo_key = ?, logo_type = ?, logo_version = logo_version + 1 WHERE id = ?', key, type, orgId);
+    await audit(db, person.id, 'org_logo', 'organisation', orgId, {});
+    return json({ ok: true });
+  }
+  if (p === '/logo' && m === 'DELETE') {
+    needManage();
+    if (org.logo_key) await env.DOCS.delete(org.logo_key);
+    await run(db, 'UPDATE organisations SET logo_key = NULL, logo_type = NULL, logo_version = logo_version + 1 WHERE id = ?', orgId);
+    return json({ ok: true });
+  }
+
+  // ---- roles (positions) ----
+  // Qualifications an organisation can use in its roles: the shared SportsVIA list plus
+  // any SportsVIA has added for this organisation. Organisations can't create them.
+  if (p === '/catalogue' && m === 'GET') {
+    const cat = await loadCatalogue(db);
+    return json(Object.values(cat).filter((t) => !t.org_id || t.org_id === orgId)
+      .map((t) => ({ id: t.id, name: t.name, category: t.category, unitCode: t.unit_code, ownOrg: !!t.org_id }))
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)));
+  }
+  if (p === '/roles' && m === 'GET') {
+    const rows = await all(db, `SELECT p.id, p.active, p.notes, p.updated_at,
+        (SELECT count(*) FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
+          WHERE a.position_id = p.id AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)) AS holders
+      FROM positions p WHERE p.org_id = ? ORDER BY p.department, p.name`, todayBrisbane(), orgId);
+    const pos = await loadPositions(db, rows.map((r) => r.id));
+    return json(rows.map((r) => ({ ...pos[r.id], active: !!r.active, holders: r.holders, notes: parseJSON(r.notes, [])?.join('\n') || '', updatedAt: r.updated_at })));
+  }
+  if (p === '/roles' && m === 'POST') {
+    needManage();
+    const role = await cleanRole(db, orgId, await request.json());
+    const id = newId();
+    try {
+      await run(db, "INSERT INTO positions (id, org_id, department, name, notes, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))",
+        id, orgId, role.department, role.name, role.notes, person.id);
+    } catch (e) { if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'You already have a role with this name'); throw e; }
+    await saveRequirements(db, id, role.requirements);
+    await audit(db, person.id, 'role_created', 'position', id, { orgId, name: role.name });
+    return json({ id }, 201);
+  }
+  if ((match = p.match(/^\/roles\/([^/]+)$/)) && m === 'PUT') {
+    needManage();
+    const pos = await first(db, 'SELECT * FROM positions WHERE id = ? AND org_id = ?', match[1], orgId);
+    if (!pos) throw new HttpError(404, 'Not found');
+    const role = await cleanRole(db, orgId, await request.json());
+    try {
+      await run(db, "UPDATE positions SET department = ?, name = ?, notes = ?, updated_at = datetime('now') WHERE id = ?", role.department, role.name, role.notes, pos.id);
+    } catch (e) { if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'You already have a role with this name'); throw e; }
+    await saveRequirements(db, pos.id, role.requirements);
+    await audit(db, person.id, 'role_updated', 'position', pos.id, { orgId, name: role.name, requirements: role.requirements.length });
+    return json({ ok: true });
+  }
+  if ((match = p.match(/^\/roles\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
+    needManage();
+    const pos = await first(db, 'SELECT * FROM positions WHERE id = ? AND org_id = ?', match[1], orgId);
+    if (!pos) throw new HttpError(404, 'Not found');
+    if (match[2] === 'archive') {
+      const held = await first(db, `SELECT count(*) AS n FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
+        WHERE a.position_id = ? AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date >= ?)`, pos.id, todayBrisbane());
+      if (held.n) throw new HttpError(409, `${held.n} ${held.n === 1 ? 'person holds' : 'people hold'} this role. End it for them first.`);
+    }
+    await run(db, 'UPDATE positions SET active = ? WHERE id = ?', match[2] === 'archive' ? 0 : 1, pos.id);
+    await audit(db, person.id, 'role_' + match[2] + 'd', 'position', pos.id, { orgId });
+    return json({ ok: true });
+  }
+
+  // ---- qualification requests to SportsVIA ----
+  if (p === '/qualification-requests' && m === 'GET') {
+    return json(await all(db, `SELECT q.id, q.name, q.details, q.status, q.response, q.created_at AS createdAt, q.resolved_at AS resolvedAt,
+      pe.given_name || ' ' || pe.family_name AS requestedBy FROM qualification_requests q JOIN people pe ON pe.id = q.requested_by
+      WHERE q.org_id = ? ORDER BY q.created_at DESC`, orgId));
+  }
+  if (p === '/qualification-requests' && m === 'POST') {
+    needManage();
+    const body = await request.json();
+    const name = String(body.name || '').trim().slice(0, 120);
+    const details = String(body.details || '').trim().slice(0, 1000);
+    if (!name) throw new HttpError(400, 'Please give the qualification a name');
+    const id = newId();
+    await run(db, 'INSERT INTO qualification_requests (id, org_id, requested_by, name, details) VALUES (?, ?, ?, ?, ?)', id, orgId, person.id, name, details || null);
+    await audit(db, person.id, 'qualification_requested', 'organisation', orgId, { name });
+    return json({ id }, 201);
+  }
+
   // Qualifications waiting for this organisation's approval, plus recent decisions.
   // Only the newest record of each type per person, and only types the person's roles here need.
   if (p === '/approvals' && m === 'GET') {
@@ -609,4 +741,45 @@ export function normalisePhone(input) {
   const digits = d.replace(/\D/g, '');
   if (digits.length < 8 || digits.length > 15) return false;
   return raw.replace(/\s+/g, ' ');
+}
+
+// ------------------------------------------------------------------ helpers for organisations
+// Only real raster images: SVG can carry scripts, so it isn't accepted
+function sniffImage(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+// Validates a role from the organisation app. Requirements may only use qualifications
+// on the SportsVIA list (shared, or added by SportsVIA for this organisation).
+async function cleanRole(db, orgId, body) {
+  const name = String(body.name || '').trim().slice(0, 80);
+  const department = String(body.department || '').trim().slice(0, 60) || 'General';
+  if (!name) throw new HttpError(400, 'Please give the role a name');
+  const notesText = String(body.notes || '').trim().slice(0, 500);
+  const reqs = Array.isArray(body.requirements) ? body.requirements : [];
+  if (reqs.length > 40) throw new HttpError(400, 'Too many requirements');
+  const cat = await loadCatalogue(db);
+  const ok = (id) => typeof id === 'string' && cat[id] && (!cat[id].org_id || cat[id].org_id === orgId);
+  const requirements = reqs.map((r) => {
+    if (!['mandatory', 'desired'].includes(r.level)) throw new HttpError(400, 'Each requirement must be required or desired');
+    const rule = r.rule;
+    if (typeof rule === 'string') { if (!ok(rule)) throw new HttpError(400, 'Unknown qualification. Ask SportsVIA to add it.'); return { level: r.level, rule }; }
+    if (rule && Array.isArray(rule.any_of)) {
+      const ids = [...new Set(rule.any_of)];
+      if (ids.length < 2 || ids.length > 8 || !ids.every(ok)) throw new HttpError(400, 'An "any one of" requirement needs 2 to 8 qualifications from the SportsVIA list');
+      return { level: r.level, rule: { any_of: ids } };
+    }
+    if (rule && rule.when === 'once_employed') { if (!ok(rule.qual)) throw new HttpError(400, 'Unknown qualification. Ask SportsVIA to add it.'); return { level: r.level, rule: { qual: rule.qual, when: 'once_employed' } }; }
+    if (rule && typeof rule.free_text === 'string' && rule.free_text.trim()) return { level: r.level, rule: { free_text: rule.free_text.trim().slice(0, 200) } };
+    throw new HttpError(400, 'Unknown requirement');
+  });
+  return { name, department, notes: notesText ? JSON.stringify([notesText]) : null, requirements };
+}
+async function saveRequirements(db, positionId, requirements) {
+  await db.batch([
+    db.prepare('DELETE FROM position_requirements WHERE position_id = ?').bind(positionId),
+    ...requirements.map((r, i) => db.prepare('INSERT INTO position_requirements (position_id, level, rule, sort_order) VALUES (?, ?, ?, ?)').bind(positionId, r.level, JSON.stringify(r.rule), i)),
+  ]);
 }

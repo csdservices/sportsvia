@@ -35,7 +35,7 @@ export function renderVerifyPage({ kind, summary, checkedAt }) {
       ? { word: 'CHECK DETAILS', sub: `${s.passport.label} – see below`, tone: 'warn' }
       : held.length ? { word: 'VERIFIED', sub: `${held.length} qualification${held.length === 1 ? '' : 's'} verified by SportsVIA`, tone: 'ok' }
       : { word: 'NOTHING VERIFIED', sub: 'No qualifications have been verified yet', tone: 'warn' };
-    const roles = s.organisations.map((org) => `<li class="org"><div class="orgname">${e(org.orgName)}</div>${org.roles.filter((r) => !r.ended).map((r) => {
+    const roles = s.organisations.map((org) => `<li class="org"><div class="orgname">${org.logoUrl ? `<img src="${e(org.logoUrl)}" alt="" class="orglogo">` : ''}${e(org.orgName)}</div>${org.roles.filter((r) => !r.ended).map((r) => {
       const [label, tone] = ROLE[r.status];
       const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${b.result === 'pending' ? 'awaiting approval' : REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
       return `<div class="role"><div><strong>${e(r.positionName)}</strong>${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></div>`;

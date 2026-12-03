@@ -314,3 +314,8 @@ nav.tabbar[hidden] { display: none; }
 .seg a { flex: 1; height: 38px; border-radius: 18px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 14px; font-weight: 700; }
 .seg a.on { background: rgba(255, 255, 255, 0.2); color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
 .sheet a.row { color: var(--text); }
+
+/* organisation logos */
+.org-label { display: flex; align-items: center; gap: 8px; }
+.org-logo-sm { width: 26px; height: 26px; object-fit: contain; border-radius: 7px; background: rgba(255,255,255,0.92); padding: 2px; flex: none; }
+.org-logo-sm.big { width: 44px; height: 44px; border-radius: 12px; padding: 3px; }
