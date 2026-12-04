@@ -264,6 +264,12 @@ function toast(text, tone = 'ok') {
   setTimeout(() => t.classList.add('out'), 2800);
   setTimeout(() => t.remove(), 3300);
 }
+// Light or dark look, remembered on this device
+function setTheme(t) {
+  if (t === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('sv-theme', t); } catch {}
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#eef3ec' : '#06140e');
+}
 // Bottom sheet asking the person to confirm. Resolves true or false.
 function confirmSheet({ title, text, ok = 'Confirm', danger = false }) {
   return new Promise((resolve) => {
@@ -371,10 +377,10 @@ function dataNoticeSheet({ required = false } = {}) {
       <h2 id="dn-t">Your passport, your data</h2>
       <ul class="dn-list">${DATA_POINTS.map(([ic, t, d]) => `<li><span class="dn-ic">${icon(ic, 18)}</span><div><strong>${esc(t)}</strong><p>${esc(d)}</p></div></li>`).join('')}</ul>
       ${required
-        ? `<p class="small" style="margin-top:14px"><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--ok);font-weight:700">Read the full Privacy Policy</a></p>
+        ? `<p class="small" style="margin-top:14px"><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--ok-text);font-weight:700">Read the full Privacy Policy</a></p>
            <label class="check" style="margin-top:10px"><input type="checkbox" id="dn-ok"> I agree to SportsVIA storing and sharing my information as described here and in the Privacy Policy.</label>
            <button class="btn block" id="dn-go" disabled style="margin-top:12px">Agree and continue</button><div id="dn-out"></div>`
-        : `<p class="small" style="margin-top:14px"><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--ok);font-weight:700">Read the full Privacy Policy</a></p>${agreed ? `<p class="small muted" style="margin-top:8px">You agreed on ${esc(fmt(agreed.slice(0, 10)))}.</p>` : ''}<button class="btn ghost block" id="dn-close" style="margin-top:12px">Close</button>`}
+        : `<p class="small" style="margin-top:14px"><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--ok-text);font-weight:700">Read the full Privacy Policy</a></p>${agreed ? `<p class="small muted" style="margin-top:8px">You agreed on ${esc(fmt(agreed.slice(0, 10)))}.</p>` : ''}<button class="btn ghost block" id="dn-close" style="margin-top:12px">Close</button>`}
     </div>`;
     const done = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); resolve(); };
     document.body.appendChild(wrap);
@@ -615,7 +621,7 @@ function renewalBar(r) {
   const when = r.daysLeft != null && r.daysLeft < 120 ? `${r.daysLeft} days` : fmt(r.expires);
   return `<a href="#/qual/${r.id}" style="display:block;color:inherit;padding:8px 0">
     <div style="display:flex;justify-content:space-between;font-size:13px;gap:10px"><strong>${esc(r.name)}</strong>
-    <span style="font-weight:700;color:${tone === 'ok' ? '#d8ff6e' : '#ffd27a'}">${esc(tone === 'ok' ? when : label)}</span></div>
+    <span style="font-weight:700;color:${tone === 'ok' ? 'var(--ok-text)' : 'var(--warn-text)'}">${esc(tone === 'ok' ? when : label)}</span></div>
     <div class="bar ${tone === 'ok' ? '' : 'warn'}"><span style="width:${pct}%"></span></div></a>`;
 }
 
@@ -639,7 +645,7 @@ function viewId() {
         <div><div class="word">${esc(o.word.toUpperCase())}</div><div class="sub">${esc(o.sub)}</div></div>
       </div>
       ${s.organisations.map((org) => `<div class="pass-section"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
-        ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = rolePill(r); return `<div class="row" style="border:none;padding:6px 0"><div class="grow"><div class="title" style="${r.status === 'not_cleared' && !roleWaiting(r) ? 'color:#ffb3aa' : ''}">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
+        ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = rolePill(r); return `<div class="row" style="border:none;padding:6px 0"><div class="grow"><div class="title" style="${r.status === 'not_cleared' && !roleWaiting(r) ? 'color:var(--bad-text)' : ''}">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<div class="meta">No role assigned yet</div>'}
       </div>`).join('')}
       <div class="pass-section">
         <div class="label" style="margin-bottom:4px">Verified by SportsVIA</div>
@@ -1158,6 +1164,10 @@ function viewProfile() {
       <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your mobile number so they can contact you.</p>
       <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
     </form>
+    <section class="glass card"><h2>Appearance</h2>
+      <label class="switch-row"><div class="grow"><div class="title">Dark mode</div><div class="meta">Turn off for a light background. Saved on this device.</div></div>
+        <input type="checkbox" class="switch" id="darksw" ${document.documentElement.dataset.theme === 'light' ? '' : 'checked'} aria-label="Dark mode"></label>
+    </section>
     <section class="glass card"><h2>Email reminders</h2>
       <label class="switch-row"><div class="grow"><div class="title">Remind me before things expire</div>
         <div class="meta">30, 7 and 3 days before, on the day, then every 3 days until renewed. Organisations you work for can still send you a reminder.</div></div>
@@ -1168,7 +1178,7 @@ function viewProfile() {
       <ul class="list">${isInstalled() ? '' : `<li><button class="row link-row" id="getapp"><div class="grow"><div class="title">Get the app</div><div class="meta">How to add SportsVIA to your home screen</div></div>${icon('chev', 18)}</button></li>`}<li><button class="row link-row" id="readnotice"><div class="grow"><div class="title">How your information is stored and shared</div><div class="meta">${me.person.dataNoticeAt ? `Agreed ${esc(fmt(me.person.dataNoticeAt.slice(0, 10)))}` : 'Not agreed yet'}</div></div>${icon('chev', 18)}</button></li>
         <li><a class="row" href="/privacy.html"><div class="grow"><div class="title">Privacy Policy</div><div class="meta">Version 1 · 3 December 2026</div></div>${icon('chev', 18)}</a></li>
         <li><a class="row" href="/api/me/export" download><div class="grow"><div class="title">Download my data</div><div class="meta">A zip file with your details, qualifications, organisations and uploaded documents</div></div>${icon('chev', 18)}</a></li>
-        <li><button class="row link-row" id="closeacct"><div class="grow"><div class="title" style="color:#ff9b90">Close my account</div><div class="meta">Deletes your passport. Organisations keep what they’ve reviewed.</div></div>${icon('chev', 18)}</button></li></ul>
+        <li><button class="row link-row" id="closeacct"><div class="grow"><div class="title" style="color:var(--bad-text)">Close my account</div><div class="meta">Deletes your passport. Organisations keep what they’ve reviewed.</div></div>${icon('chev', 18)}</button></li></ul>
     </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
@@ -1176,6 +1186,7 @@ function viewProfile() {
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
   document.getElementById('readnotice').onclick = () => dataNoticeSheet();
+  document.getElementById('darksw').onchange = (e) => setTheme(e.target.checked ? 'dark' : 'light');
   document.getElementById('getapp')?.addEventListener('click', installSheet);
   document.getElementById('closeacct').onclick = () => {
     show(`${topbar('Close my account', '#/me')}

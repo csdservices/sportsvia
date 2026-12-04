@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.18.0 · 4 December 2026
+- **Light mode** for the passport app: Me → Appearance → Dark mode switch. It's saved on the device and applied before the app draws, so there's no flash. Status colours (green, amber, red, purple) stay the same; links and status text are darker so they're readable on the light background. Dark stays the default.
+
 ## v0.17.0 · 4 December 2026
 **Control Centre: oversight and support**
 - **Today** (the new opening page): queue size and oldest wait, submissions people need to start work, Blue Card notices, requests, typical time to check this week compared with last week, platform counts and recent activity.
