@@ -539,7 +539,7 @@ a.avatar-link:active { transform: scale(0.95); }
 
 /* Home: (i) on the status circle, and its colour key */
 .orb-wrap { position: relative; width: 236px; margin-left: auto; margin-right: auto; }
-.orb-info { position: absolute; top: 2px; right: -34px; z-index: 2; width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; padding: 0;
+.orb-info { position: absolute; top: 4px; right: 2px; z-index: 2; width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; padding: 0;
   background: var(--glass-strong); border: 1px solid var(--line); color: var(--text); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .orb-info:active { transform: scale(0.94); }
 /* Small to look at, but still easy to tap */
@@ -563,3 +563,6 @@ a.avatar-link:active { transform: scale(0.95); }
 .me-page .me-contact { margin-top: 6px; }
 .switch-row .title { font-size: 15px; font-weight: 700; }
 .switch-row .meta { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+
+/* The line under the orb: always one line */
+.orb-caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; color: var(--muted); }

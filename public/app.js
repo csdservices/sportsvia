@@ -567,12 +567,16 @@ function viewHome() {
   const active = allRoles(s);
   const ok = active.filter((r) => r.status !== 'not_cleared'), notOk = active.filter((r) => r.status === 'not_cleared');
   const onlyWaiting = notOk.length > 0 && notOk.every(roleWaiting);
-  const caption = s.overall === null ? 'Your SportsVIA Passport. It’s yours: organisations you link with only see what your role needs.'
-    : !active.length ? 'You’re linked, but no role has been assigned yet.'
-    : notOk.length === 0 ? `You can work as ${roleNames(ok)}.`
-    : ok.length === 0 && onlyWaiting ? `Nothing for you to do. You can start as ${roleNames(notOk)} once ${esc(onceText(notOk.flatMap((r) => r.blocking.map((b) => ({ ...b, orgName: r.orgName })))))}.`
-    : ok.length === 0 ? `You can’t work as ${roleNames(notOk)} until this is fixed.`
-    : `You can work as ${roleNames(ok)}, but not as ${roleNames(notOk)}.`;
+  // One line under the orb that changes with its state
+  const caption = s.overall === null
+    ? ({ none: 'Welcome to your SportsVIA Passport', ok: 'All your qualifications are current', warn: 'Something expires soon: renew it in time',
+      bad: 'Something has expired: tap the orb to fix it', info: 'SportsVIA is checking what you uploaded' }[o.tone] || 'Welcome to your SportsVIA Passport')
+    : !active.length ? 'Linked: waiting for a role to be assigned'
+    : s.overall === 'cleared' ? 'You’re compliant for every role'
+    : s.overall === 'cleared_due_soon' ? 'You’re compliant, with renewals due soon'
+    : o.waiting ? 'Nothing for you to do: waiting on others'
+    : s.overall === 'partly_cleared' ? 'Compliant for some roles, not all of them'
+    : 'Tap the orb to see what to fix';
   const all = attentionItems(s);
   const waiting = all.filter((q) => q.result === 'pending'), items = all.filter((q) => q.result !== 'pending');
   const upcoming = s.records.filter((r) => r.expires && ['current', 'expiring', 'grace', 'provisional'].includes(r.state))
@@ -587,7 +591,7 @@ function viewHome() {
       <div class="orb-wrap"><button type="button" class="orb-info" id="orbinfo" aria-label="What the orb’s colours mean">${icon('info', 15, 2.4)}</button><a class="orb-ring orb-link" href="${s.records.length ? '#/quals' : '#/add'}" aria-label="${s.records.length ? 'See all my qualifications' : 'Add your first qualification'}"><div class="orb" role="status">
         ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div>${s.records.length ? '<div class="orb-more">Tap for details</div>' : ''}</div></a></div>
     </div>
-    <p class="orb-caption">${caption}</p>
+    <p class="orb-caption">${esc(caption)}</p>
     <a class="glass card row" href="#/quals" style="padding:16px;margin-top:20px">
       <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('shield', 24)}</span>
       <div class="grow"><div class="title" style="font-size:16px">My qualifications</div><div class="meta">${s.records.length ? `${nVerified} current${nPending ? ` · ${nPending} being checked` : ''}` : 'Nothing added yet'}</div></div>${icon('chev')}

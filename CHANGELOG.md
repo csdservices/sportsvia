@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.19.4 · 4 December 2026
+- The (i) sits closer to the orb (just off its top right, not touching).
+- **The line under the orb** is now a single line that matches the orb's state:
+  - Nothing added yet: "Welcome to your SportsVIA Passport".
+  - Not linked to an organisation: all current, something expires soon, something has expired, or SportsVIA is checking.
+  - Linked to an organisation: waiting for a role, compliant for every role, compliant with renewals due soon, nothing to do while waiting on others, compliant for some roles, or "Tap the orb to see what to fix".
+
 ## v0.19.3 · 4 December 2026
 - The status circle on Home is now called **the orb** in explainers ("What the orb's colours mean", "Tap the orb…").
 - The (i) is smaller and sits just outside the orb, not touching it. It's still easy to tap.
