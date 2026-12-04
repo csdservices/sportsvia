@@ -87,7 +87,7 @@ function shell(content, active) {
   const n = { queue: data.queue?.length, notices: data.notices?.filter((x) => x.open).length, requests: data.requests?.filter((x) => x.status === 'open').length };
   root.innerHTML = `
     <aside class="glass side" aria-label="Admin menu">
-      <div class="brand org-brand"><span class="org-mono sv">SV</span><div><div class="org-name">VIA Control Centre</div><div class="meta">SportsVIA staff only</div></div></div>
+      <div class="brand org-brand"><span class="org-mono sv">SV</span><div><div class="org-name">Control Centre</div><div class="meta">SportsVIA staff only</div></div></div>
       <nav class="navlist" aria-label="Sections">${NAV.map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${n[id] ? `<span class="badge-n">${n[id]}</span>` : ''}</a>`).join('')}
         <a class="nav" href="/#/catalogue">Qualification list ${svg('ext', 13)}</a>
         <a class="nav" href="/org/?org=demo#/overview">Demo organisation ${svg('ext', 13)}</a></nav>
