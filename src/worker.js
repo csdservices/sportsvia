@@ -17,6 +17,7 @@ import { notify, listNotifications, markRead } from './notify.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
 import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs } from './inspections.js';
+import { documentsFor, personDocumentsApi, orgDocumentsApi } from './library.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents, secretReady } from './security.js';
@@ -106,10 +107,12 @@ async function api(request, env, url) {
 
   if (p === '/me' && m === 'GET') {
     const unread = await first(db, "SELECT count(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL AND audience IN ('staff','sportsvia')", person.id);
-    return json({ ...(await personSummary(db, person)), unread: unread.n, checks: await checksFor(db, person.id) });
+    return json({ ...(await personSummary(db, person)), unread: unread.n, checks: await checksFor(db, person.id), documents: await documentsFor(db, person.id) });
   }
   // Equipment checks this person is responsible for (site inspections)
   if (p.startsWith('/me/checks')) { const r = await personChecksApi(request, env, person, p); if (r) return r; }
+  // Policies and documents shared by their organisations
+  if (p.startsWith('/me/documents')) { const r = await personDocumentsApi(request, env, person, p); if (r) return r; }
   // ---- your data: download everything, or close your account ----
   if (p === '/me/export' && m === 'GET') {
     await limit(db, `export:${person.id}`, 5, 60, 'You’ve downloaded your data a few times in the last hour. Please try again later.');
@@ -1083,6 +1086,8 @@ async function orgApi(request, env, person, orgId, p) {
   const today = todayBrisbane();
   // Site inspections: equipment, checklists and inspections
   { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
+  // Policies and documents for staff
+  { const r = await orgDocumentsApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
   // Memberships this person may see: anyone with a role in their part (former
   // members too, for records), or invited to a role there.
   let bcCache;

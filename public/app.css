@@ -621,3 +621,14 @@ a.avatar-link:active { transform: scale(0.95); }
 .q-flag[hidden] { display: none; }
 .check-q .grow { flex: 1; min-width: 0; }
 .check-q textarea, #cf textarea { display: block; width: 100%; box-sizing: border-box; min-height: 64px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(var(--tint),.06); color: var(--text); font: inherit; font-size: 15px; resize: vertical; }
+
+/* ---- Policies and documents (v0.27) ---- */
+.doc-tag { flex: none; width: 46px; height: 56px; border-radius: 12px; display: grid; place-items: center; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; background: rgba(var(--tint),.08); color: var(--muted); border: 1px solid var(--line); }
+.doc-tag.t-pdf { background: rgba(255,90,78,.14); color: var(--bad-text); border-color: rgba(255,107,94,.35); }
+.doc-tag.t-doc, .doc-tag.t-docx { background: rgba(110,160,255,.14); color: var(--info-text); border-color: rgba(110,160,255,.35); }
+.doc-tag.t-xls, .doc-tag.t-xlsx { background: rgba(184,242,58,.12); color: var(--ok-text); border-color: rgba(184,242,58,.35); }
+.doc-tag.t-ppt, .doc-tag.t-pptx { background: rgba(255,194,77,.14); color: var(--warn-text); border-color: rgba(255,194,77,.35); }
+.read-first { border-color: rgba(200,245,90,.5); }
+.doc-hero .doc-tag { width: 58px; height: 70px; font-size: 12px; border-radius: 14px; }
+.check-line { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; font-size: 15px; line-height: 1.4; cursor: pointer; }
+.check-line input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: #c8f55a; }

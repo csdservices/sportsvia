@@ -107,3 +107,35 @@ test('an admin marks the problem fixed; the job doesn’t nag about done checks'
   assert.equal((await post(`/api/org/${orgId}/equipment/${eqId}/archive`, owner, {})).status, 200);
   assert.equal((await get('/api/me', staff)).checks.length, 0);
 });
+
+// ---------------------------------------------------------------- policies and documents
+test('documents: shared with a role, read and confirmed, a new version asks again', async () => {
+  const fd = (fields, file) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.set(k, v); if (file) f.set('file', file); return f; };
+  const pdf = new File([new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])], 'Child Safe Policy.pdf', { type: 'application/pdf' });
+  assert.equal((await call(`/api/org/${orgId}/documents`, { cookie: owner, method: 'POST', form: fd({ title: 'Child Safe Policy' }) })).status, 400, 'needs a file');
+  assert.equal((await call(`/api/org/${orgId}/documents`, { cookie: staff, method: 'POST', form: fd({ title: 'x' }, pdf) })).status, 403);
+  const exe = new File([new Uint8Array([1, 2])], 'virus.exe', { type: 'application/x-msdownload' });
+  assert.equal((await call(`/api/org/${orgId}/documents`, { cookie: owner, method: 'POST', form: fd({ title: 'Bad' }, exe) })).status, 400);
+  const r = await call(`/api/org/${orgId}/documents`, { cookie: owner, method: 'POST', form: fd({ title: 'Child Safe Policy', category: 'policy', mustRead: '1', positions: JSON.stringify(['lg']) }, pdf) });
+  assert.equal(r.status, 201);
+  const docId = (await r.json()).id;
+  assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'document' AND title = 'New policy: Child Safe Policy'"));
+  const list = await get(`/api/org/${orgId}/documents`, owner);
+  assert.equal(list.documents[0].audience, 1, 'only the lifeguard');
+  assert.equal(list.documents[0].confirmed, 0);
+  const mine = (await get('/api/me', staff)).documents;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].readAt, null);
+  assert.equal((await get('/api/me', other)).documents.length, 0);
+  assert.equal((await call(`/api/me/documents/${docId}/file`, { cookie: other })).status, 404);
+  const file = await call(`/api/me/documents/${docId}/file`, { cookie: staff });
+  assert.equal(file.headers.get('content-type'), 'application/pdf');
+  assert.equal((await post(`/api/me/documents/${docId}/read`, staff, {})).status, 200);
+  assert.equal((await get(`/api/org/${orgId}/documents`, owner)).documents[0].confirmed, 1);
+  const v2 = await call(`/api/org/${orgId}/documents/${docId}`, { cookie: owner, method: 'POST', form: fd({ title: 'Child Safe Policy', category: 'policy', mustRead: '1', positions: JSON.stringify(['lg']) }, pdf) });
+  assert.equal((await v2.json()).version, 2);
+  assert.equal((await get('/api/me', staff)).documents[0].readAt, null, 'read it again');
+  const reads = await get(`/api/org/${orgId}/documents/${docId}/reads`, owner);
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].readAt, null);
+});

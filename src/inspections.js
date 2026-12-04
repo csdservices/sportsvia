@@ -50,7 +50,7 @@ const personName = (r) => `${r.given_name || ''} ${r.family_name || ''}`.trim() 
 
 // Who an item of equipment is for: named people, people in the chosen roles (at its place or
 // above/below it), or, when nothing is chosen, everyone with a role there.
-function isAssigned(e, units, membershipId, appts) {
+export function isAssigned(e, units, membershipId, appts) {
   const people = parseJSON(e.assign_people, []) || [], positions = parseJSON(e.assign_positions, []) || [];
   if (people.includes(membershipId)) return true;
   const place = e.unit_id ? subtree(units, e.unit_id) : null;

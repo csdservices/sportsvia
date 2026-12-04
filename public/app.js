@@ -239,6 +239,8 @@ async function render() {
       case 'notifications': return viewNotifications();
       case 'checks': return viewChecks();
       case 'check': return viewCheck(parts[1]);
+      case 'docs': return viewDocs();
+      case 'doc': return viewDoc(parts[1]);
       default: return go('#/');
     }
   } catch (e) {
@@ -695,6 +697,7 @@ function viewHome() {
       <div class="grow"><div class="title" style="font-size:16px">My qualifications</div><div class="meta">${s.records.length ? `${nVerified} current${nPending ? ` · ${nPending} being checked` : ''}` : 'Nothing added yet'}</div></div>${icon('chev')}
     </a>
     ${checksCard(s)}
+    ${docsCard(s)}
     ${installCard()}
     ${s.organisations.length ? `<section class="glass card"><h2>Your organisations</h2>${s.organisations.map(orgBlock).join('')}</section>` : ''}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
@@ -778,6 +781,64 @@ function viewChecks() {
     ${done.length ? `<section class="glass card"><h2>Done</h2><ul class="list">${done.map(item).join('')}</ul></section>` : ''}
   `);
 }
+// ------------------------------------------------------------ policies and documents
+const docToRead = (d) => d.mustRead && !d.readAt;
+const DOC_ORDER = ['policy', 'procedure', 'form', 'guide', 'other'];
+const DOC_PLURAL = { policy: 'Policies', procedure: 'Procedures', form: 'Forms', guide: 'Guides', other: 'Other documents' };
+const typeTag = (t) => `<span class="doc-tag t-${esc(t)}">${esc(String(t).toUpperCase())}</span>`;
+function docsCard(s) {
+  const list = s.documents || [];
+  if (!list.length) return '';
+  const toRead = list.filter(docToRead).length;
+  return `<a class="glass card row checks-card ${toRead ? 'has-due' : ''}" href="#/docs" style="padding:16px;margin-top:12px">
+    <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('doc', 24)}</span>
+    <div class="grow"><div class="title" style="font-size:16px">Policies and documents</div>
+      <div class="meta">${toRead ? `${toRead} to read and confirm` : `${list.length} from your organisation${new Set(list.map((d) => d.orgId)).size > 1 ? 's' : ''}`}</div></div>
+    ${toRead ? `<span class="count-badge">${toRead}</span>` : ''}${icon('chev')}</a>`;
+}
+function viewDocs() {
+  const list = me.documents || [];
+  const toRead = list.filter(docToRead);
+  const row = (d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${typeTag(d.type)}<div class="grow"><div class="title">${esc(d.title)}</div>
+    <div class="meta">${esc(d.orgName)}${d.place ? ` · ${esc(d.place)}` : ''}</div>
+    <div class="meta">${docToRead(d) ? '<b class="due">Please read and confirm</b>' : d.readAt ? 'You’ve confirmed you’ve read this' : `Updated ${fmt(d.updatedAt.slice(0, 10))}`}</div></div>${icon('chev', 18)}</a></li>`;
+  show(`
+    ${topbar('Policies and documents')}
+    <p class="small muted" style="margin:0 0 12px">Shared with you by your organisations for your roles.</p>
+    ${toRead.length ? `<section class="glass card read-first"><h2>To read</h2><ul class="list">${toRead.map(row).join('')}</ul></section>` : ''}
+    ${DOC_ORDER.filter((c) => list.some((d) => d.category === c && !docToRead(d))).map((c) => `<section class="glass card"><h2>${DOC_PLURAL[c]}</h2><ul class="list">${list.filter((d) => d.category === c && !docToRead(d)).map(row).join('')}</ul></section>`).join('')}
+    ${list.length ? '' : '<div class="glass card center"><p style="margin:0">Nothing shared with you yet.</p></div>'}
+  `);
+}
+function viewDoc(id) {
+  const d = (me.documents || []).find((x) => x.id === id);
+  if (!d) return go('#/docs');
+  const size = d.size > 1048576 ? `${(d.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(d.size / 1024))} KB`;
+  show(`
+    ${topbar(d.categoryWord, '#/docs')}
+    <section class="glass card doc-hero">${typeTag(d.type)}<div class="label" style="margin-top:14px">${esc(d.orgName)}${d.place ? ` · ${esc(d.place)}` : ''}</div>
+      <h2 style="margin:4px 0 6px;font-size:22px">${esc(d.title)}</h2>
+      ${d.description ? `<p class="muted" style="margin:0 0 10px">${esc(d.description)}</p>` : ''}
+      <div class="meta">${esc(d.filename)} · ${size} · updated ${fmt(d.updatedAt.slice(0, 10))}${d.version > 1 ? ` · version ${d.version}` : ''}</div>
+      <a class="btn block" style="margin-top:16px" href="${esc(d.fileUrl)}" target="_blank" rel="noopener" id="openit">${icon('doc', 18)} Open ${esc(d.type.toUpperCase())}</a></section>
+    ${d.mustRead ? (d.readAt
+      ? `<div class="glass card row" style="padding:14px">${dot('ok')}<div class="grow"><div class="title">You’ve confirmed you’ve read this</div><div class="meta">${fmt(d.readAt.slice(0, 10))}</div></div></div>`
+      : `<section class="glass card"><h2>Confirm you’ve read it</h2><p class="small muted" style="margin:0 0 12px">${esc(d.orgName)} has asked everyone in your role to read this ${esc(d.categoryWord.toLowerCase())}. Open it, read it, then confirm.</p>
+        <label class="check-line"><input type="checkbox" id="ack"> I’ve read and understood this ${esc(d.categoryWord.toLowerCase())}</label>
+        <button class="btn block" id="confirm" disabled style="margin-top:12px">Confirm</button></section>`)
+      : ''}
+  `);
+  const ack = document.getElementById('ack'), btn = document.getElementById('confirm');
+  if (ack) {
+    ack.onchange = () => { btn.disabled = !ack.checked; };
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try { await api(`/me/documents/${encodeURIComponent(d.id)}/read`, { method: 'POST', body: '{}' }); } catch (e) { btn.disabled = false; return toast(e.message, 'bad'); }
+      await refresh(); toast('Thanks, that’s recorded.'); go('#/docs');
+    };
+  }
+}
+
 // A photo as a JPEG no bigger than max px on its long side
 async function fitJpeg(file, max = 1400) {
   const bmp = await createImageBitmap(file);

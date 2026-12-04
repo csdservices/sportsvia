@@ -71,16 +71,16 @@ const currentOrg = () => orgs.find((o) => o.id === orgId);
 
 // The menu, in five groups. On phones the groups are a bar along the bottom, with the group's pages as tabs at the top.
 const NAV = [
-  { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring'], ['inspections', 'Inspections']] },
+  { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
   { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['bluecard', 'Blue Cards']] },
-  { id: 'reports', label: 'Reports', icon: 'pack', pages: [['reports', 'Reports']] },
+  { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['documents', 'Documents'], ['reports', 'Reports']] },
   { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
 ];
 const navPages = (g) => g.pages.filter(([id]) => id !== 'billing' || isOrgAdmin()).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
-const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : NAV[0]);
+const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : page === 'compliance' ? NAV[3] : NAV[0]);
 // On phones the bottom bar's Setup button opens a page listing the setup pages
-const barHref = (g) => (g.id === 'setup' ? '#/manage' : '#/' + navPages(g)[0][0]);
+const barHref = (g) => (g.id === 'setup' ? '#/manage' : g.id === 'compliance' ? '#/compliance' : '#/' + navPages(g)[0][0]);
 function setTheme(t) {
   try { localStorage.setItem('sv-theme', t); } catch {}
   if (t === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
@@ -159,7 +159,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
   try {
@@ -197,6 +197,8 @@ async function render() {
       return drawReminders(settings, history, members);
     }
     if (page === 'manage') { shell('', page); return drawManage(); }
+    if (page === 'compliance') { await load('equipment').catch(() => null); shell('', page); return drawComplianceHub(); }
+    if (page === 'documents') { await Promise.all([load('documents'), load('units').catch(() => null)]); shell('', page); return drawDocuments(); }
     if (page === 'inspections') { await Promise.all([load('equipment'), load('units').catch(() => null)]); shell('', page); return drawInspections(); }
     if (page === 'billing') { await load('members').catch(() => {}); shell('', page); return drawBilling(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
@@ -509,6 +511,108 @@ async function drawBilling() {
       out.innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
     } catch (err) { out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(err.message)}</div>`; }
     b.disabled = false; b.innerHTML = label;
+  };
+}
+
+// ------------------------------------------------------------ Compliance (phones): inspections, documents, reports
+function drawComplianceHub() {
+  const probs = cache.equipment?.problems.length || 0;
+  const items = [['inspections', 'clip', 'Inspections', probs ? `${probs} problem${probs === 1 ? '' : 's'} to fix` : 'Equipment checks and what staff found'],
+    ['documents', 'doc', 'Policies and documents', 'Shared with your staff, and who’s read them'], ['reports', 'pack', 'Reports', 'Compliance report, evidence packs and spreadsheets']];
+  document.querySelector('main').innerHTML = `<div class="page-head"><h1>Compliance</h1></div>
+    <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
+      <div class="grow"><div class="title">${t}</div><div class="meta ${id === 'inspections' && probs ? 'bad-text' : ''}">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
+}
+
+// ------------------------------------------------------------ Policies and documents
+const DOC_CATS = [['policy', 'Policy'], ['procedure', 'Procedure'], ['form', 'Form'], ['guide', 'Guide'], ['other', 'Other']];
+const fileSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const typeBadge = (t) => `<span class="doc-type t-${esc(t)}">${esc(String(t).toUpperCase())}</span>`;
+function drawDocuments() {
+  const d = cache.documents, main = document.querySelector('main');
+  const docs = d.documents;
+  const needRead = docs.filter((x) => x.mustRead);
+  const outstanding = needRead.reduce((n, x) => n + (x.audience - x.confirmed), 0);
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  const reviewDue = docs.filter((x) => x.reviewDate && x.reviewDate <= today);
+  const row = (x) => `<li><button type="button" class="orow doc-row" data-doc="${esc(x.id)}">${typeBadge(x.type)}
+    <div class="grow"><div class="title">${esc(x.title)}</div><div class="meta">${esc([x.place || 'Whole organisation', x.positions.length ? `${x.positions.length} role${x.positions.length === 1 ? '' : 's'}` : 'Everyone', `updated ${ago(x.updatedAt)}`].join(' · '))}</div>
+      ${x.mustRead ? `<div class="read-bar"><span style="width:${x.audience ? Math.round((x.confirmed / x.audience) * 100) : 0}%"></span></div><div class="meta">${x.confirmed} of ${x.audience} confirmed they’ve read it</div>` : ''}</div>
+    ${x.reviewDate && x.reviewDate <= today ? '<span class="soon-pill warn">Review due</span>' : ''}<span class="org-status-go">›</span></button></li>`;
+  main.innerHTML = `
+    <div class="page-head insp-head"><div><h1>Policies and documents</h1><div class="muted small">Shared with your staff in their SportsVIA Passport.</div></div>
+      ${canManage() ? `<div class="head-btns"><button class="btn" id="adddoc">${svg('plus', 16, 2.6)} Upload a document</button></div>` : ''}</div>
+    ${docs.length ? `<div class="tiles insp-tiles">${[[docs.length, docs.length === 1 ? 'Document' : 'Documents', 'none'], [needRead.length, 'Must be read', 'none'],
+      [outstanding, outstanding === 1 ? 'Person still to confirm' : 'Confirmations outstanding', outstanding ? 'warn' : 'ok'], [reviewDue.length, 'Due for review', reviewDue.length ? 'warn' : 'none']]
+      .map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
+      ${DOC_CATS.filter(([c]) => docs.some((x) => x.category === c)).map(([c, l]) => `<h2 class="sect">${l === 'Policy' ? 'Policies' : l + 's'}</h2><section class="glass panel"><ul class="olist">${docs.filter((x) => x.category === c).map(row).join('')}</ul></section>`).join('')}`
+      : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Share your first policy</h2>
+        <p class="muted">Upload policies, procedures, forms and guides (PDF, Word, Excel, PowerPoint or images). Choose who sees each one, and ask staff to confirm they’ve read it. They find them in their SportsVIA Passport.</p>
+        ${canManage() ? `<button class="btn" id="adddoc2">${svg('plus', 16, 2.6)} Upload a document</button>` : ''}</section>`}`;
+  for (const id of ['adddoc', 'adddoc2']) { const b = document.getElementById(id); if (b) b.onclick = () => documentForm(); }
+  for (const b of main.querySelectorAll('[data-doc]')) b.onclick = () => documentSheet(b.dataset.doc);
+}
+async function documentSheet(id) {
+  const x = cache.documents.documents.find((d) => d.id === id); if (!x) return;
+  const roles = x.positions.map((pid) => cache.documents.positions.find((p) => p.id === pid)?.name).filter(Boolean);
+  const dr = modal(`<div class="meta">${esc(x.categoryWord)}${x.version > 1 ? ` · version ${x.version}` : ''}</div><h2>${esc(x.title)}</h2>
+    ${x.description ? `<p style="margin:0 0 12px">${esc(x.description)}</p>` : ''}
+    <div class="doc-file">${typeBadge(x.type)}<div class="grow"><b>${esc(x.filename)}</b><div class="meta">${fileSize(x.size)} · updated ${ago(x.updatedAt)}</div></div>
+      <a class="btn ghost sm" href="${esc(x.fileUrl)}" target="_blank" rel="noopener">Open</a></div>
+    <div class="label" style="margin-top:14px">Shared with</div><p class="small" style="margin:4px 0 12px">${esc(roles.length ? roles.join(', ') : 'Everyone with a role')}${x.place ? ` at ${esc(x.place)}` : ''} · ${x.audience} ${x.audience === 1 ? 'person' : 'people'}</p>
+    ${x.reviewDate ? `<div class="label">Review by</div><p class="small" style="margin:4px 0 12px">${esc(dmy(x.reviewDate))}</p>` : ''}
+    ${canManage() ? `<div class="row-btns" style="justify-content:flex-start"><button class="btn ghost" id="docedit">Edit or upload a new version</button><button class="btn ghost danger-text" id="docdel">Remove</button></div>` : ''}
+    ${x.mustRead ? `<div class="label" style="margin-top:16px">Who’s confirmed they’ve read it</div><ul class="olist" id="docreads"><li class="muted small">Loading…</li></ul>` : '<p class="small muted" style="margin-top:14px">Staff aren’t asked to confirm they’ve read this one.</p>'}`, { wide: true });
+  dr.querySelector('#docedit')?.addEventListener('click', () => documentForm(x));
+  dr.querySelector('#docdel')?.addEventListener('click', async () => {
+    if (!(await confirmBox(`Remove ${x.title}?`, 'Staff will no longer see it. Who read it is kept in your records.', 'Remove', true))) return;
+    await api(`/org/${encodeURIComponent(orgId)}/documents/${x.id}/archive`, { method: 'POST', body: '{}' });
+    flash('Removed'); fresh(); render();
+  });
+  const box = dr.querySelector('#docreads');
+  if (box) try {
+    const rows = await (await api(`/org/${encodeURIComponent(orgId)}/documents/${x.id}/reads`)).json();
+    box.innerHTML = rows.map((r) => `<li class="orow">${orb(r.readAt ? 'ok' : 'none', 24)}<div class="grow"><div class="title">${esc(r.name)}</div><div class="meta">${r.readAt ? `Confirmed ${ago(r.readAt)}` : 'Not yet'}</div></div></li>`).join('') || '<li class="muted small">Nobody is in this audience yet.</li>';
+  } catch {}
+}
+function documentForm(x = null) {
+  const d = cache.documents;
+  let file = null;
+  const dr = modal(`<div class="meta">${x ? 'Edit document' : 'New document'}</div><h2>${x ? esc(x.title) : 'Upload a document'}</h2>
+    <form id="docf" class="eq-form">
+      <label class="doc-drop" id="drop"><input type="file" id="docfile" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.txt" hidden>
+        <span class="rep-ic">${svg('doc', 22, 2)}</span><span class="grow" id="dropname">${x ? `<b>${esc(x.filename)}</b><small>Choose a file to upload a new version. Everyone who must read it will be asked again.</small>` : '<b>Choose a file</b><small>PDF, Word, Excel, PowerPoint, image or text. Up to 10 MB.</small>'}</span></label>
+      <label class="field">Title<input name="title" required maxlength="120" value="${esc(x?.title || '')}" placeholder="e.g. Child Safe Policy"></label>
+      <div class="field"><span>Type</span><div class="seg-theme wrap" role="group">${DOC_CATS.map(([v, l]) => `<button type="button" data-c="${v}" class="${(x?.category || 'policy') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <label class="field">Short description (optional)<textarea name="description" rows="2" maxlength="600" placeholder="What it covers, in a sentence">${esc(x?.description || '')}</textarea></label>
+      ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(x ? x.unitId : currentOrg().unitId)}</select></label>` : ''}
+      <div class="field"><span>Who sees it</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, or leave empty for everyone with a role at this place.</div>
+        ${d.positions.length ? `<div class="chips">${d.positions.map((p) => `<label class="chip"><input type="checkbox" name="pos" value="${esc(p.id)}" ${x?.positions.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>` : ''}</div>
+      <label class="toggle"><input type="checkbox" name="mustRead" ${x ? (x.mustRead ? 'checked' : '') : 'checked'}> Ask staff to confirm they’ve read it</label>
+      <label class="field">Review by (optional)<input type="date" name="reviewDate" value="${esc(x?.reviewDate || '')}"></label>
+      <button class="btn block" type="submit">${x ? 'Save' : 'Upload and share'}</button>
+    </form>`, { wide: true });
+  let cat = x?.category || 'policy';
+  for (const b of dr.querySelectorAll('[data-c]')) b.onclick = () => { cat = b.dataset.c; for (const y of dr.querySelectorAll('[data-c]')) y.classList.toggle('on', y === b); };
+  dr.querySelector('#docfile').onchange = (ev) => {
+    file = ev.target.files[0] || null;
+    if (!file) return;
+    dr.querySelector('#dropname').innerHTML = `<b>${esc(file.name)}</b><small>${fileSize(file.size)}${x ? ' · a new version' : ''}</small>`;
+    const t = dr.querySelector('[name=title]'); if (!t.value) t.value = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+  };
+  dr.querySelector('#docf').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = ev.target, btn = f.querySelector('[type=submit]');
+    if (!x && !file) return flash('Choose a file to upload', 'bad');
+    const fd = new FormData();
+    fd.set('title', f.title.value); fd.set('category', cat); fd.set('description', f.description.value);
+    fd.set('unitId', f.unitId ? f.unitId.value : currentOrg().unitId || ''); fd.set('mustRead', f.mustRead.checked ? '1' : '0'); fd.set('reviewDate', f.reviewDate.value);
+    fd.set('positions', JSON.stringify([...f.querySelectorAll('[name=pos]:checked')].map((y) => y.value)));
+    if (file) fd.set('file', file);
+    btn.disabled = true; btn.textContent = 'Uploading…';
+    const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/documents${x ? '/' + x.id : ''}`, { method: 'POST', body: fd, credentials: 'same-origin' });
+    if (!r.ok) { btn.disabled = false; btn.textContent = x ? 'Save' : 'Upload and share'; return flash((await r.json().catch(() => ({}))).error || 'Couldn’t upload', 'bad'); }
+    flash(x ? (file ? 'New version shared' : 'Saved') : 'Shared with your staff'); fresh(); render();
   };
 }
 

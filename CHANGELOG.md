@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.27.0 — 2026-12-05
+**Policies and documents** (for the pilot; later to sit in plans and access levels):
+- Organisation portal → **Compliance → Documents**: upload policies, procedures, forms and guides (PDF, Word, Excel, PowerPoint, images or text, up to 10 MB), with a title, type, short description, place, who sees it (roles, or everyone with a role there), an optional review date, and "Ask staff to confirm they've read it".
+- Each document shows how many have confirmed and who hasn't yet. Uploading a new version asks everyone to read it again. Staff are notified of new must-read documents and new versions.
+- Passport: **Policies and documents** on Home (with how many to read), a "To read" list, then everything by type; open the file and tick "I've read and understood this" to confirm.
+
+The organisation portal menu now has a **Compliance** group (Inspections, Documents, Reports); on phones it's a button on the bottom bar.
+
 ## 0.26.0 — 2026-12-05
 **Site inspections** (for the pilot; later to sit in a plan above Basic):
 - Organisation portal → **Inspections** (under Home): add equipment with a photo, place, where exactly, how often it's checked (daily, weekly or monthly), who checks it (roles, named people, or everyone with a role there) and a checklist (Yes/No questions with the right answer, and written answers). Starter questions are filled in.

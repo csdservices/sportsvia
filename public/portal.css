@@ -641,3 +641,20 @@ main.content > section.glass.panel + section.glass.panel { margin-top: 16px; }
 .eq-form .chip { min-height: 36px; padding: 6px 12px; margin: 0; font-size: 12.5px; line-height: 1.2; width: auto; }
 .eq-form .chip input { width: 16px; height: 16px; min-height: 0; margin: 0; }
 .insp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* ---- Policies and documents (v0.27) ---- */
+.doc-type { flex: none; width: 44px; height: 52px; border-radius: 10px; display: grid; place-items: center; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; background: rgba(var(--tint),.08); color: var(--muted); border: 1px solid var(--line); }
+.doc-type.t-pdf { background: rgba(255,90,78,.14); color: var(--bad-text); border-color: rgba(255,107,94,.35); }
+.doc-type.t-doc, .doc-type.t-docx { background: rgba(110,160,255,.14); color: var(--info-text); border-color: rgba(110,160,255,.35); }
+.doc-type.t-xls, .doc-type.t-xlsx { background: rgba(184,242,58,.12); color: var(--ok-text); border-color: rgba(184,242,58,.35); }
+.doc-type.t-ppt, .doc-type.t-pptx { background: rgba(255,194,77,.14); color: var(--warn-text); border-color: rgba(255,194,77,.35); }
+.doc-row { align-items: flex-start !important; }
+.read-bar { height: 6px; border-radius: 3px; background: rgba(var(--tint),.1); margin: 8px 0 4px; max-width: 320px; overflow: hidden; }
+.read-bar span { display: block; height: 100%; background: linear-gradient(90deg, #7fbb1c, #c8f55a); border-radius: 3px; }
+.soon-pill.warn { background: rgba(255,194,77,.18); color: var(--warn-text); }
+.doc-file { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 16px; border: 1px solid var(--line); background: rgba(var(--tint),.04); }
+.doc-drop { display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 18px; border: 1.5px dashed rgba(var(--tint),.28); cursor: pointer; }
+.doc-drop:hover { border-color: var(--ok-text); }
+.doc-drop b { display: block; } .doc-drop small { display: block; color: var(--faint); font-size: 12.5px; margin-top: 2px; }
+.seg-theme.wrap { flex-wrap: wrap; }
+.bad-text { color: var(--bad-text) !important; }

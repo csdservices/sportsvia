@@ -1,0 +1,190 @@
+// Policies and documents: an organisation uploads files (policies, procedures, forms, guides),
+// chooses who sees each one (roles at a place, or everyone with a role there), and can ask
+// staff to confirm they've read it. Staff find them in their passport.
+import { json, HttpError, newId, parseJSON } from './util.js';
+import { all, first, run, audit } from './data.js';
+import { loadUnits, unitPath } from './structure.js';
+import { notify } from './notify.js';
+import { isAssigned } from './inspections.js';
+
+export const CATEGORIES = { policy: 'Policy', procedure: 'Procedure', form: 'Form', guide: 'Guide', other: 'Other' };
+const MAX_FILE = 10 * 1024 * 1024;
+const TYPES = {
+  'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'text/plain': 'txt',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+};
+const EXT_TYPE = Object.fromEntries(Object.entries(TYPES).map(([t, e]) => [e, t]));
+const personName = (r) => `${r.given_name || ''} ${r.family_name || ''}`.trim() || r.email || 'Someone';
+const asAssignee = (d) => ({ unit_id: d.unit_id, assign_positions: d.audience_positions, assign_people: null });
+const fileOut = (obj, d, download) => new Response(obj.body, { headers: {
+  'content-type': d.content_type, 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff',
+  'content-disposition': `${download ? 'attachment' : 'inline'}; filename="${d.filename.replace(/["\\\r\n]/g, '')}"`,
+} });
+function fileFrom(form) {
+  const f = form.get('file');
+  if (!f || typeof f === 'string' || !f.size) return null;
+  const ext = String(f.name || '').split('.').pop().toLowerCase();
+  const type = TYPES[f.type] ? f.type : EXT_TYPE[ext];
+  if (!type) throw new HttpError(400, 'Upload a PDF, Word, Excel, PowerPoint, image or text file');
+  if (f.size > MAX_FILE) throw new HttpError(400, 'That file is over 10 MB');
+  return { f, type, name: String(f.name || `document.${TYPES[type]}`).slice(0, 120) };
+}
+
+// ---------------------------------------------------------------- staff side
+export async function documentsFor(db, personId) {
+  const mems = await all(db, `SELECT ms.id, ms.org_id, o.name AS org_name FROM memberships ms JOIN organisations o ON o.id = ms.org_id
+    WHERE ms.person_id = ? AND ms.status = 'active' AND (o.account_status IS NULL OR o.account_status != 'closed')`, personId);
+  if (!mems.length) return [];
+  const orgIds = [...new Set(mems.map((m) => m.org_id))], marks = orgIds.map(() => '?').join(',');
+  const docs = await all(db, `SELECT * FROM org_documents WHERE org_id IN (${marks}) AND archived_at IS NULL ORDER BY title`, ...orgIds);
+  if (!docs.length) return [];
+  const appts = await all(db, `SELECT membership_id, position_id, unit_id FROM appointments WHERE person_id = ? AND (end_date IS NULL OR end_date > date('now'))`, personId);
+  const unitsBy = {};
+  for (const id of orgIds) unitsBy[id] = await loadUnits(db, id);
+  const mine = docs.filter((d) => mems.some((m) => m.org_id === d.org_id && isAssigned(asAssignee(d), unitsBy[d.org_id], m.id, appts.filter((a) => a.membership_id === m.id))));
+  if (!mine.length) return [];
+  const reads = await all(db, `SELECT document_id, version, read_at FROM document_reads WHERE person_id = ? AND document_id IN (${mine.map(() => '?').join(',')})`, personId, ...mine.map((d) => d.id));
+  return mine.map((d) => {
+    const r = reads.find((x) => x.document_id === d.id && x.version === d.version);
+    return { id: d.id, orgId: d.org_id, orgName: mems.find((m) => m.org_id === d.org_id).org_name, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category] || 'Document',
+      description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file', size: d.size, place: d.unit_id ? unitPath(unitsBy[d.org_id], d.unit_id) : null,
+      updatedAt: d.updated_at, version: d.version, mustRead: !!d.must_read, readAt: r?.read_at || null, fileUrl: `/api/me/documents/${d.id}/file` };
+  });
+}
+
+export async function personDocumentsApi(request, env, person, p) {
+  const db = env.DB, m = request.method;
+  if (p === '/me/documents' && m === 'GET') return json(await documentsFor(db, person.id));
+  const match = p.match(/^\/me\/documents\/([^/]+)\/(file|read)$/);
+  if (!match) return null;
+  const item = (await documentsFor(db, person.id)).find((d) => d.id === match[1]);
+  if (!item) throw new HttpError(404, 'This document isn’t shared with you');
+  const d = await first(db, 'SELECT * FROM org_documents WHERE id = ?', item.id);
+  if (match[2] === 'file' && m === 'GET') {
+    const obj = await env.DOCS.get(d.storage_key);
+    if (!obj) throw new HttpError(404, 'File not found');
+    return fileOut(obj, d, new URL(request.url).searchParams.has('download'));
+  }
+  if (match[2] === 'read' && m === 'POST') {
+    await run(db, 'INSERT OR IGNORE INTO document_reads (document_id, person_id, version) VALUES (?, ?, ?)', d.id, person.id, d.version);
+    await audit(db, person.id, 'document_read', 'org_document', d.id, { orgId: d.org_id, version: d.version });
+    return json({ ok: true });
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- organisation side
+// ctx: { request, env, person, orgId, p, canManage, scope }
+export async function orgDocumentsApi(ctx) {
+  const { request, env, person, orgId, p, canManage, scope } = ctx;
+  if (!/^\/documents(\/|$)/.test(p)) return null;
+  const db = env.DB, m = request.method;
+  const units = await loadUnits(db, orgId);
+  const visible = (d) => (scope === null ? true : !!d.unit_id && scope.has(d.unit_id));
+  const needManage = () => { if (!canManage) throw new HttpError(403, 'Only admins can change documents'); };
+  const getDoc = async (id) => {
+    const d = await first(db, 'SELECT * FROM org_documents WHERE id = ? AND org_id = ? AND archived_at IS NULL', id, orgId);
+    if (!d || !visible(d)) throw new HttpError(404, 'Not found');
+    return d;
+  };
+  // Who a document is for, right now: active members matching its audience
+  const audienceOf = async (docs) => {
+    const mems = await all(db, `SELECT ms.id, ms.person_id, pe.given_name, pe.family_name, pe.email FROM memberships ms JOIN people pe ON pe.id = ms.person_id WHERE ms.org_id = ? AND ms.status = 'active'`, orgId);
+    const appts = await all(db, `SELECT membership_id, position_id, unit_id FROM appointments WHERE org_id = ? AND (end_date IS NULL OR end_date > date('now'))`, orgId);
+    return new Map(docs.map((d) => [d.id, mems.filter((ms) => isAssigned(asAssignee(d), units, ms.id, appts.filter((a) => a.membership_id === ms.id)))]));
+  };
+  const readMetaFrom = (form) => {
+    const title = String(form.get('title') || '').trim().slice(0, 120);
+    if (title.length < 2) throw new HttpError(400, 'Give the document a title');
+    const category = CATEGORIES[form.get('category')] ? form.get('category') : 'other';
+    const unitId = String(form.get('unitId') || '') || null;
+    if (unitId && !units.some((u) => u.id === unitId)) throw new HttpError(400, 'Choose a place');
+    if (scope !== null && (!unitId || !scope.has(unitId))) throw new HttpError(403, 'Choose a place you look after');
+    const positions = (parseJSON(form.get('positions'), []) || []).map(String).slice(0, 50);
+    const review = String(form.get('reviewDate') || '');
+    return { title, category, unitId, positions, description: String(form.get('description') || '').trim().slice(0, 600) || null,
+      mustRead: form.get('mustRead') === '1' ? 1 : 0, reviewDate: /^\d{4}-\d{2}-\d{2}$/.test(review) ? review : null };
+  };
+  const tellStaff = async (d, people, updated) => {
+    if (!d.must_read && !updated) return;
+    await notify(db, people.map((ms) => ({ personId: ms.person_id, orgId, kind: 'document', audience: 'staff', tone: d.must_read ? 'info' : null, link: `/#/doc/${d.id}`,
+      title: `${updated ? 'Updated' : 'New'} ${(CATEGORIES[d.category] || 'document').toLowerCase()}: ${d.title}`,
+      body: d.must_read ? 'Please read it and confirm in your SportsVIA Passport.' : 'It’s in your SportsVIA Passport.' })));
+  };
+
+  if (p === '/documents' && m === 'GET') {
+    const docs = (await all(db, 'SELECT * FROM org_documents WHERE org_id = ? AND archived_at IS NULL ORDER BY category, title', orgId)).filter(visible);
+    const aud = await audienceOf(docs);
+    const reads = docs.length ? await all(db, `SELECT document_id, person_id, version FROM document_reads WHERE document_id IN (${docs.map(() => '?').join(',')})`, ...docs.map((d) => d.id)) : [];
+    const positions = await all(db, 'SELECT id, name FROM positions WHERE org_id = ? AND active = 1 ORDER BY name', orgId);
+    return json({ categories: CATEGORIES, positions, documents: docs.map((d) => {
+      const people = aud.get(d.id), done = people.filter((ms) => reads.some((r) => r.document_id === d.id && r.person_id === ms.person_id && r.version === d.version));
+      return { id: d.id, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category], description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file',
+        size: d.size, unitId: d.unit_id, place: d.unit_id ? unitPath(units, d.unit_id) : null, positions: parseJSON(d.audience_positions, []) || [], mustRead: !!d.must_read,
+        version: d.version, reviewDate: d.review_date, updatedAt: d.updated_at, audience: people.length, confirmed: done.length,
+        fileUrl: `/api/org/${encodeURIComponent(orgId)}/documents/${d.id}/file` };
+    }) });
+  }
+
+  // Add a document (multipart: file + details)
+  if (p === '/documents' && m === 'POST') {
+    needManage();
+    const form = await request.formData();
+    const meta = readMetaFrom(form), file = fileFrom(form);
+    if (!file) throw new HttpError(400, 'Choose a file to upload');
+    const id = newId(), key = `org-docs/${orgId}/${id}/1-${Date.now()}`;
+    await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+    await run(db, `INSERT INTO org_documents (id, org_id, unit_id, title, category, description, filename, content_type, size, storage_key, audience_positions, must_read, review_date, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, orgId, meta.unitId, meta.title, meta.category, meta.description, file.name, file.type, file.f.size, key,
+      JSON.stringify(meta.positions), meta.mustRead, meta.reviewDate, person.id);
+    await audit(db, person.id, 'document_added', 'org_document', id, { orgId, title: meta.title });
+    const d = await first(db, 'SELECT * FROM org_documents WHERE id = ?', id);
+    await tellStaff(d, (await audienceOf([d])).get(id), false);
+    return json({ id }, 201);
+  }
+
+  let match;
+  if ((match = p.match(/^\/documents\/([^/]+)(\/file|\/archive|\/reads)?$/))) {
+    const d = await getDoc(match[1]);
+    if (match[2] === '/file' && m === 'GET') {
+      const obj = await env.DOCS.get(d.storage_key);
+      if (!obj) throw new HttpError(404, 'File not found');
+      return fileOut(obj, d, new URL(request.url).searchParams.has('download'));
+    }
+    if (match[2] === '/archive' && m === 'POST') {
+      needManage();
+      await run(db, "UPDATE org_documents SET archived_at = datetime('now') WHERE id = ?", d.id);
+      await audit(db, person.id, 'document_removed', 'org_document', d.id, { orgId, title: d.title });
+      return json({ ok: true });
+    }
+    if (match[2] === '/reads' && m === 'GET') {
+      const people = (await audienceOf([d])).get(d.id);
+      const reads = await all(db, 'SELECT person_id, read_at FROM document_reads WHERE document_id = ? AND version = ?', d.id, d.version);
+      return json(people.map((ms) => ({ membershipId: ms.id, name: personName(ms), readAt: reads.find((r) => r.person_id === ms.person_id)?.read_at || null }))
+        .sort((a, b) => (!!a.readAt - !!b.readAt) || a.name.localeCompare(b.name)));
+    }
+    // Change the details, and optionally upload a new version (everyone is asked to read it again)
+    if (!match[2] && m === 'POST') {
+      needManage();
+      const form = await request.formData();
+      const meta = readMetaFrom(form), file = fileFrom(form);
+      let key = d.storage_key, version = d.version, name = d.filename, type = d.content_type, size = d.size;
+      if (file) {
+        version = d.version + 1; key = `org-docs/${orgId}/${d.id}/${version}-${Date.now()}`; name = file.name; type = file.type; size = file.f.size;
+        await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: type } });
+      }
+      await run(db, `UPDATE org_documents SET unit_id = ?, title = ?, category = ?, description = ?, audience_positions = ?, must_read = ?, review_date = ?,
+        filename = ?, content_type = ?, size = ?, storage_key = ?, version = ?, updated_at = datetime('now') WHERE id = ?`,
+        meta.unitId, meta.title, meta.category, meta.description, JSON.stringify(meta.positions), meta.mustRead, meta.reviewDate, name, type, size, key, version, d.id);
+      await audit(db, person.id, file ? 'document_new_version' : 'document_updated', 'org_document', d.id, { orgId, title: meta.title, version });
+      if (file) {
+        const nd = await first(db, 'SELECT * FROM org_documents WHERE id = ?', d.id);
+        await tellStaff(nd, (await audienceOf([nd])).get(d.id), true);
+      }
+      return json({ id: d.id, version });
+    }
+  }
+  return null;
+}
