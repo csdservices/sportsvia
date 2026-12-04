@@ -19,7 +19,6 @@ function drawOrb(p, cx, cy, r, tone = 'ok', glyph = r >= 6) {
   const [dark, mid, light, ink] = ORB[tone] || ORB.none;
   p.circle(cx, cy, r, dark);
   p.circle(cx - r * 0.07, cy - r * 0.07, r * 0.88, mid);
-  p.circle(cx - r * 0.3, cy - r * 0.36, r * 0.3, light);
   if (!glyph) return;
   const w = Math.max(1, r * 0.2);
   if (tone === 'ok') p.path([[cx - r * 0.42, cy + r * 0.02], [cx - r * 0.12, cy + r * 0.32], [cx + r * 0.44, cy - r * 0.32]], { color: ink, width: w });

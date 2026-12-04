@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.25.1 — 2026-12-05
+- The orb logo no longer has the white oval highlight: sign-in screen, favicon, app icons (home screen, Apple, maskable), email header, ID-check page and the report PDFs.
+
 ## 0.25.0 — 2026-12-05
 **Self-serve sign-up goes live** (merged from the `trial-and-plans` branch, first built as "v0.20.0"; its database change is now migration 0025):
 - `/start/`: sign in, name the organisation and start a 14-day free trial of the Basic plan for up to 20 people (linked or invited). No card. One running trial per person. In pilot mode only pilot and admin emails can sign up.
