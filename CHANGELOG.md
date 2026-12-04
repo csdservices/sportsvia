@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.26.0 — 2026-12-05
+**Site inspections** (for the pilot; later to sit in a plan above Basic):
+- Organisation portal → **Inspections** (under Home): add equipment with a photo, place, where exactly, how often it's checked (daily, weekly or monthly), who checks it (roles, named people, or everyone with a role there) and a checklist (Yes/No questions with the right answer, and written answers). Starter questions are filled in.
+- Staff responsible see **Equipment checks** on their passport Home (with a count), answer the checklist, add a note and optional photo, and submit. A wrong answer is marked as it's tapped and needs a note. One person doing a check covers it for everyone that period.
+- A wrong answer **flags the inspection**: the organisation's admins for that place get a notification, it appears in "Problems to fix" and on the Overview To do, and an admin marks it fixed with a note. Checks nobody did last period show as "Missed last time".
+- Inspections page: checked this period, problems, missed, still due; equipment cards with status orbs; each piece of equipment's checklist and history; every inspection's answers, note and photo.
+- 7am each day, staff get one notification listing the checks due (daily ones every day, weekly on Mondays, monthly on the 1st).
+
 ## 0.25.1 — 2026-12-05
 - The orb logo no longer has the white oval highlight: sign-in screen, favicon, app icons (home screen, Apple, maskable), email header, ID-check page and the report PDFs.
 

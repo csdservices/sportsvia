@@ -71,7 +71,7 @@ const currentOrg = () => orgs.find((o) => o.id === orgId);
 
 // The menu, in five groups. On phones the groups are a bar along the bottom, with the group's pages as tabs at the top.
 const NAV = [
-  { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
+  { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring'], ['inspections', 'Inspections']] },
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
   { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['bluecard', 'Blue Cards']] },
   { id: 'reports', label: 'Reports', icon: 'pack', pages: [['reports', 'Reports']] },
@@ -159,7 +159,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
   try {
@@ -185,7 +185,7 @@ async function render() {
       return;
     }
     if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
-    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null]);
+    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null]);
     shell('', page);
     if (page === 'training') {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
@@ -197,6 +197,7 @@ async function render() {
       return drawReminders(settings, history, members);
     }
     if (page === 'manage') { shell('', page); return drawManage(); }
+    if (page === 'inspections') { await Promise.all([load('equipment'), load('units').catch(() => null)]); shell('', page); return drawInspections(); }
     if (page === 'billing') { await load('members').catch(() => {}); shell('', page); return drawBilling(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
@@ -217,6 +218,8 @@ const ICON = {
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>',
   card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
+  clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 12.5l2 2 4-4.5"/>', camera: '<path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.3l1.5-2h7.4l1.5 2h2.3A1.5 1.5 0 0 1 21 8.5v10A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="12" cy="13" r="3.6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>', sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -413,7 +416,8 @@ function drawOverview(members, approvals) {
     ${(() => { const soon = expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length; return `<div class="quick-links phone-only">
       <a class="glass ql" href="#/check"><span class="ql-ic">${svg('ok', 18, 2.4)}</span><span>Role check</span></a>
       <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
-      <a class="glass ql" href="#/expiring"><span class="ql-ic">${svg('cal', 18, 2.2)}${soon ? `<span class="badge-n">${soon}</span>` : ''}</span><span>Expiring</span></a></div>`; })()}
+      <a class="glass ql" href="#/expiring"><span class="ql-ic">${svg('cal', 18, 2.2)}${soon ? `<span class="badge-n">${soon}</span>` : ''}</span><span>Expiring</span></a>
+      <a class="glass ql" href="#/inspections"><span class="ql-ic">${svg('clip', 18, 2.2)}${cache.equipment?.problems.length ? `<span class="badge-n bad">${cache.equipment.problems.length}</span>` : ''}</span><span>Inspections</span></a></div>`; })()}
     <div class="tiles">
       ${tile(cleared.length, 'Compliant', 'ok', '#/members')}
       ${tile(notCleared.length, 'Non-compliant', notCleared.length ? 'bad' : 'none', '#/members')}
@@ -508,6 +512,165 @@ async function drawBilling() {
   };
 }
 
+// ------------------------------------------------------------ Site inspections
+const EQ_STATUS = { problem: ['bad', 'Problem found'], missed: ['warn', 'Missed last time'], due: ['none', 'Due'], done: ['ok', 'Checked'] };
+const FREQ = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']];
+const STARTER_QUESTIONS = [{ text: 'Is it clean and free of damage?', good: 'yes' }, { text: 'Is it in its proper place and easy to reach?', good: 'yes' }, { text: 'Is anything missing, broken or out of date?', good: 'no' }];
+const ago = (iso) => {
+  const t = Date.parse(iso.replace(' ', 'T') + (iso.includes('Z') ? '' : 'Z')), mins = Math.round((Date.now() - t) / 60000);
+  if (mins < 2) return 'just now'; if (mins < 60) return `${mins} min ago`;
+  const h = Math.round(mins / 60); if (h < 24) return `${h} hr ago`;
+  return new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'Australia/Brisbane' });
+};
+// A photo as a JPEG no bigger than max px on its long side
+function jpegFrom(file, max = 1400) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error('Couldn’t read that photo'))), 'image/jpeg', 0.84);
+    };
+    img.onerror = () => reject(new Error('Couldn’t read that photo'));
+    img.src = url;
+  });
+}
+function drawInspections() {
+  const d = cache.equipment, main = document.querySelector('main');
+  const eqs = d.equipment, done = eqs.filter((e) => e.checked).length;
+  const counts = { problem: d.problems.length, missed: eqs.filter((e) => e.status === 'missed').length, due: eqs.filter((e) => e.status === 'due').length };
+  const card = (e) => { const [t, w] = EQ_STATUS[e.status];
+    return `<button type="button" class="glass eq-card t-${t}" data-eq="${esc(e.id)}">
+      <span class="eq-photo">${e.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="" loading="lazy">` : svg('clip', 28, 1.8)}</span>
+      <span class="eq-body"><span class="eq-top"><b>${esc(e.name)}</b>${orb(t, 22)}</span>
+        <small>${esc([e.place, e.location].filter(Boolean).join(' · ') || 'Whole organisation')}</small>
+        <span class="eq-meta"><span class="eq-freq">${e.frequencyWord}</span><span class="eq-st">${w}</span></span>
+        <small class="eq-last">${e.last ? `Last checked ${ago(e.last.at)} by ${esc(e.last.by)}` : 'Not checked yet'}</small></span></button>`; };
+  main.innerHTML = `
+    <div class="page-head insp-head"><div><h1>Inspections</h1><div class="muted small">Equipment your staff check, and what they found.</div></div>
+      ${canManage() ? `<div class="head-btns"><button class="btn" id="addeq">${svg('plus', 16, 2.6)} Add equipment</button></div>` : ''}</div>
+    ${eqs.length ? `<div class="tiles insp-tiles">
+      ${[[done + ' of ' + eqs.length, 'Checked this period', 'ok'], [counts.problem, counts.problem === 1 ? 'Problem to fix' : 'Problems to fix', counts.problem ? 'bad' : 'none'],
+        [counts.missed, 'Missed last time', counts.missed ? 'warn' : 'none'], [counts.due, 'Still due', 'none']].map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>` : ''}
+    ${d.problems.length ? `<section class="glass panel insp-problems"><div class="todo-head"><h2>Problems to fix</h2></div><ul class="olist">${d.problems.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb('bad', 30)}
+      <div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.note ? ` · “${esc(x.note)}”` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
+    ${eqs.length ? `<h2 class="sect">Equipment</h2><div class="eq-grid">${eqs.map(card).join('')}</div>`
+      : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Set up your first piece of equipment</h2>
+        <p class="muted">Add a photo, a short checklist and how often it’s checked (daily, weekly or monthly). The staff responsible see it in their SportsVIA Passport, and anything wrong is flagged to you straight away.</p>
+        ${canManage() ? `<button class="btn" id="addeq2">${svg('plus', 16, 2.6)} Add equipment</button>` : ''}</section>`}
+    ${d.recent.length ? `<h2 class="sect">Recent inspections</h2><section class="glass panel"><ul class="olist">${d.recent.slice(0, 15).map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">
+      ${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 26)}<div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}`;
+  for (const id of ['addeq', 'addeq2']) { const b = document.getElementById(id); if (b) b.onclick = () => equipmentForm(); }
+  for (const b of main.querySelectorAll('[data-eq]')) b.onclick = () => equipmentSheet(b.dataset.eq);
+  for (const b of main.querySelectorAll('[data-insp]')) b.onclick = () => inspectionSheet(b.dataset.insp);
+  const i = new URLSearchParams(location.hash.split('?')[1] || '').get('i');
+  if (i) inspectionSheet(i);
+}
+async function equipmentSheet(id) {
+  const e = cache.equipment.equipment.find((x) => x.id === id); if (!e) return;
+  const [t, w] = EQ_STATUS[e.status];
+  const who = [...e.positions.map((pid) => cache.equipment.positions.find((p) => p.id === pid)?.name), ...e.people.map((mid) => cache.equipment.people.find((p) => p.membershipId === mid)?.name)].filter(Boolean);
+  const dr = modal(`${e.photoUrl ? `<img class="eq-hero" src="${esc(e.photoUrl)}" alt="">` : ''}
+    <div class="meta">${esc(e.frequencyWord)} check · ${esc(w)}</div><h2 style="display:flex;gap:10px;align-items:center">${orb(t, 26)} ${esc(e.name)}</h2>
+    <p class="small muted" style="margin:0 0 12px">${esc([e.place || 'Whole organisation', e.location].filter(Boolean).join(' · '))}</p>
+    <div class="label">Who checks it</div><p class="small" style="margin:4px 0 14px">${who.length ? esc(who.join(', ')) : `Everyone with a role ${e.place ? 'at ' + esc(e.place) : 'in the organisation'}`}</p>
+    <div class="label">Checklist</div><ol class="eq-qs">${e.questions.map((q) => `<li>${esc(q.text)}${q.kind === 'yesno' ? ` <span class="muted small">(right answer: ${q.good === 'yes' ? 'Yes' : 'No'})</span>` : ' <span class="muted small">(written answer)</span>'}</li>`).join('')}</ol>
+    ${canManage() ? `<div class="row-btns" style="justify-content:flex-start"><button class="btn ghost" id="eqedit">Edit</button><button class="btn ghost danger-text" id="eqdel">Remove</button></div>` : ''}
+    <div class="label" style="margin-top:16px">Inspections</div><ul class="olist" id="eqhist"><li class="muted small">Loading…</li></ul>`, { wide: true });
+  dr.querySelector('#eqedit')?.addEventListener('click', () => equipmentForm(e));
+  dr.querySelector('#eqdel')?.addEventListener('click', async () => {
+    if (!(await confirmBox(`Remove ${e.name}?`, 'Staff stop seeing its check. Past inspections are kept.', 'Remove', true))) return;
+    await api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/archive`, { method: 'POST', body: '{}' });
+    flash('Removed'); fresh(); render();
+  });
+  try {
+    const h = await (await api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/history`)).json();
+    const box = dr.querySelector('#eqhist');
+    box.innerHTML = h.length ? h.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 24)}<div class="grow"><div class="title">${esc(x.by)}</div><div class="meta">${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ' · all fine'}</div></div><span class="org-status-go">›</span></button></li>`).join('') : '<li class="muted small">No inspections yet.</li>';
+    for (const b of box.querySelectorAll('[data-insp]')) b.onclick = () => inspectionSheet(b.dataset.insp);
+  } catch {}
+}
+async function inspectionSheet(id) {
+  let x;
+  try { x = await (await api(`/org/${encodeURIComponent(orgId)}/inspections/${encodeURIComponent(id)}`)).json(); } catch (e) { return flash(e.message, 'bad'); }
+  const tone = x.flags ? (x.resolved ? 'info' : 'bad') : 'ok';
+  const dr = modal(`<div class="meta">Inspection · ${esc(new Date(x.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</div>
+    <h2 style="display:flex;gap:10px;align-items:center">${orb(tone, 26)} ${esc(x.equipmentName)}</h2>
+    <p class="small muted" style="margin:0 0 12px">Checked by ${esc(x.by)}${x.place ? ` · ${esc(x.place)}` : ''}</p>
+    ${x.flags ? `<div class="notice ${x.resolved ? '' : 'bad'}">${x.resolved ? `Fixed${x.resolved.by ? ` by ${esc(x.resolved.by)}` : ''}${x.resolved.note ? `: “${esc(x.resolved.note)}”` : ''}` : `${x.flags} problem${x.flags === 1 ? '' : 's'} found`}</div>` : '<div class="notice">Everything was as it should be.</div>'}
+    <ul class="insp-answers">${x.answers.map((a) => `<li class="${a.ok ? '' : 'wrong'}">${orb(a.ok ? 'ok' : 'bad', 22)}<div class="grow"><div>${esc(a.q)}</div>
+      <div class="meta">${a.kind === 'yesno' ? `Answered <b>${a.a === 'yes' ? 'Yes' : 'No'}</b>${a.ok ? '' : ` · should be ${a.good === 'yes' ? 'Yes' : 'No'}`}` : esc(a.a || 'No answer')}</div></div></li>`).join('')}</ul>
+    ${x.note ? `<div class="label">Their note</div><p style="margin:4px 0 12px">“${esc(x.note)}”</p>` : ''}
+    ${x.photoUrl ? `<div class="label">Their photo</div><img class="eq-hero" src="${esc(x.photoUrl)}" alt="Photo taken during the inspection">` : ''}
+    ${x.flags && !x.resolved && canManage() ? `<label class="field" style="margin-top:12px">What was done? (optional)<input id="fixnote" maxlength="500" placeholder="e.g. New pads fitted"></label><button class="btn block" id="fixed">Mark as fixed</button>` : ''}`, { wide: true });
+  dr.querySelector('#fixed')?.addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true;
+    try { await api(`/org/${encodeURIComponent(orgId)}/inspections/${x.id}/resolve`, { method: 'POST', body: JSON.stringify({ note: dr.querySelector('#fixnote').value }) }); }
+    catch (e) { ev.currentTarget.disabled = false; return flash(e.message, 'bad'); }
+    flash('Marked as fixed'); fresh(); if (location.hash.includes('?i=')) history.replaceState(null, '', '#/inspections'); render();
+  });
+}
+function equipmentForm(e = null) {
+  const d = cache.equipment;
+  let qs = e ? e.questions.map((q) => ({ ...q })) : STARTER_QUESTIONS.map((q, i) => ({ id: 'n' + i, kind: 'yesno', ...q }));
+  let photo = null;
+  const dr = modal(`<div class="meta">${e ? 'Edit equipment' : 'New equipment'}</div><h2>${e ? esc(e.name) : 'Add equipment'}</h2>
+    <form id="eqf" class="eq-form">
+      <div class="eq-photo-pick"><span class="eq-photo big" id="eqprev">${e?.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="">` : svg('camera', 28, 1.8)}</span>
+        <div><b>Photo</b><div class="small muted">So staff know exactly what to check.</div><label class="btn ghost sm" style="margin-top:8px;cursor:pointer">${e?.photoUrl ? 'Change photo' : 'Add a photo'}<input type="file" id="eqfile" accept="image/*" hidden></label></div></div>
+      <label class="field">Name<input name="name" required maxlength="100" value="${esc(e?.name || '')}" placeholder="e.g. Defibrillator, Pool rescue tube, Spinal board"></label>
+      ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(e ? e.unitId : currentOrg().unitId)}</select></label>` : ''}
+      <label class="field">Where exactly (optional)<input name="location" maxlength="120" value="${esc(e?.location || '')}" placeholder="e.g. First aid room, beside the door"></label>
+      <div class="field"><span>How often</span><div class="seg-theme" role="group">${FREQ.map(([v, l]) => `<button type="button" data-f="${v}" class="${(e?.frequency || 'weekly') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="field"><span>Who checks it</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, people, or leave both empty for everyone with a role at this place.</div>
+        ${d.positions.length ? `<div class="chips">${d.positions.map((p) => `<label class="chip"><input type="checkbox" name="pos" value="${esc(p.id)}" ${e?.positions.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>` : ''}
+        <details class="eq-people" ${e?.people.length ? 'open' : ''}><summary>Choose people${e?.people.length ? ` (${e.people.length})` : ''}</summary>
+          <div class="chips">${d.people.map((p) => `<label class="chip"><input type="checkbox" name="ppl" value="${esc(p.membershipId)}" ${e?.people.includes(p.membershipId) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('') || '<span class="muted small">Nobody linked yet</span>'}</div></details></div>
+      <div class="field"><span>Checklist</span><div class="small muted" style="margin:-2px 0 6px">Questions staff answer. A Yes/No answer that isn’t the right one flags the inspection to you.</div>
+        <ol class="eq-qedit" id="qlist"></ol>
+        <div class="row-btns" style="justify-content:flex-start;margin:6px 0 0"><button type="button" class="btn ghost sm" id="addq">${svg('plus', 14, 2.6)} Yes/No question</button><button type="button" class="btn ghost sm" id="addt">${svg('plus', 14, 2.6)} Written answer</button></div></div>
+      <button class="btn block" type="submit">${e ? 'Save changes' : 'Add equipment'}</button>
+    </form>`, { wide: true });
+  let freq = e?.frequency || 'weekly';
+  for (const b of dr.querySelectorAll('[data-f]')) b.onclick = () => { freq = b.dataset.f; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x === b); };
+  const qlist = dr.querySelector('#qlist');
+  const drawQs = () => {
+    qlist.innerHTML = qs.map((q, i) => `<li data-i="${i}"><input class="qtext" value="${esc(q.text)}" maxlength="200" placeholder="${q.kind === 'text' ? 'e.g. Anything else to report?' : 'e.g. Is the status light green?'}">
+      ${q.kind === 'yesno' ? `<select class="qgood" aria-label="Right answer"><option value="yes" ${q.good !== 'no' ? 'selected' : ''}>Right answer: Yes</option><option value="no" ${q.good === 'no' ? 'selected' : ''}>Right answer: No</option></select>` : '<span class="q-written">Written answer</span>'}
+      <button type="button" class="q-del" aria-label="Remove question">${svg('trash', 16, 2)}</button></li>`).join('');
+    for (const li of qlist.children) {
+      const q = qs[+li.dataset.i];
+      li.querySelector('.qtext').oninput = (ev) => { q.text = ev.target.value; };
+      const g = li.querySelector('.qgood'); if (g) g.onchange = () => { q.good = g.value; };
+      li.querySelector('.q-del').onclick = () => { qs.splice(+li.dataset.i, 1); drawQs(); };
+    }
+  };
+  drawQs();
+  dr.querySelector('#addq').onclick = () => { qs.push({ id: 'n' + Date.now(), kind: 'yesno', text: '', good: 'yes' }); drawQs(); qlist.lastElementChild.querySelector('input').focus(); };
+  dr.querySelector('#addt').onclick = () => { qs.push({ id: 'n' + Date.now(), kind: 'text', text: '' }); drawQs(); qlist.lastElementChild.querySelector('input').focus(); };
+  dr.querySelector('#eqfile').onchange = async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    try { photo = await jpegFrom(f); dr.querySelector('#eqprev').innerHTML = `<img src="${URL.createObjectURL(photo)}" alt="">`; } catch (err) { flash(err.message, 'bad'); }
+  };
+  dr.querySelector('#eqf').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = ev.target, btn = f.querySelector('[type=submit]');
+    const body = { id: e?.id, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq,
+      positions: [...f.querySelectorAll('[name=pos]:checked')].map((x) => x.value), people: [...f.querySelectorAll('[name=ppl]:checked')].map((x) => x.value), questions: qs.filter((q) => q.text.trim()) };
+    btn.disabled = true;
+    try {
+      const { id } = await (await api(`/org/${encodeURIComponent(orgId)}/equipment`, { method: 'POST', body: JSON.stringify(body) })).json();
+      if (photo) {
+        const fd = new FormData(); fd.set('file', new File([photo], 'photo.jpg', { type: 'image/jpeg' }));
+        const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/equipment/${id}/photo`, { method: 'POST', body: fd, credentials: 'same-origin' });
+        if (!r.ok) flash('Saved, but the photo didn’t upload. Try adding it again.', 'bad');
+      }
+    } catch (err) { btn.disabled = false; return flash(err.message, 'bad'); }
+    flash(e ? 'Saved' : 'Equipment added. Staff will see the check in their passport.'); fresh(); render();
+  };
+}
+
 // ------------------------------------------------------------ Overview: compliance by place
 function byPlaceHtml() {
   const us = (cache.units?.units || []).filter((u) => !u.archived && u.people);
@@ -576,6 +739,9 @@ document.addEventListener('keydown', (e) => {
 // Everything that needs someone in the organisation to act, most urgent first.
 function todoItems(members, approvals) {
   const items = [];
+  // Site inspections: problems found, and checks nobody did last time
+  for (const x of cache.equipment?.problems || []) items.push({ rank: 0.5, tone: 'bad', title: `Problem found: ${x.equipmentName}`, sub: `${x.by}${x.note ? `: “${x.note}”` : ''}`, go: `#/inspections?i=${x.id}`, goLabel: 'View' });
+  for (const e of (cache.equipment?.equipment || []).filter((e) => e.status === 'missed')) items.push({ rank: 4.5, tone: 'warn', title: `${e.name} wasn’t checked last ${({ daily: 'day', weekly: 'week', monthly: 'month' })[e.frequency]}`, sub: [e.place, e.frequencyWord + ' check'].filter(Boolean).join(' · '), go: '#/inspections', goLabel: 'Inspections' });
   const active = members.filter((m) => m.status === 'active');
   const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
   const blocking = (m) => m.roles.filter((r) => !r.ended).flatMap((r) => r.blocking);

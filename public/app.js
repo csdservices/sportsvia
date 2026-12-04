@@ -51,6 +51,7 @@ const I = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 12.5l2 2 4-4.5"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
 };
 const icon = (name, size = 20, sw = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[name]}</svg>`;
@@ -236,6 +237,8 @@ async function render() {
       case 'admin': return viewAdmin();
       case 'catalogue': return viewCatalogue(params);
       case 'notifications': return viewNotifications();
+      case 'checks': return viewChecks();
+      case 'check': return viewCheck(parts[1]);
       default: return go('#/');
     }
   } catch (e) {
@@ -691,6 +694,7 @@ function viewHome() {
       <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('shield', 24)}</span>
       <div class="grow"><div class="title" style="font-size:16px">My qualifications</div><div class="meta">${s.records.length ? `${nVerified} current${nPending ? ` · ${nPending} being checked` : ''}` : 'Nothing added yet'}</div></div>${icon('chev')}
     </a>
+    ${checksCard(s)}
     ${installCard()}
     ${s.organisations.length ? `<section class="glass card"><h2>Your organisations</h2>${s.organisations.map(orgBlock).join('')}</section>` : ''}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
@@ -747,6 +751,96 @@ function renewalBar(r) {
     <div style="display:flex;justify-content:space-between;font-size:13px;gap:10px"><strong>${esc(r.name)}</strong>
     <span style="font-weight:700;color:${tone === 'ok' ? 'var(--ok-text)' : 'var(--warn-text)'}">${esc(tone === 'ok' ? when : label)}</span></div>
     <div class="bar ${tone === 'ok' ? '' : 'warn'}"><span style="width:${pct}%"></span></div></a>`;
+}
+
+// ------------------------------------------------------------ equipment checks (site inspections)
+function checksCard(s) {
+  const list = s.checks || [];
+  if (!list.length) return '';
+  const due = list.filter((c) => !c.done);
+  return `<a class="glass card row checks-card ${due.length ? 'has-due' : ''}" href="#/checks" style="padding:16px;margin-top:12px">
+    <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('clip', 24)}</span>
+    <div class="grow"><div class="title" style="font-size:16px">Equipment checks</div>
+      <div class="meta">${due.length ? `${due.length} to do · ${esc(due[0].due.toLowerCase())}` : 'All done for now'}</div></div>
+    ${due.length ? `<span class="count-badge">${due.length}</span>` : ''}${icon('chev')}</a>`;
+}
+function viewChecks() {
+  const list = me.checks || [];
+  const due = list.filter((c) => !c.done), done = list.filter((c) => c.done);
+  const item = (c) => `<li><a class="row check-row" href="#/check/${esc(c.id)}">
+    <span class="check-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 22)}</span>
+    <div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">${esc([c.place, c.location].filter(Boolean).join(' · ') || c.orgName)}</div>
+      <div class="meta">${c.done ? `${c.done.flags ? '⚠︎ Problem reported' : 'Checked'} by ${esc(c.done.by)}` : `<b class="due">${esc(c.due)}</b> · ${c.questionCount} question${c.questionCount === 1 ? '' : 's'}`}</div></div>${icon('chev', 18)}</a></li>`;
+  show(`
+    ${topbar('Equipment checks')}
+    <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone.</p>
+    ${due.length ? `<section class="glass card"><h2>To do</h2><ul class="list">${due.map(item).join('')}</ul></section>` : '<div class="glass card center"><p style="margin:0">All done. Nice work.</p></div>'}
+    ${done.length ? `<section class="glass card"><h2>Done</h2><ul class="list">${done.map(item).join('')}</ul></section>` : ''}
+  `);
+}
+// A photo as a JPEG no bigger than max px on its long side
+async function fitJpeg(file, max = 1400) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Couldn’t read that photo'))), 'image/jpeg', 0.84));
+}
+async function viewCheck(id) {
+  let c;
+  try { c = await api('/me/checks/' + encodeURIComponent(id)); } catch (e) { return show(`${topbar('Equipment check', '#/checks')}<div class="error">${esc(e.message)}</div>`); }
+  const answers = {};
+  let photo = null;
+  show(`
+    ${topbar(c.name, '#/checks')}
+    ${c.photoUrl ? `<img class="check-hero" src="${esc(c.photoUrl)}" alt="${esc(c.name)}">` : ''}
+    <div class="check-head"><div class="label">${esc(c.orgName)}</div><h2 style="margin:2px 0 4px">${esc(c.name)}</h2>
+      <div class="meta">${esc([c.place, c.location].filter(Boolean).join(' · '))}</div>
+      ${c.done ? `<div class="notice" style="margin-top:10px">Already checked ${c.done.by === 'You' ? 'by you' : 'by ' + esc(c.done.by)} this ${({ daily: 'day', weekly: 'week', monthly: 'month' })[c.frequency]}. You can check it again if something’s changed.</div>` : `<div class="pill-due">${esc(c.due)}</div>`}</div>
+    <form id="cf">
+      ${c.questions.map((q, i) => `<section class="glass card check-q" data-q="${esc(q.id)}"><div class="q-n">${i + 1}</div><div class="grow"><div class="q-text">${esc(q.text)}</div>
+        ${q.kind === 'yesno' ? `<div class="yn"><button type="button" data-a="yes">Yes</button><button type="button" data-a="no">No</button></div><div class="q-flag" hidden>${icon('bang', 14, 3)} This will be flagged to ${esc(c.orgName)}</div>`
+          : `<textarea rows="2" maxlength="500" placeholder="Type your answer"></textarea>`}</div></section>`).join('')}
+      <section class="glass card"><label class="field" style="margin:0" id="notewrap"><span id="notelabel">Anything to add? (optional)</span><textarea name="note" rows="3" maxlength="1000" placeholder="e.g. what you found, what you did"></textarea></label>
+        <div class="photo-add"><span class="check-thumb" id="pprev">${icon('camera', 22)}</span><div class="grow"><b>Photo</b><div class="meta">Optional. Useful if something’s wrong.</div></div>
+          <label class="btn ghost small-btn">Add<input type="file" accept="image/*" capture="environment" id="pfile" hidden></label></div></section>
+      <button class="btn block" type="submit">Submit inspection</button>
+    </form>`);
+  const form = document.getElementById('cf'), noteLabel = document.getElementById('notelabel');
+  const update = () => {
+    const bad = c.questions.filter((q) => q.kind === 'yesno' && answers[q.id] && answers[q.id] !== q.good).length;
+    noteLabel.textContent = bad ? 'What’s wrong? (required)' : 'Anything to add? (optional)';
+    document.getElementById('notewrap').classList.toggle('need', !!bad);
+  };
+  for (const sec of form.querySelectorAll('[data-q]')) {
+    const q = c.questions.find((x) => x.id === sec.dataset.q);
+    for (const b of sec.querySelectorAll('[data-a]')) b.onclick = () => {
+      answers[q.id] = b.dataset.a;
+      for (const x of sec.querySelectorAll('[data-a]')) x.classList.toggle('on', x === b);
+      const wrong = b.dataset.a !== q.good;
+      sec.classList.toggle('wrong', wrong); sec.querySelector('.q-flag').hidden = !wrong;
+      update();
+    };
+    const t = sec.querySelector('textarea'); if (t) t.oninput = () => { answers[q.id] = t.value; };
+  }
+  document.getElementById('pfile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { photo = await fitJpeg(f); document.getElementById('pprev').innerHTML = `<img src="${URL.createObjectURL(photo)}" alt="">`; } catch (err) { toast(err.message, 'bad'); }
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const missing = c.questions.find((q) => q.kind === 'yesno' && !answers[q.id]);
+    if (missing) { toast('Please answer every Yes/No question', 'bad'); form.querySelector(`[data-q="${missing.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    const fd = new FormData(); fd.set('answers', JSON.stringify(answers)); fd.set('note', form.note.value);
+    if (photo) fd.set('file', new File([photo], 'photo.jpg', { type: 'image/jpeg' }));
+    const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Sending…';
+    let r;
+    try { r = await api('/me/checks/' + encodeURIComponent(c.id), { method: 'POST', body: fd }); }
+    catch (err) { btn.disabled = false; btn.textContent = 'Submit inspection'; return toast(err.message, 'bad'); }
+    await refresh();
+    toast(r.flags ? `Sent. ${c.orgName} has been told about the problem.` : 'Inspection done. Thank you!', r.flags ? 'none' : 'ok');
+    go('#/checks');
+  };
 }
 
 // ------------------------------------------------------------ Digital ID

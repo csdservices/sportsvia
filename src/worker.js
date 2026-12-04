@@ -16,6 +16,7 @@ import { renderVerifyPage } from './verify-page.js';
 import { notify, listNotifications, markRead } from './notify.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
+import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs } from './inspections.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents, secretReady } from './security.js';
@@ -40,7 +41,7 @@ export default {
   },
   // Daily at 7am Brisbane (see [triggers] in wrangler.toml): expiry reminders and organisation summaries
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await clearOldRateEvents(env.DB); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runInspectionJobs(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -105,8 +106,10 @@ async function api(request, env, url) {
 
   if (p === '/me' && m === 'GET') {
     const unread = await first(db, "SELECT count(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL AND audience IN ('staff','sportsvia')", person.id);
-    return json({ ...(await personSummary(db, person)), unread: unread.n });
+    return json({ ...(await personSummary(db, person)), unread: unread.n, checks: await checksFor(db, person.id) });
   }
+  // Equipment checks this person is responsible for (site inspections)
+  if (p.startsWith('/me/checks')) { const r = await personChecksApi(request, env, person, p); if (r) return r; }
   // ---- your data: download everything, or close your account ----
   if (p === '/me/export' && m === 'GET') {
     await limit(db, `export:${person.id}`, 5, 60, 'You’ve downloaded your data a few times in the last hour. Please try again later.');
@@ -1078,6 +1081,8 @@ async function orgApi(request, env, person, orgId, p) {
   const orgLevel = scope === null;
   const needOrgAdmin = () => { if (!canManage || !orgLevel) throw new HttpError(403, 'Only organisation admins can do this'); };
   const today = todayBrisbane();
+  // Site inspections: equipment, checklists and inspections
+  { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
   // Memberships this person may see: anyone with a role in their part (former
   // members too, for records), or invited to a role there.
   let bcCache;
