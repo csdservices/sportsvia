@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.13.3 – 4 December 2026
+- Removed the organisation switcher from the organisation portal. To change
+  organisation, go back to your passport and tap that organisation's button
+  on Me.
+
 ## v0.13.2 – 4 December 2026
 - **The status circle on Home is tappable.** With no qualifications yet it
   opens "Add a qualification"; after that it opens My qualifications (and

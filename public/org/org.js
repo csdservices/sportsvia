@@ -69,7 +69,6 @@ function shell(content, active) {
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
         <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
       ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : comp.tone === 'info' ? '⧗' : ''} ${esc(comp.word)}</a>` : ''}
-      ${orgs.length > 1 ? `<label class="sr" for="orgsel">Switch organisation</label><select id="orgsel">${orgs.map((x) => `<option value="${esc(x.id)}" ${x.id === orgId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}${id === 'inbox' ? '<span class="badge-n" id="inboxn" hidden></span>' : ''}</a>`).join('')}
 </nav>
       <a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>
@@ -82,8 +81,6 @@ function shell(content, active) {
   // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view
   root.querySelector('.navlist a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `v${c.version}`; }).catch(() => {});
-  const os = document.getElementById('orgsel');
-  if (os) os.onchange = () => { orgId = os.value; localStorage.setItem('sv_org', orgId); options = null; cache = {}; applyBrand(); sel.people.clear(); sel.quals.clear(); render(); };
 }
 
 let cache = {};
