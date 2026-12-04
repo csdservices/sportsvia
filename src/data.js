@@ -265,7 +265,13 @@ export async function personSummary(db, person, today = todayBrisbane()) {
     records: records.map((r) => {
       const e = stateOf[r.id];
       const qt = catalogue[r.qual_type_id];
+      // A newer certificate of the same qualification that's been accepted replaces this one (kept as history);
+      // one that's still being checked is shown as an update on the way
+      const newer = records.filter((x) => x.qual_type_id === r.qual_type_id && x.id !== r.id && (x.replaces_id === r.id || (x.created_at > r.created_at && r.replaces_id !== x.id)));
+      const replacedBy = newer.find((x) => ['verified', 'provisional'].includes(x.status)) || null;
+      const updatePending = !replacedBy && newer.find((x) => x.status === 'submitted') || null;
       return {
+        replacesId: r.replaces_id || null, replacedBy: replacedBy ? { id: replacedBy.id, at: replacedBy.reviewed_at || replacedBy.created_at } : null, updatePending: updatePending?.id || null,
         id: r.id, qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, category: qt?.category,
         kind: qt?.kind || 'qualification', source: r.source || 'staff', recordedBy: r.recorded_by_org ? (orgName[r.recorded_by_org] || 'your organisation') : null,
         unitCode: qt?.unit_code, provider: r.provider, licenceNumber: r.licence_number,

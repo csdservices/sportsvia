@@ -430,3 +430,30 @@ fieldset.states { border: 0; padding: 0; margin: 12px 0 0; } fieldset.states leg
 .orb-link:active { transform: scale(0.97); }
 .orb-link:focus-visible { outline: 3px solid var(--ok, #c8f55a); outline-offset: 4px; }
 .orb .orb-more { font-size: 11px; font-weight: 600; opacity: 0.65; margin-top: 8px; }
+
+/* Add a qualification: numbered steps, three ways to attach, what's still needed */
+.addform .step { display: flex; gap: 12px; align-items: flex-start; margin: 18px 0 10px; }
+.addform .step:first-child { margin-top: 0; }
+.step .sn { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--ok-ink); font-weight: 800; font-size: 13px; }
+.step .st-t { font-weight: 800; font-size: 15px; color: var(--text); }
+.step .st-s { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+.pick3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pickbtn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 84px; padding: 10px 6px; border-radius: 16px;
+  border: 1.5px dashed var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font-size: 12px; font-weight: 700; text-align: center; cursor: pointer; }
+.pickbtn:active { transform: scale(0.98); }
+.pickbtn:focus-within { outline: 2px solid var(--ok); outline-offset: 2px; }
+.pickbtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.addform .req { font-weight: 700; color: var(--ok); font-size: 11px; }
+.checklist { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.checklist:empty { display: none; }
+.checklist li { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 0.08); color: var(--muted); }
+.checklist li.done { background: rgba(200, 245, 90, 0.18); color: var(--ok); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.notice.upd { background: rgba(200, 245, 90, 0.12); border-color: rgba(200, 245, 90, 0.4); }
+.notice.upd a { color: var(--ok); font-weight: 700; }
+
+/* Standard replies for reviewers */
+.replies { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.replies > span { width: 100%; }
+.reply { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+.reply.on { background: var(--ok); color: var(--ok-ink); border-color: var(--ok); }

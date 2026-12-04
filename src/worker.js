@@ -580,7 +580,7 @@ async function createRecord(request, env, person) {
     last_update_date: get('lastUpdateDate'), membership_expiry: get('membershipExpiry'),
   };
   for (const [k, v] of Object.entries(fields)) if (v && !isDate(v)) throw new HttpError(400, 'Please check the date: ' + k);
-  if (!fields.issue_date && !fields.expiry_date) throw new HttpError(400, 'Please enter the date it was issued or completed');
+  if (!fields.issue_date) throw new HttpError(400, 'Please enter the date you obtained it');
   if (fields.issue_date && fields.issue_date > todayBrisbane()) throw new HttpError(400, 'The issue date can’t be in the future');
   if (rule.type === 'membership_annual' && !fields.membership_expiry) throw new HttpError(400, `Please enter when your ${type.needs_membership || ''} membership expires`.replace('  ', ' '));
 
@@ -595,6 +595,15 @@ async function createRecord(request, env, person) {
   const id = newId();
   const licence = get('licenceNumber');
   const note = get('note');
+  // Working with Children Checks: the card number is how it's checked, so it's required
+  if (type.wwcc_state && !licence) throw new HttpError(400, 'Please enter your card number');
+  // Updating an earlier certificate of the same qualification
+  let replacesId = null;
+  if (get('replaces')) {
+    const old = await first(db, "SELECT id, qual_type_id FROM qualification_records WHERE id = ? AND person_id = ? AND status != 'withdrawn'", get('replaces'), person.id);
+    if (!old || old.qual_type_id !== type.id) throw new HttpError(400, 'That isn’t one of your certificates for this qualification');
+    replacesId = old.id;
+  }
   // What the automated assistant read from the photo, compared with what was entered, for the reviewer
   let autoRead = null;
   const readId = get('readId');
@@ -605,10 +614,10 @@ async function createRecord(request, env, person) {
       autoRead = JSON.stringify({ ...res, differences: compareWithEntered(res.fields || {}, { licenceNumber: licence, issueDate: fields.issue_date, expiryDate: fields.expiry_date }) });
     }
   }
-  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?)`,
+  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?)`,
     id, person.id, type.id, licence ? licence.slice(0, 40) : null, (get('provider') || '').slice(0, 120) || null,
-    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead);
+    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead, replacesId);
   for (const f of files) {
     const docId = newId();
     const safe = f.name.replace(/[^\w.\- ]+/g, '_').slice(-80) || 'evidence';
@@ -1342,7 +1351,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (date > todayBrisbane()) throw new HttpError(400, 'The completion date can’t be in the future');
     const ids = Array.isArray(body.membershipIds) ? [...new Set(body.membershipIds)].slice(0, 1000) : [];
     if (!ids.length) throw new HttpError(400, 'Choose at least one person');
-    const note = String(body.note || '').trim().slice(0, 300) || null;
+    const note = String(body.note || '').trim().slice(0, 500) || null;
     const mems = await all(db, `SELECT id, person_id FROM memberships WHERE org_id = ? AND status = 'active' AND id IN (${ids.map(() => '?').join(',')})`, orgId, ...ids);
     if (mems.length !== ids.length) throw new HttpError(400, 'Some of those people aren’t linked to your organisation');
     for (const mem of mems) if (!(await memberAllowed(mem.id))) throw new HttpError(400, 'Some of those people aren’t in the part of the organisation you look after');

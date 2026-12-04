@@ -45,6 +45,8 @@ const I = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
 };
 const icon = (name, size = 20, sw = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[name]}</svg>`;
 const toneIcon = { ok: 'check', warn: 'bang', bad: 'x', info: 'clock', none: 'dots' };
@@ -170,7 +172,7 @@ async function render() {
       case 'id': return viewId();
       case 'quals': return viewQuals();
       case 'qual': return viewRecord(parts[1]);
-      case 'add': return params.get('wwcc') ? viewWwcc() : viewAdd(params.get('type'));
+      case 'add': return params.get('wwcc') ? viewWwcc() : viewAdd(params.get('type'), params.get('replaces'));
       case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
       case 'admin': return viewAdmin();
@@ -664,7 +666,8 @@ async function loadIdCode() {
 // ------------------------------------------------------------ qualifications list
 function viewQuals() {
   const s = me;
-  const quals = s.records.filter((r) => r.kind !== 'training');
+  // Older certificates replaced by a newer one are kept in that qualification's history, not listed here
+  const quals = s.records.filter((r) => r.kind !== 'training' && !r.replacedBy);
   const groups = [
     ['Needs action', quals.filter((r) => ['expired', 'incomplete', 'rejected', 'expiring', 'grace'].includes(r.state))],
     ['Awaiting verification', quals.filter((r) => r.state === 'pending')],
@@ -696,7 +699,7 @@ function viewQuals() {
       <section class="glass card"><h2>${title}</h2><ul class="list">${list.map((r) => {
         const [tone, label] = recordLabel(r);
         return `<li data-name="${esc(r.name.toLowerCase())}"><a class="row" href="#/qual/${r.id}">${dot(tone)}<div class="grow"><div class="title">${esc(r.name)}</div>
-          <div class="meta">${esc(r.kind === 'training' ? `${label} · recorded by ${r.recordedBy || 'your organisation'}` : label)}${r.expires ? ' · expires ' + fmt(r.expires) : ''}</div>${bar(r)}</div>${icon('chev', 18)}</a></li>`;
+          <div class="meta">${esc(r.kind === 'training' ? `${label} · recorded by ${r.recordedBy || 'your organisation'}` : label)}${r.expires ? ' · expires ' + fmt(r.expires) : ''}${r.updatePending ? ' · update being checked' : ''}</div>${bar(r)}</div>${icon('chev', 18)}</a></li>`;
       }).join('')}</ul></section>`).join('')}
     ${desirable.size ? `<section class="glass card"><h2>Desirable for your roles</h2>
       <p class="small muted" style="margin:0 0 4px">Not required, and they won’t stop you working. If you add them, the organisation can see them.</p>
@@ -712,6 +715,31 @@ function viewQuals() {
   };
 }
 
+// Standard replies for a reviewer's note. Tap one to add it; tap again to take it out.
+const REVIEW_REPLIES = [
+  'No file is attached. Please upload a photo or PDF of your certificate.',
+  'The photo is blurry or hard to read. Please upload a clearer photo.',
+  'Part of the certificate is cut off. Please upload a photo showing the whole certificate.',
+  'Please upload both the front and back of the card.',
+  'The name doesn’t match your profile. Please check your name or upload the right certificate.',
+  'This is a different qualification from the one selected. Please upload the right certificate.',
+  'This certificate has expired. Please upload your current one.',
+  'The dates entered don’t match the certificate. Please check them.',
+  'The card number is missing or doesn’t match the card.',
+  'The provider isn’t on the approved list for this qualification.',
+  'We couldn’t confirm this card on the official checker. Please check it’s current.',
+];
+const replyChips = (list) => `<div class="replies" role="group" aria-label="Standard replies"><span class="small muted">Standard replies:</span>${list.map((t) => `<button type="button" class="reply" data-reply="${esc(t)}">${esc(t.split('.')[0])}</button>`).join('')}</div>`;
+function bindReplyChips(root, input) {
+  for (const c of root.querySelectorAll('[data-reply]')) c.onclick = () => {
+    const t = c.dataset.reply;
+    const v = input.value.trim();
+    input.value = v.includes(t) ? v.replace(t, '').replace(/\s{2,}/g, ' ').trim() : (v ? v + ' ' : '') + t;
+    c.classList.toggle('on', input.value.includes(t));
+    input.dispatchEvent(new Event('input'));
+  };
+}
+
 // ------------------------------------------------------------ record detail
 async function viewRecord(id) {
   const r = me.records.find((x) => x.id === id);
@@ -724,10 +752,15 @@ async function viewRecord(id) {
   const trailWords = { submitted: 'Submitted by you', verified: 'Verified by SportsVIA', provisional: 'Accepted provisionally by SportsVIA', rejected: 'Not accepted by SportsVIA', withdrawn: 'Withdrawn', org_approved: 'Approved', org_rejected: 'Not approved', document_viewed: 'Document viewed', document_cropped: 'Photo cropped' };
   const svPill = { submitted: ['info', 'Checking'], verified: ['ok', 'Verified'], provisional: ['warn', 'Provisional'], rejected: ['bad', 'Not accepted'] }[r.status] || ['none', r.status];
   const orgPill = { approved: ['ok', 'Approved'], rejected: ['bad', 'Not approved'], pending: ['info', 'Waiting'] };
+  // Earlier certificates of this qualification (only shown on the current one)
+  const prev = r.replacedBy ? [] : me.records.filter((x) => x.qualTypeId === r.qualTypeId && x.id !== r.id && x.replacedBy).sort((a, b) => (b.createdAt > a.createdAt ? 1 : -1));
+  const canUpdate = r.source !== 'organisation' && !r.replacedBy && !r.updatePending && ['verified', 'provisional'].includes(r.status);
   show(`
     ${topbar(r.name, '#/quals')}
     <div class="banner ${tone}" role="status"><span class="badge">${icon(toneIcon[tone], 26, 3)}</span>
       <div><div class="word" style="font-size:22px">${esc(label)}</div><div class="sub">${r.expires ? (r.state === 'expired' ? 'Expired ' : 'Valid until ') + fmt(r.expires) : r.state === 'pending' ? 'We’ll let you know once it’s checked' : 'Does not expire'}</div></div></div>
+    ${r.replacedBy ? `<div class="notice upd"><strong>Replaced by a newer certificate.</strong> This one is kept as history. <a href="#/qual/${esc(r.replacedBy.id)}">See the current one</a></div>` : ''}
+    ${r.updatePending ? `<div class="notice upd"><strong>Update being checked.</strong> This certificate keeps counting until SportsVIA checks the new one. <a href="#/qual/${esc(r.updatePending)}">See the update</a></div>` : ''}
     ${r.state === 'rejected' && r.reviewNote ? `<div class="error"><strong>Why:</strong> ${esc(r.reviewNote)}<br><a class="btn block" style="margin-top:10px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Submit again</a></div>` : ''}
     ${pct !== null && r.state !== 'pending' ? `<div class="glass card"><div style="display:flex;justify-content:space-between;font-size:13px"><strong>Validity</strong><span class="muted">${r.daysLeft != null && r.daysLeft >= 0 ? r.daysLeft + ' days left' : ''}</span></div>
       <div class="bar ${tone === 'ok' ? '' : tone === 'bad' ? 'bad' : 'warn'}"><span style="width:${pct}%"></span></div>
@@ -753,7 +786,10 @@ async function viewRecord(id) {
         <div class="meta">${esc(new Date(t.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }))}${t.detail?.note ? ' · ' + esc(t.detail.note) : ''}</div></div></li>`).join('')}
     </ul></section>` : ''}
     ${r.status === 'submitted' ? `<button class="btn ghost block" id="withdraw" style="margin-top:14px">Withdraw this submission</button>` : ''}
-    ${['expiring', 'grace', 'expired'].includes(r.state) && r.source !== 'organisation' ? `<a class="btn block" style="margin-top:14px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Upload renewal</a>` : ''}
+    ${prev.length ? `<section class="glass card"><h2>Previous certificates</h2><ul class="list">${prev.map((p) => `<li><a class="row" href="#/qual/${p.id}">${dot('none')}<div class="grow"><div class="title">${esc(p.licenceNumber ? 'No. ' + p.licenceNumber : 'Certificate')} · obtained ${esc(fmt(p.issueDate) || '—')}</div>
+      <div class="meta">${p.expires ? 'Expiry ' + esc(fmt(p.expires)) + ' · ' : ''}${p.status === 'rejected' ? 'Not accepted' : 'Replaced'}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul></section>` : ''}
+    ${canUpdate ? `<a class="btn ${['expiring', 'grace', 'expired'].includes(r.state) ? '' : 'ghost'} block" style="margin-top:14px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}&replaces=${encodeURIComponent(r.id)}">${icon('plus', 16)} Update with a new ${r.state === 'expired' || r.state === 'expiring' || r.state === 'grace' ? 'certificate (renewal)' : 'certificate'}</a>
+      <p class="small muted center" style="margin:6px 0 0">Got a newer one? It becomes current once it’s checked. This one is kept in its history.</p>` : ''}
   `);
   bindDocs(app, extra.documents, { canCrop: r.status === 'submitted' });
   const w = document.getElementById('withdraw');
@@ -797,48 +833,60 @@ function autoReadBox(a) {
 }
 
 // ------------------------------------------------------------ add a qualification
-async function viewAdd(typeId) {
+async function viewAdd(typeId, replacesId = null) {
   if (!types) types = await api('/qualification-types');
   if (!typeId) return viewPicker();
   const t = types.find((x) => x.id === typeId);
   if (!t) return go('#/add');
-  const dateRow = [];
-  const hasPrintedExpiry = ['years_from_issue', 'annual_update', 'org_managed_annual'].includes(t.expiryType);
-  dateRow.push(`<label class="field">${t.expiryType === 'none' || t.expiryType === 'calendar_annual' ? 'Date completed' : 'Date issued'}<input type="date" name="issueDate" required max="${me.today}"></label>`);
-  if (hasPrintedExpiry) dateRow.push(`<label class="field">Expiry date <span class="hint">if printed on it</span><input type="date" name="expiryDate"></label>`);
+  // Updating an earlier certificate: the new one becomes current once it's checked
+  const old = replacesId ? me.records.find((r) => r.id === replacesId && r.qualTypeId === t.id) : null;
+  const wwcc = !!t.wwccState;
+  const autoYears = t.expiryType === 'years_from_issue' ? t.expiryYears : null;
+  const showExpiry = ['years_from_issue', 'annual_update', 'org_managed_annual'].includes(t.expiryType);
   const providerField = t.approvedProviders
-    ? `<label class="field">Provider<select name="provider" required><option value="">Choose…</option>${t.approvedProviders.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>`
-    : `<label class="field">Training provider <span class="hint">optional</span><input name="provider" maxlength="120"></label>`;
-  const expiryText = { years_from_issue: `Valid for ${t.expiryYears} year${t.expiryYears === 1 ? '' : 's'} from issue.`, annual_update: 'Needs an annual update.',
+    ? `<label class="field">Provider <span class="req">required</span><select name="provider" required><option value="">Choose…</option>${t.approvedProviders.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>`
+    : `<label class="field">Training provider <span class="hint">optional</span><input name="provider" maxlength="120" placeholder="e.g. Royal Life Saving Society"></label>`;
+  const expiryText = { years_from_issue: `Valid for ${t.expiryYears} year${t.expiryYears === 1 ? '' : 's'} from the date you obtained it.`, annual_update: 'Needs an annual update.',
     calendar_annual: 'A new edition is released each December.', membership_annual: `Stays current while your ${t.needsMembership} membership is current.`,
     while_parent_current: `Valid while your ${t.parentName || 'main licence'} is current.`, org_managed_annual: 'Renewed each year.', none: 'Does not expire.' }[t.expiryType] || '';
+  const docsNeeded = Math.max(1, t.evidenceDocuments || 1);
   show(`
-    ${topbar('Add a qualification', t.wwccState ? '#/add?wwcc=1' : '#/add')}
+    ${topbar(old ? 'Update qualification' : 'Add a qualification', old ? `#/qual/${old.id}` : t.wwccState ? '#/add?wwcc=1' : '#/add')}
     <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${esc(t.name)}</div>
       <div class="small muted" style="margin-top:4px">${esc([t.unitCode, expiryText].filter(Boolean).join(' · '))}</div>
-      <div class="notice"><strong>What to upload:</strong> ${esc(t.evidence)}</div>
+      ${old ? `<div class="notice upd"><strong>Updating your certificate.</strong> Your current one${old.expires ? ` (expires ${esc(fmt(old.expires))})` : ''} keeps counting until SportsVIA checks this new one. Then this becomes current, and the old one is kept in its history.</div>` : ''}
       ${t.wwccState === 'QLD' ? '<p class="small muted" style="margin:8px 0 0">Queensland Blue Card. SportsVIA checks it on the official Blue Card Services validity checker, and your organisation links it in the Blue Card portal.</p>' : ''}</div>
-    <form class="glass card" id="f">
-      <div class="drop" id="drop"><strong>${icon('doc', 18)} Add photo or PDF</strong>Take a photo of your card or certificate${t.evidenceDocuments > 1 ? `, <b>${t.evidenceDocuments} documents needed</b>` : ''}
-        <input type="file" accept="image/*,application/pdf" multiple aria-label="Evidence files"></div>
+    <form class="glass card addform" id="f" novalidate>
+      <div class="step"><span class="sn">1</span><div><div class="st-t">Attach your ${esc(wwcc ? 'card' : 'certificate')}</div><div class="st-s">${esc(t.evidence)}${docsNeeded > 1 ? ` (${docsNeeded} files)` : ''}</div></div></div>
+      <div class="pick3">
+        <label class="pickbtn">${icon('camera', 24)}<span>Take a photo</span><input type="file" accept="image/*" capture="environment" data-pick></label>
+        <label class="pickbtn">${icon('image', 24)}<span>Choose a photo</span><input type="file" accept="image/*" multiple data-pick></label>
+        <label class="pickbtn">${icon('doc', 24)}<span>Attach a file</span><input type="file" accept="application/pdf,image/*" multiple data-pick></label>
+      </div>
       <div class="thumbs" id="files"></div>
       <div id="readbox"></div><input type="hidden" name="readId">
-      ${providerField}
-      <label class="field">Card / certificate number <span class="hint">optional</span><input name="licenceNumber" maxlength="40" autocomplete="off"></label>
-      <div class="${dateRow.length > 1 ? 'two' : ''}">${dateRow.join('')}</div>
+      <div class="step"><span class="sn">2</span><div><div class="st-t">Check the details</div><div class="st-s">${'Photos are read automatically to fill these in where possible.'}</div></div></div>
+      <label class="field">${wwcc ? 'Card number <span class="req">required</span>' : 'Certificate number <span class="hint">optional</span>'}<input name="licenceNumber" maxlength="40" autocomplete="off" ${wwcc ? 'required' : ''} placeholder="${wwcc ? 'e.g. 1234567/1' : ''}"></label>
+      <div class="${showExpiry ? 'two' : ''}">
+        <label class="field">Date obtained <span class="req">required</span><input type="date" name="issueDate" required max="${me.today}"></label>
+        ${showExpiry ? `<label class="field">Expiry date <span class="hint" id="exphint">${autoYears ? 'fills in automatically' : 'if printed on it'}</span><input type="date" name="expiryDate"></label>` : ''}
+      </div>
+      ${autoYears ? `<p class="small muted" id="expnote" style="margin:-4px 0 6px" hidden></p>` : ''}
       ${t.expiryType === 'annual_update' ? `<label class="field">Date of most recent annual update<input type="date" name="lastUpdateDate" max="${me.today}"></label>` : ''}
-      ${t.expiryType === 'membership_annual' ? `<label class="field">${esc(t.needsMembership)} membership expires<input type="date" name="membershipExpiry" required></label>` : ''}
-      ${t.allowsProvisional ? `<label class="check"><input type="checkbox" id="prov"> I have an approval email, but my card hasn’t arrived yet. I’ve uploaded the email.</label>` : ''}
+      ${t.expiryType === 'membership_annual' ? `<label class="field">${esc(t.needsMembership)} membership expires <span class="req">required</span><input type="date" name="membershipExpiry" required></label>` : ''}
+      ${providerField}
+      ${t.allowsProvisional ? `<label class="check"><input type="checkbox" id="prov"> I have an approval email, but my card hasn’t arrived yet. I’ve attached the email.</label>` : ''}
       <label class="field">Anything else we should know? <span class="hint">optional</span><textarea name="note" rows="2" maxlength="500"></textarea></label>
       <div class="notice submit-note">
         <p>${icon('shield', 15)} <span>This qualification will be reviewed by SportsVIA and automated assistants. It will also be seen by any organisation linked to your profile that needs it for a role.</span></p>
+        <p>${icon('check', 15)} <span><strong>You’re responsible for what you enter.</strong> SportsVIA checks uploads, but it’s up to you to make sure the information is correct, and you remain responsible for your own compliance.</span></p>
         <p>${icon('lock', 15)} <span>By submitting, you agree to share this information with SportsVIA in line with our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></p>
       </div>
-      <button class="btn block" style="margin-top:14px">Agree and submit</button>
+      <ul class="checklist" id="chk"></ul>
+      <button class="btn block" id="go" style="margin-top:10px">${old ? 'Agree and submit update' : 'Agree and submit'}</button>
       <div id="out"></div>
     </form>`);
   const f = document.getElementById('f');
-  const input = f.querySelector('input[type=file]');
   let chosen = [];
   const drawFiles = () => {
     const box = document.getElementById('files');
@@ -854,8 +902,35 @@ async function viewAdd(typeId) {
     }; });
     box.querySelectorAll('img').forEach((img) => { img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { className: 'thumb-doc', textContent: 'Photo' })); }; });
     box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { chosen.splice(Number(b.dataset.i), 1); drawFiles(); }; });
-    document.querySelector('#drop strong').lastChild.textContent = chosen.length ? ' Add another' : ' Add photo or PDF';
+    check();
   };
+  // What's still needed before it can be submitted
+  const check = () => {
+    const items = [
+      [chosen.length >= 1, chosen.length ? `${chosen.length} file${chosen.length === 1 ? '' : 's'} attached` : 'Attach a photo or file'],
+      ...(wwcc ? [[!!f.licenceNumber.value.trim(), 'Card number']] : []),
+      [!!f.issueDate.value, 'Date obtained'],
+      ...(t.approvedProviders ? [[!!f.provider.value, 'Provider']] : []),
+      ...(t.expiryType === 'membership_annual' ? [[!!f.membershipExpiry.value, 'Membership expiry']] : []),
+    ];
+    const ok = items.every(([done]) => done);
+    document.getElementById('chk').innerHTML = ok ? '' : items.map(([done, label]) => `<li class="${done ? 'done' : ''}">${icon(done ? 'check' : 'dots', 14, 3)} ${esc(label)}</li>`).join('');
+    document.getElementById('go').disabled = !ok;
+    return ok;
+  };
+  f.addEventListener('input', check); f.addEventListener('change', check);
+  // Expiry fills in from the date obtained (e.g. CPR: 1 year), unless they've typed their own
+  let expTouched = false;
+  if (autoYears && f.expiryDate) {
+    f.expiryDate.addEventListener('input', () => { expTouched = true; });
+    f.issueDate.addEventListener('change', () => {
+      const v = f.issueDate.value; if (!v || expTouched) return;
+      const d = new Date(v + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + autoYears); d.setUTCDate(d.getUTCDate() - 1);
+      f.expiryDate.value = d.toISOString().slice(0, 10);
+      const n = document.getElementById('expnote');
+      if (n) { n.hidden = false; n.textContent = `Filled in: ${autoYears} year${autoYears === 1 ? '' : 's'} after the date obtained. Change it if your ${wwcc ? 'card' : 'certificate'} shows a different date.`; }
+    });
+  }
   // Read the first photo and suggest the details. Only empty fields are filled; the person checks them.
   let readStarted = false;
   const readPhoto = async (file) => {
@@ -885,6 +960,10 @@ async function viewAdd(typeId) {
       if (r.fields) {
         put('licenceNumber', r.fields.number); put('issueDate', r.fields.issued); put('expiryDate', r.fields.expires); put('provider', r.fields.provider);
         f.elements.readId.value = r.readId || '';
+        // A printed expiry wins; otherwise work it out from the date obtained
+        if (filled.includes('expiryDate')) expTouched = true;
+        else if (filled.includes('issueDate')) f.issueDate.dispatchEvent(new Event('change'));
+        check();
       }
       const flags = (r.flags || []).map((x) => `<li>${esc(x.text)}</li>`).join('');
       box.innerHTML = filled.length || flags ? `<div class="readnote ${flags ? 'warn' : ''}">
@@ -892,30 +971,33 @@ async function viewAdd(typeId) {
         ${flags ? `<ul>${flags}</ul><p class="small">If that looks wrong, check you’ve chosen the right photo. You can still submit, and SportsVIA will look at it.</p>` : ''}</div>` : '';
     } catch { box.innerHTML = ''; }
   };
-  input.onchange = () => {
+  for (const input of f.querySelectorAll('[data-pick]')) input.onchange = () => {
+    const before = chosen.length;
     chosen = [...chosen, ...input.files].slice(0, 3);
     const firstPhoto = chosen.find((x) => /^image\//.test(x.type));
     if (firstPhoto && !readStarted) readPhoto(firstPhoto);
-    if (input.files.length + chosen.length > 3 && chosen.length === 3) toast('Up to 3 files per qualification', 'warn');
+    if (before + input.files.length > 3) toast('Up to 3 files per qualification', 'warn');
     input.value = '';
     drawFiles();
   };
+  check();
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const out = document.getElementById('out'); out.innerHTML = '';
-    if (!chosen.length) { out.innerHTML = '<div class="error">Please add a photo or PDF of your evidence.</div>'; document.getElementById('drop').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-    const btn = f.querySelector('button');
+    if (!check()) { out.innerHTML = '<div class="error">Please finish the items above.</div>'; return; }
+    const btn = document.getElementById('go');
     btn.disabled = true; btn.textContent = 'Preparing…';
     const fd = new FormData(f);
     for (const file of chosen) fd.append('files', await toJpeg(file));
     fd.append('qualTypeId', t.id);
+    if (old) fd.append('replaces', old.id);
     const prov = document.getElementById('prov');
     if (prov?.checked) fd.set('note', ('Approval email – card not yet received. ' + (fd.get('note') || '')).trim());
     btn.textContent = 'Uploading…';
     try {
       const r = await api('/records', { method: 'POST', body: fd });
-      await refresh(); toast('Submitted. SportsVIA will check it soon.'); go('#/qual/' + r.id);
-    } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = 'Submit for verification'; }
+      await refresh(); toast(old ? 'Update submitted. Your current one counts until it’s checked.' : 'Submitted. SportsVIA will check it soon.'); go('#/qual/' + r.id);
+    } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = old ? 'Agree and submit update' : 'Agree and submit'; }
   };
 }
 
@@ -1315,7 +1397,8 @@ async function viewAdmin() {
           <label class="field">Expiry printed<input type="date" name="expiry_date" value="${esc(r.expiry_date || '')}"></label>
         </div>
         ${r.wwcc_state === 'QLD' ? `<label class="check vc"><input type="checkbox" name="vc"><span>I checked this card on the <a href="${BC_CHECKER}" target="_blank" rel="noopener">Blue Card Services validity checker</a> and it’s valid</span></label>` : ''}
-        <label class="field">Note to the person <span class="hint">required if not accepted</span><input name="note"></label>
+        <label class="field">Note to the person <span class="hint">required if not accepted</span><textarea name="note" rows="3" maxlength="500"></textarea></label>
+        ${replyChips(REVIEW_REPLIES)}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
           <button class="btn" value="verified">Verify</button>
           ${r.allows_provisional ? '<button class="btn ghost" value="provisional">Accept provisionally</button>' : ''}
@@ -1431,6 +1514,7 @@ async function viewAdmin() {
     catch (e) { toast(e.message, 'bad'); }
   };
   for (const f of document.querySelectorAll('form[data-id]')) {
+    bindReplyChips(f, f.note);
     bindDocs(f, queue.find((x) => x.id === f.dataset.id)?.documents || [], { canCrop: true });
     f.onsubmit = async (ev) => {
       ev.preventDefault();

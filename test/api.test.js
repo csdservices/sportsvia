@@ -1176,3 +1176,37 @@ test('a role’s place decides which state’s Working with Children Check it ne
   // Without any addresses, a family accepts any state's version (as before)
   assert.ok((await get(`/api/org/${O}/catalogue`, bo)).some((q) => q.family === 'wwcc_paid' && q.familyLabel));
 });
+
+// ---------------------------------------------------------------- adding and updating a qualification
+test('date obtained is always required, and a WWCC needs its card number', async () => {
+  const p = await signIn('rules@example.com', 'Rhea', 'Rules');
+  const noDate = await submit(p, { qualTypeId: 'cpr', expiryDate: '2027-06-01' });
+  assert.equal(noDate.status, 400);
+  assert.match((await noDate.json()).error, /date you obtained/);
+  const noNumber = await submit(p, { qualTypeId: 'wwcc_paid', issueDate: '2025-01-10' });
+  assert.equal(noNumber.status, 400);
+  assert.match((await noNumber.json()).error, /card number/);
+  assert.equal((await submit(p, { qualTypeId: 'wwcc_paid', issueDate: '2025-01-10', licenceNumber: '7654321/1' })).status, 201);
+});
+
+test('a new certificate updates the old one, which is kept as history', async () => {
+  const p = await signIn('renew@example.com', 'Ren', 'Ewer');
+  const oldId = (await (await submit(p, { qualTypeId: 'cpr', issueDate: '2026-01-05' })).json()).id;
+  await post(`/api/admin/records/${oldId}/review`, admin, { decision: 'verified' });
+  // Only your own certificate of the same qualification can be replaced
+  assert.equal((await submit(p, { qualTypeId: 'first_aid', issueDate: '2026-11-20', replaces: oldId })).status, 400);
+  const other = await signIn('other-renew@example.com', 'Otto', 'Other');
+  assert.equal((await submit(other, { qualTypeId: 'cpr', issueDate: '2026-11-20', replaces: oldId })).status, 400);
+  const newId = (await (await submit(p, { qualTypeId: 'cpr', issueDate: '2026-11-20', replaces: oldId })).json()).id;
+  assert.equal(env.DB._raw.prepare('SELECT replaces_id FROM qualification_records WHERE id = ?').get(newId).replaces_id, oldId);
+  let me = await get('/api/me', p);
+  let old = me.records.find((r) => r.id === oldId);
+  assert.equal(old.updatePending, newId, 'old one still counts while the update is checked');
+  assert.equal(old.replacedBy, null);
+  await post(`/api/admin/records/${newId}/review`, admin, { decision: 'verified' });
+  me = await get('/api/me', p);
+  old = me.records.find((r) => r.id === oldId);
+  assert.equal(old.replacedBy.id, newId);
+  assert.equal(me.records.find((r) => r.id === newId).replacesId, oldId);
+  assert.equal(me.records.find((r) => r.id === newId).replacedBy, null);
+});

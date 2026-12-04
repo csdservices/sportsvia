@@ -1,7 +1,7 @@
 // SportsVIA Passport offline support. Always tries the network first, so updates show
 // straight away; if there's no signal, uses the last copy of the app and your passport.
 // The live Digital ID code is never cached: it needs signal to be a real check.
-const SHELL = 'sv-shell'; // v2
+const SHELL = 'sv-shell'; // v3
 const DATA = 'sv-data';
 const SHELL_FILES = ['/', '/index.html', '/app.js', '/app.css', '/qr.js', '/viewer.js', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
 
@@ -39,6 +39,10 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname === '/api/me') return e.respondWith(networkFirst(req, DATA, true));
   if (url.pathname === '/api/config') return e.respondWith(networkFirst(req, DATA));
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/v/') || url.pathname.startsWith('/org')) return;
-  if (req.mode === 'navigate') return e.respondWith(networkFirst(new Request('/'), SHELL).catch(() => caches.match('/')));
+  // Only the app itself is served from the offline copy; other pages (privacy policy, etc.) load normally
+  if (req.mode === 'navigate') {
+    if (url.pathname === '/' || url.pathname === '/index.html') return e.respondWith(networkFirst(new Request('/'), SHELL).catch(() => caches.match('/')));
+    return;
+  }
   if (SHELL_FILES.includes(url.pathname) || url.pathname.startsWith('/icons/')) e.respondWith(networkFirst(req, SHELL));
 });

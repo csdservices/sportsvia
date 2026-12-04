@@ -4,6 +4,16 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.14.0 · 4 December 2026
+Adding a qualification is clearer, and you can update one with a new certificate.
+- **New add screen** in two numbered steps: attach your certificate (Take a photo, Choose a photo or Attach a file), then check the details. A checklist shows what's still needed, and Submit stays off until it's done.
+- **Required:** a file for every qualification, the date obtained, and the card number for a Working with Children Check.
+- **Expiry fills in** from the date obtained for qualifications with a set life (e.g. CPR: 1 year). A printed expiry read from the photo wins, and you can change it.
+- **Responsibility notice:** SportsVIA checks uploads, but people are responsible for entering correct information and for their own compliance.
+- **Update with a new certificate** on any checked qualification. The current one keeps counting until the new one is checked; then the new one becomes current and the old one moves to "Previous certificates".
+- **Standard replies** for SportsVIA reviewers (e.g. "No file is attached") and for organisations marking something "Not approved". Tap to add to the note.
+- **Fixed:** the Privacy Policy link opened the app instead of the policy (offline support was catching every page).
+
 ## v0.13.3 – 4 December 2026
 - Removed the organisation switcher from the organisation portal. To change
   organisation, go back to your passport and tap that organisation's button

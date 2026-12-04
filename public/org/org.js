@@ -932,14 +932,30 @@ function approvalCard(a) {
         : `<label class="check"><input type="checkbox" class="bc-linked"> I’ve linked ${esc(a.person.name.split(' ')[0])} to ${esc(currentOrg().name)} in the Blue Card Organisation Portal</label>
           <p class="small muted" style="margin:6px 0 0">A Blue Card only counts as compliant once it’s linked. <button type="button" class="link bc-why">What’s this?</button></p>`}</div>` : ''}
     <div class="aact">
-      <div class="noteblock" hidden><label class="field" style="margin:0">Why isn’t it approved? <span class="hint">the person sees this</span><input class="note" maxlength="300" placeholder="e.g. Card has expired, please upload the new one"></label></div>
+      <div class="noteblock" hidden><label class="field" style="margin:0">Why isn’t it approved? <span class="hint">the person sees this</span><input class="note" maxlength="500" placeholder="e.g. Card has expired, please upload the new one"></label>
+        <div class="replies"><span class="small muted">Standard replies:</span>${ORG_REPLIES.map((t) => `<button type="button" class="reply" data-reply="${esc(t)}">${esc(t.split('.')[0])}</button>`).join('')}</div></div>
       <div class="row-btns">
         ${a.decision ? `<button class="btn ghost" data-d="change">Change decision</button>` : `<button class="btn ghost" data-d="rejected">Not approved</button><button class="btn" data-d="approved">${svg('ok', 16, 3)} Approve</button>`}
       </div>
     </div>
   </article>`;
 }
+// Standard replies for "Not approved"
+const ORG_REPLIES = [
+  'This certificate has expired. Please upload your current one.',
+  'This isn’t the qualification we need for your role. Please check with us.',
+  'The name doesn’t match our records. Please check your name or upload the right certificate.',
+  'The photo is hard to read. Please upload a clearer photo.',
+  'We need to see your Blue Card linked to our organisation first.',
+  'The provider isn’t one we accept for this role.',
+];
 function bindApproval(card, ap) {
+  const noteInput = card.querySelector('.note');
+  for (const c of card.querySelectorAll('[data-reply]')) c.onclick = () => {
+    const t = c.dataset.reply, v = noteInput.value.trim();
+    noteInput.value = v.includes(t) ? v.replace(t, '').replace(/\s{2,}/g, ' ').trim() : (v ? v + ' ' : '') + t;
+    c.classList.toggle('on', noteInput.value.includes(t));
+  };
   const a0 = [...(ap.waiting || []), ...(ap.decided || [])].find((x) => x.recordId === card.dataset.r);
   card.querySelector('.bc-why')?.addEventListener('click', blueCardInfo);
   for (const el of card.querySelectorAll('[data-doc]')) el.onclick = (e) => {
