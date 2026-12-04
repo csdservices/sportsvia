@@ -16,6 +16,8 @@ import { renderVerifyPage } from './verify-page.js';
 import { notify, listNotifications, markRead } from './notify.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
+import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
+import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents, secretReady } from './security.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -38,7 +40,7 @@ export default {
   },
   // Daily at 7am Brisbane (see [triggers] in wrangler.toml): expiry reminders and organisation summaries
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await clearOldRateEvents(env.DB); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -78,6 +80,8 @@ async function api(request, env, url) {
     const positions = await loadPositions(db, parseJSON(mem.proposed_positions, []).map((x) => x.positionId));
     return json({ status: 'invited', orgName: mem.org_name, email: mem.email, name: mem.invited_name || null, roles: Object.values(positions).map((x) => x.name), ...brand({ ...mem, id: mem.oid }) });
   }
+  // Self-serve sign-up: plans and prices (public, for the /start/ pages and later the website)
+  if (p === '/start/plans' && m === 'GET') return json(plansInfo());
   if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
 
   // Organisation logos are public (they appear on Digital ID pages)
@@ -248,16 +252,20 @@ async function api(request, env, url) {
     return respondToMembership(env, person, match[1], match[2]);
   }
 
+  // ---- self-serve sign-up: start a trial, choose a plan, leave ----
+  if ((match = p.match(/^\/start(\/.*)$/))) return startApi(request, env, person, match[1], { uniqueId: (name) => newOrgId(db, name) });
+
   // ---- organisation side (used by the organisation app) ----
   if ((match = p.match(/^\/org\/([^/]+)(\/.*)$/))) return orgApi(request, env, person, match[1], match[2]);
 
   if (p === '/my-organisations' && m === 'GET') {
-    const rows = await all(db, `SELECT o.id, o.name, o.accent_color, o.logo_version, o.logo_key, u.role, u.unit_id, un.kind AS unit_kind
-      FROM org_users u JOIN organisations o ON o.id = u.org_id LEFT JOIN org_units un ON un.id = u.unit_id WHERE u.person_id = ? ORDER BY o.name`, person.id);
+    const rows = (await all(db, `SELECT o.*, u.role, u.unit_id, un.kind AS unit_kind
+      FROM org_users u JOIN organisations o ON o.id = u.org_id LEFT JOIN org_units un ON un.id = u.unit_id WHERE u.person_id = ? ORDER BY o.name`, person.id))
+      .filter((o) => accountState(o).kind !== 'closed'); // closed self-serve organisations drop off
     const out = [];
     for (const o of rows) {
       const scopeName = o.unit_id ? unitPath(await loadUnits(db, o.id), o.unit_id) : null;
-      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o) });
+      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o), account: publicAccount(o) });
     }
     return json(out);
   }
@@ -822,6 +830,11 @@ const emailList = (v) => String(v || '').split(/[\s,;]+/).map((e) => e.trim().to
 const pilotEmails = (env) => new Set([...emailList(env.PILOT_EMAILS), ...emailList(env.ADMIN_EMAILS)]);
 const isSecure = (url) => url.protocol === 'https:' || url.hostname === 'localhost';
 
+const trialCapMessage = () => `The free trial covers up to ${TRIAL_MEMBER_CAP} people (linked or invited). Choose a plan to add more.`;
+
+// After signing in, go back to the sign-up pages if that's where they came from (never anywhere else)
+const safeNext = (v) => (typeof v === 'string' && /^\/start\/[\w\-/#?=&.%]*$/.test(v) && !v.includes('//') ? v : null);
+
 async function requestLogin(request, env, url) {
   const body = await request.json().catch(() => ({}));
   const email = String(body.email || '').trim().toLowerCase();
@@ -840,7 +853,8 @@ async function requestLogin(request, env, url) {
   const token = randomToken();
   const expires = new Date(Date.now() + LOGIN_TOKEN_MINUTES * 60e3).toISOString();
   await run(env.DB, 'INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (?, ?, ?)', await sha256(token), email, expires);
-  const link = `${url.origin}/auth/verify?token=${encodeURIComponent(token)}`;
+  const next = safeNext(body.next);
+  const link = `${url.origin}/auth/verify?token=${encodeURIComponent(token)}${next ? `&next=${encodeURIComponent(next)}` : ''}`;
 
   if (env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot') return json({ ok: true, devLink: link });
 
@@ -889,7 +903,7 @@ async function verifyLogin(request, env, url) {
   await run(db, 'INSERT INTO sessions (token_hash, person_id, expires_at) VALUES (?, ?, ?)', await sha256(session), person.id, expires);
   await audit(db, person.id, 'signed_in', 'person', person.id);
   return new Response(null, { status: 302, headers: {
-    location: '/#/', 'set-cookie': cookie(SESSION_COOKIE, session, { maxAge: SESSION_DAYS * 86400, secure: isSecure(url) }),
+    location: safeNext(url.searchParams.get('next')) || '/#/', 'set-cookie': cookie(SESSION_COOKIE, session, { maxAge: SESSION_DAYS * 86400, secure: isSecure(url) }),
   } });
 }
 
@@ -1041,10 +1055,20 @@ async function orgApi(request, env, person, orgId, p) {
   if (support && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {
     throw new HttpError(403, 'The SportsVIA support view is read-only. Ask the organisation to make this change, or give yourself access in the Control Centre.');
   }
+  // Self-serve organisations: after the trial (without a plan) or after choosing to leave, the
+  // portal is read-only so everything can still be seen and downloaded; once closed, it's shut.
+  // Organisations set up by SportsVIA are 'unmanaged' and never limited here.
+  const acct = accountState(org);
+  if (acct.kind === 'closed' && !support) throw new HttpError(403, 'This organisation has closed its SportsVIA account.');
+  if (acct.kind === 'read_only' && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {
+    throw new HttpError(403, acct.reason === 'leaving'
+      ? 'Your organisation is leaving SportsVIA, so the portal is read-only. You can still view and download everything.'
+      : 'Your free trial has ended, so the portal is read-only. Choose a plan to keep going.');
+  }
   // Opening the portal: who and what it is (and, for support, a record that SportsVIA looked)
   if (p === '/support-info' && m === 'GET') {
     if (support) await audit(db, person.id, 'support_view_opened', 'organisation', orgId, {});
-    return json({ id: org.id, name: org.name, role: link.role, unitId: link.unit_id || null, scopeName: link.unit_id ? unitPath(await loadUnits(db, orgId), link.unit_id) : null, support, ...brand(org) });
+    return json({ id: org.id, name: org.name, role: link.role, unitId: link.unit_id || null, scopeName: link.unit_id ? unitPath(await loadUnits(db, orgId), link.unit_id) : null, support, ...brand(org), account: publicAccount(org) });
   }
   const canManage = ['owner', 'admin'].includes(link.role);
   const needManage = () => { if (!canManage) throw new HttpError(403, 'Only admins can do this'); };
@@ -1135,6 +1159,8 @@ async function orgApi(request, env, person, orgId, p) {
     }
     const heldNow = new Set((await all(db, `SELECT membership_id || '|' || position_id || '|' || ifnull(unit_id, '') AS k FROM appointments WHERE org_id = ? AND end_date IS NULL`, orgId)).map((x) => x.k));
     const results = [], stmts = [], emailsOut = [], seen = new Set();
+    // During the free trial, only so many people can be invited or linked
+    let room = acct.kind === 'trial' ? TRIAL_MEMBER_CAP - (await trialHeadcount(db, orgId)) : Infinity;
     for (const [i, r] of rows.entries()) {
       const email = String(r.email || '').trim().toLowerCase();
       const name = String(r.name || '').trim().slice(0, 100) || null;
@@ -1159,6 +1185,8 @@ async function orgApi(request, env, person, orgId, p) {
         results.push({ row: i, email, status: 'added', reason: 'Already linked: roles added' });
         continue;
       }
+      if (room <= 0) { fail(trialCapMessage()); continue; }
+      room--;
       const id = newId();
       const inviteToken = randomToken(18);
       stmts.push(db.prepare("INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name, invite_token) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?, ?)")
@@ -1203,6 +1231,7 @@ async function orgApi(request, env, person, orgId, p) {
       await audit(db, person.id, 'role_assigned', 'membership', existing.id, { orgId, positionIds, unitId });
       return json({ id: existing.id, added: true }, 201);
     }
+    if (acct.kind === 'trial' && (await trialHeadcount(db, orgId)) >= TRIAL_MEMBER_CAP) throw new HttpError(403, trialCapMessage());
     const target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
     const id = newId();
     const invitedName = String(body.name || '').trim().slice(0, 100) || null;
@@ -1249,6 +1278,58 @@ async function orgApi(request, env, person, orgId, p) {
     return out;
   };
   if (p === '/members' && m === 'GET') return json(await buildMembersList());
+
+  // Download everything: compliance report, spreadsheets and evidence, in one .zip.
+  // Used before leaving SportsVIA (and available any time to organisation admins).
+  if (p === '/export' && m === 'GET') {
+    needOrgAdmin();
+    if (support) throw new HttpError(403, 'Only the organisation can download its data');
+    await limit(db, `org-export:${orgId}`, 5, 60, 'Your data has been downloaded a few times in the last hour. Please try again later.');
+    const members = await buildMembersList();
+    const by = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;
+    const csv = (rows) => '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
+    const word = { cleared: 'Compliant', cleared_due_soon: 'Compliant (renew soon)', not_cleared: 'Non-compliant', partly_cleared: 'Partly compliant', no_roles: 'No roles' };
+    const files = [
+      { name: 'Compliance report.pdf', data: await buildComplianceReport({ org, scopeName: null, generatedBy: by, members, today }) },
+      { name: 'Members.csv', data: csv([['Name', 'Email', 'SportsVIA ID', 'Status', 'Roles', 'Compliance', 'Linked since', 'Invited'],
+        ...members.map((x) => [x.name, x.email, x.publicId, x.status === 'active' ? 'Linked' : 'Invited', (x.roles || x.invitedTo || []).map((r) => r.positionName + (r.place ? ` (${r.place})` : '')).join('; '),
+          x.status === 'active' ? word[x.overall] || x.overall : '', x.since, x.invitedAt])]) },
+      { name: 'Qualifications.csv', data: csv([['Name', 'Email', 'Qualification', 'Number', 'Provider', 'Date obtained', 'Expires', 'SportsVIA check', 'Your decision'],
+        ...members.flatMap((x) => (x.records || []).map((r) => [x.name, x.email, r.name, r.licenceNumber, r.provider, r.issueDate, r.expiryDate, r.sportsviaStatus, r.orgDecision])) ]) },
+    ];
+    // Evidence: the files behind each qualification above, in a folder per person
+    const recordOwner = new Map(members.flatMap((x) => (x.records || []).map((r) => [r.id, { person: x.name || x.email, qual: r.name }])));
+    const ids = [...recordOwner.keys()];
+    let bytes = 0, skipped = 0;
+    const used = new Set();
+    for (let i = 0; i < ids.length; i += 90) {
+      const chunk = ids.slice(i, i + 90);
+      for (const d of await all(db, `SELECT record_id, filename, storage_key FROM documents WHERE record_id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) {
+        if (bytes > 80 * 1024 * 1024) { skipped++; continue; } // keep the download within what the server can build
+        const obj = await env.DOCS.get(d.storage_key);
+        if (!obj) continue;
+        const data = new Uint8Array(await obj.arrayBuffer());
+        bytes += data.length;
+        const o = recordOwner.get(d.record_id);
+        const clean = (t) => String(t || '').replace(/[^\w .-]+/g, '_').trim().slice(0, 60) || 'file';
+        let name = `Evidence/${clean(o.person)}/${clean(o.qual)} - ${clean(d.filename)}`;
+        while (used.has(name)) name = name.replace(/(\.[^.]+)?$/, ' (2)$1');
+        used.add(name);
+        files.push({ name, data });
+      }
+    }
+    files.unshift({ name: 'README.txt', data: [`${org.name}: SportsVIA data, downloaded ${today} by ${by}.`, '',
+      'Compliance report.pdf  Everyone linked or invited, their roles and compliance.',
+      'Members.csv            One row per person.',
+      'Qualifications.csv     The qualifications your roles require or find desirable, with SportsVIA’s check and your decision.',
+      'Evidence               The certificates behind those qualifications, a folder per person.', '',
+      skipped ? `${skipped} evidence files were left out to keep this download a manageable size. Use Reports in the portal to download them.` : '',
+      'Records of people who have already left are available in the portal under Reports while your portal is open.'].join('\n') });
+    await audit(db, person.id, 'org_data_exported', 'organisation', orgId, { people: members.length, documents: files.length - 4, skipped });
+    const file = `${org.name} - SportsVIA data - ${today}.zip`.replace(/[\\/:*?"<>|]+/g, ' ');
+    return new Response(zip(files), { headers: { 'content-type': 'application/zip', 'cache-control': 'private, no-store',
+      'content-disposition': `attachment; filename="${file.replace(/[^\x20-\x7e]/g, '-')}"; filename*=UTF-8''${encodeURIComponent(file)}` } });
+  }
 
   if ((match = p.match(/^\/members\/([^/]+)\/roles$/)) && m === 'POST') {
     needManage();
@@ -2074,6 +2155,16 @@ function cleanTraining(body) {
 const teamOut = (t) => ({ personId: t.person_id, role: t.role, unitId: t.unit_id || null, email: t.email, name: `${t.given_name || ''} ${t.family_name || ''}`.trim() || null });
 
 // The number shown on a Digital ID, e.g. SV-4821-7730
+// An id for a new organisation from its name, e.g. "sunny-swim-k3x"
+async function newOrgId(db, name) {
+  const slug = name.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'org';
+  for (let i = 0; i < 5; i++) {
+    const id = `${slug}-${crypto.getRandomValues(new Uint16Array(1))[0].toString(36)}`;
+    if (!(await first(db, 'SELECT 1 AS x FROM organisations WHERE id = ?', id))) return id;
+  }
+  return `${slug}-${newId().slice(0, 8)}`;
+}
+
 async function uniquePublicId(db) {
   let publicId;
   for (let i = 0; i < 5; i++) {

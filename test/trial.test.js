@@ -1,0 +1,153 @@
+// Self-serve sign-up: free trial, member cap, choosing a plan, leaving and closing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import worker from '../src/worker.js';
+import { d1, r2 } from '../dev/shims.js';
+import { runAccountJobs } from '../src/accounts.js';
+import { priceFor, planById, accountState } from '../src/plans.js';
+
+const env = {
+  DB: d1(':memory:'),
+  DOCS: r2(mkdtempSync(join(tmpdir(), 'sv-docs-'))),
+  ASSETS: { fetch: async () => new Response('asset') },
+  AUTH_MODE: 'dev', ID_SECRET: 'test-secret-long-enough-for-signing', ADMIN_EMAILS: 'admin@example.com',
+};
+const BASE = 'https://app.test';
+const call = (path, { cookie, method = 'GET', json } = {}) => worker.fetch(new Request(BASE + path, {
+  method, headers: { ...(cookie ? { cookie } : {}), ...(json ? { 'content-type': 'application/json' } : {}) },
+  body: json ? JSON.stringify(json) : undefined, redirect: 'manual',
+}), env, {});
+const get = async (path, cookie) => (await call(path, { cookie })).json();
+const post = (path, cookie, json) => call(path, { cookie, method: 'POST', json });
+const sql = (q, ...a) => env.DB._raw.prepare(q).run(...a);
+const row = (q, ...a) => env.DB._raw.prepare(q).get(...a);
+
+async function signIn(email, next) {
+  const r = await (await post('/api/auth/request', null, { email, next })).json();
+  const u = new URL(r.devLink);
+  const v = await call(u.pathname + u.search);
+  return { cookie: v.headers.get('set-cookie').split(';')[0], location: v.headers.get('location') };
+}
+
+let owner, orgId;
+
+test('plans and prices are public; the price has a monthly minimum', async () => {
+  const info = await get('/api/start/plans');
+  assert.equal(info.trialDays, 14);
+  assert.equal(info.trialMemberCap, 20);
+  assert.deepEqual(info.plans.map((p) => p.id), ['basic', 'plus', 'pro', 'enterprise']);
+  const basic = planById('basic');
+  assert.equal(priceFor(basic, 5).perMonth, basic.minimumMonthly);
+  assert.equal(priceFor(basic, 5).minimumApplies, true);
+  assert.equal(priceFor(basic, 40).perMonth, 40 * basic.monthly);
+  assert.equal(priceFor(basic, 40, 'annual').perYear, 40 * basic.annual * 12);
+});
+
+test('signing in from the sign-up pages comes back to them, and only to them', async () => {
+  const s = await signIn('owner@club.test', '/start/#/create');
+  assert.equal(s.location, '/start/#/create');
+  owner = s.cookie;
+  assert.equal((await signIn('x@club.test', 'https://evil.test/start/')).location, '/#/');
+  assert.equal((await signIn('y@club.test', '//evil.test/start/')).location, '/#/');
+  assert.equal((await signIn('z@club.test', '/org/')).location, '/#/');
+});
+
+test('starting a trial makes an organisation with you as owner, for 14 days', async () => {
+  assert.equal((await post('/api/start/organisations', owner, { name: 'Riverside Swim Club' })).status, 400, 'must agree');
+  const r = await post('/api/start/organisations', owner, { name: 'Riverside Swim Club', agree: true });
+  assert.equal(r.status, 201);
+  const body = await r.json();
+  orgId = body.id;
+  assert.equal(body.account.kind, 'trial');
+  assert.equal(body.account.daysLeft, 14);
+  const mine = await get('/api/my-organisations', owner);
+  assert.equal(mine[0].role, 'owner');
+  assert.equal(mine[0].account.kind, 'trial');
+  // One trial at a time, and no duplicate names
+  assert.equal((await post('/api/start/organisations', owner, { name: 'Another Club', agree: true })).status, 409);
+  const other = (await signIn('other@club.test')).cookie;
+  assert.equal((await post('/api/start/organisations', other, { name: 'riverside swim club', agree: true })).status, 409);
+});
+
+test('organisations set up by SportsVIA are not affected', async () => {
+  assert.equal(accountState(row("SELECT * FROM organisations WHERE id = 'gsa'")).kind, 'unmanaged');
+  assert.equal((await get('/api/start/organisations/gsa', owner)).error, 'Not found');
+});
+
+test('the trial covers up to 20 people, linked or invited', async () => {
+  const rows = Array.from({ length: 22 }, (_, i) => ({ email: `p${i}@club.test`, positionIds: [] }));
+  const r = await (await post(`/api/org/${orgId}/invitations/bulk`, owner, { rows })).json();
+  assert.equal(r.invited, 20);
+  assert.equal(r.errors, 2);
+  assert.match(r.results.find((x) => x.status === 'error').reason, /up to 20 people/);
+  const one = await post(`/api/org/${orgId}/invitations`, owner, { email: 'late@club.test', positionIds: [] });
+  assert.equal(one.status, 403);
+  const status = await get(`/api/start/organisations/${orgId}`, owner);
+  assert.equal(status.headcount, 20);
+  assert.equal(status.members, 0, 'invitations are not billable');
+});
+
+test('choosing Basic ends the trial and lifts the cap; coming-soon plans can’t be chosen', async () => {
+  assert.equal((await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'plus' })).status, 400);
+  assert.equal((await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'enterprise' })).status, 400);
+  const r = await (await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'basic', cycle: 'annual' })).json();
+  assert.equal(r.account.kind, 'active');
+  assert.equal(r.account.plan, 'basic');
+  assert.equal(r.account.cycle, 'annual');
+  assert.equal((await post(`/api/org/${orgId}/invitations`, owner, { email: 'late@club.test', positionIds: [] })).status, 201);
+  assert.equal((await post(`/api/start/organisations/${orgId}/leave`, owner, {})).status, 409, 'active plans are cancelled with SportsVIA');
+});
+
+test('when a trial ends without a plan, the portal is read-only and the owner is told once', async () => {
+  const c = (await signIn('second@club.test')).cookie;
+  const id = (await (await post('/api/start/organisations', c, { name: 'Hilltop Netball', agree: true })).json()).id;
+  // 7 days left: one reminder
+  sql("UPDATE organisations SET trial_ends_at = ? WHERE id = ?", new Date(Date.now() + 6.5 * 86400e3).toISOString(), id);
+  await runAccountJobs(env);
+  await runAccountJobs(env);
+  assert.equal(row("SELECT count(*) AS n FROM email_log WHERE kind = 'trial' AND org_id = ?", id).n, 1);
+  // Ended
+  sql("UPDATE organisations SET trial_ends_at = ? WHERE id = ?", new Date(Date.now() - 3600e3).toISOString(), id);
+  await runAccountJobs(env);
+  await runAccountJobs(env);
+  assert.equal(row("SELECT count(*) AS n FROM email_log WHERE kind = 'trial' AND org_id = ?", id).n, 2);
+  assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'trial' AND title LIKE '%has ended%'"));
+  const mine = await get('/api/my-organisations', c);
+  assert.equal(mine[0].account.kind, 'read_only');
+  assert.equal(mine[0].account.reason, 'trial_ended');
+  const w = await post(`/api/org/${id}/invitations`, c, { email: 'a@b.test', positionIds: [] });
+  assert.equal(w.status, 403);
+  assert.match((await w.json()).error, /read-only/);
+  assert.equal((await call(`/api/org/${id}/members`, { cookie: c })).status, 200, 'can still look');
+  // Choosing a plan brings it back
+  assert.equal((await (await post(`/api/start/organisations/${id}/plan`, c, { plan: 'basic' })).json()).account.kind, 'active');
+});
+
+test('download and leave: read-only for 30 days with a full download, then it closes', async () => {
+  const c = (await signIn('third@club.test')).cookie;
+  const id = (await (await post('/api/start/organisations', c, { name: 'Bayside Athletics', agree: true })).json()).id;
+  await post(`/api/org/${id}/invitations`, c, { email: 'third@club.test', positionIds: [] });
+  const mem = row("SELECT id FROM memberships WHERE org_id = ?", id);
+  await post('/api/data-notice', c, {});
+  assert.equal((await post(`/api/memberships/${mem.id}/accept`, c, {})).status, 200);
+  const left = await (await post(`/api/start/organisations/${id}/leave`, c, {})).json();
+  assert.equal(left.account.kind, 'read_only');
+  assert.equal(left.account.reason, 'leaving');
+  const zip = await call(`/api/org/${id}/export`, { cookie: c });
+  assert.equal(zip.status, 200);
+  assert.equal(zip.headers.get('content-type'), 'application/zip');
+  const bytes = Buffer.from(await zip.arrayBuffer());
+  for (const name of ['README.txt', 'Compliance report.pdf', 'Members.csv', 'Qualifications.csv']) assert.ok(bytes.includes(Buffer.from(name)), name);
+  // 30 days later the daily job closes it
+  sql("UPDATE organisations SET read_only_until = ? WHERE id = ?", new Date(Date.now() - 1000).toISOString(), id);
+  const out = await runAccountJobs(env);
+  assert.equal(out.closed, 1);
+  assert.equal(row('SELECT account_status FROM organisations WHERE id = ?', id).account_status, 'closed');
+  assert.equal(row("SELECT count(*) AS n FROM memberships WHERE org_id = ? AND status IN ('active','invited')", id).n, 0);
+  assert.deepEqual(await get('/api/my-organisations', c), []);
+  assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'org_closed' AND title LIKE 'Bayside%'"), 'linked people are told');
+  assert.equal((await call(`/api/org/${id}/members`, { cookie: c })).status, 403);
+});

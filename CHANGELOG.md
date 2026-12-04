@@ -4,6 +4,18 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.25.0 — 2026-12-05
+**Self-serve sign-up goes live** (merged from the `trial-and-plans` branch, first built as "v0.20.0"; its database change is now migration 0025):
+- `/start/`: sign in, name the organisation and start a 14-day free trial of the Basic plan for up to 20 people (linked or invited). No card. One running trial per person. In pilot mode only pilot and admin emails can sign up.
+- Plans page (`/start/#/plan?org=…`): days left, people linked with a role, monthly or yearly prices with an estimate. Basic can be chosen now (SportsVIA arranges billing); Plus and Pro are coming soon; Enterprise is "talk to us".
+- Download and leave: one .zip of everything; leaving makes the portal read-only for 30 days, then it closes. A trial that ends without a plan is also read-only for 30 days, then closes. Closing ends everyone's link; passports are untouched.
+- Trial reminders to owners at 7 days, 2 days and when it ends. Trial and read-only bars in the portal. Organisations set up by SportsVIA (GSA, the demo) are unaffected.
+- Prices are placeholders in `src/plans.js` (Basic $3.00 per member a month, $2.50 yearly, minimum $30 a month, plus GST).
+
+**Subscription page** (Setup → Subscription, owners and admins): your plan (free trial, active plan, read-only, or "Managed by SportsVIA"), people you're charged for, trial places used, the estimated monthly cost, billing and payment (payment method and billing contact/ABN marked "Soon"), invoices (coming with online billing), "Download all data" and, for owners on a trial, "Leave SportsVIA".
+
+Also: words are centred on every button; the (i) beside the organisation's orb sits clear of the orb, like the passport.
+
 ## 0.24.3 — 2026-12-05
 - Organisation portal: light/dark mode moved from the button beside the name to an "Appearance" section on the Branding page (people who aren't admins see it as an "Appearance" page under Setup).
 - Phones: more space between the menu card and each page's title.

@@ -75,9 +75,9 @@ const NAV = [
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
   { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['bluecard', 'Blue Cards']] },
   { id: 'reports', label: 'Reports', icon: 'pack', pages: [['reports', 'Reports']] },
-  { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding']] },
+  { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
 ];
-const navPages = (g) => g.pages.map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
+const navPages = (g) => g.pages.filter(([id]) => id !== 'billing' || isOrgAdmin()).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
 const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : NAV[0]);
 // On phones the bottom bar's Setup button opens a page listing the setup pages
 const barHref = (g) => (g.id === 'setup' ? '#/manage' : '#/' + navPages(g)[0][0]);
@@ -115,6 +115,15 @@ function shell(content, active) {
       <span class="obar-ic">${svg(g.icon, 22, 2.2)}${g.id === 'approvals' && waiting ? `<span class="badge-n">${waiting}</span>` : g.id === 'home' ? '<span class="badge-n inboxn" hidden></span>' : ''}</span><span>${g.label}</span></a>`; }).join('')}</nav>`;
   bindSearch();
   if (o.support) root.insertAdjacentHTML('afterbegin', `<div class="support-bar" role="status"><b>SportsVIA support view</b> · read-only · you see what ${esc(o.name)}’s owners see, and opening it is logged</div>`);
+  // Self-serve organisations only: the free trial, or read-only after it (organisations set up by SportsVIA have no account here)
+  const ac = o.account;
+  if (ac && !o.support && (ac.kind === 'trial' || ac.kind === 'read_only')) {
+    const plan = `/start/#/plan?org=${encodeURIComponent(o.id)}`;
+    const until = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', timeZone: 'Australia/Brisbane' });
+    root.insertAdjacentHTML('afterbegin', ac.kind === 'trial'
+      ? `<div class="trial-bar" role="status"><span><b>Free trial</b> · ${ac.daysLeft} day${ac.daysLeft === 1 ? '' : 's'} left · up to ${ac.memberCap} people</span><a href="${plan}">Choose a plan</a></div>`
+      : `<div class="trial-bar ended" role="status"><span><b>${ac.reason === 'leaving' ? 'Leaving SportsVIA' : 'Your free trial has ended'}</b> · read-only until ${esc(until(ac.readOnlyUntil))}</span><a href="${plan}">${ac.reason === 'leaving' ? 'Download your data' : 'Choose a plan'}</a></div>`);
+  }
   // Unread notifications badge
   api(`/org/${encodeURIComponent(orgId)}/inbox`).then((r) => r.json()).then((n) => { if (n.unread) for (const b of document.querySelectorAll('.inboxn')) { b.textContent = n.unread > 9 ? '9+' : n.unread; b.hidden = false; } }).catch(() => {});
   // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view
@@ -150,7 +159,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
   try {
@@ -188,6 +197,7 @@ async function render() {
       return drawReminders(settings, history, members);
     }
     if (page === 'manage') { shell('', page); return drawManage(); }
+    if (page === 'billing') { await load('members').catch(() => {}); shell('', page); return drawBilling(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
@@ -206,6 +216,7 @@ const ICON = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>',
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
   bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>', sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -428,10 +439,73 @@ function drawManage() {
   const items = [['structure', 'place', 'Structure', 'Your sites, sports and clubs, their addresses and who looks after each'], ['roles', 'pack', 'Roles', 'Each role and the qualifications it needs'],
     ['training', 'ok', 'Training', 'Inductions and training you record yourselves'], ['reminders', 'bell', 'Reminders', 'When people are reminded, and the reminder history'],
     isOrgAdmin() ? ['settings', 'sliders', 'Branding', 'Your logo and colour, and light or dark mode'] : ['settings', 'sun', 'Appearance', 'Light or dark mode'],
-    ...(isOrgAdmin() ? [['setup', 'home', 'Setup guide', 'The four steps to get going']] : [])];
+    ...(isOrgAdmin() ? [['billing', 'card', 'Subscription', 'Your plan, billing, payment and invoices'], ['setup', 'home', 'Setup guide', 'The four steps to get going']] : [])];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Setup</h1></div>
     <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
       <div class="grow"><div class="title">${t}</div><div class="meta">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
+}
+
+// ------------------------------------------------------------ Subscription: plan, usage, billing, invoices, your data
+async function drawBilling() {
+  const main = document.querySelector('main'), o = currentOrg();
+  if (!isOrgAdmin()) { main.innerHTML = `<div class="page-head"><h1>Subscription</h1></div><div class="glass soon-card"><p class="muted">Only organisation owners and admins can see the subscription.</p></div>`; return; }
+  main.innerHTML = `<div class="page-head"><h1>Subscription</h1></div><div class="glass panel"><p class="muted">Loading…</p></div>`;
+  let info = null;
+  if (o.account && !o.support) { try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}`); if (r.ok) info = await r.json(); } catch {} }
+  const a = info?.account || o.account || null;
+  const members = info?.members ?? (cache.members || []).filter((m) => m.status === 'active' && (m.roles || []).some((r) => !r.ended)).length;
+  const planUrl = `/start/#/plan?org=${encodeURIComponent(orgId)}`;
+  const money = (n) => n == null ? '—' : '$' + n.toFixed(2).replace(/\.00$/, '');
+  const date = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Australia/Brisbane' });
+  // Where the account stands
+  let tone = 'ok', title, line, action = '';
+  if (!a) { title = 'Managed by SportsVIA'; line = 'Your plan and billing are arranged directly with SportsVIA. Get in touch to change anything.'; tone = 'info'; }
+  else if (a.kind === 'trial') { title = 'Free trial'; line = `${a.daysLeft} day${a.daysLeft === 1 ? '' : 's'} left · ends ${date(a.trialEndsAt)} · up to ${a.memberCap} people`; tone = a.daysLeft <= 2 ? 'warn' : 'info'; action = `<a class="btn" href="${planUrl}">Choose a plan</a>`; }
+  else if (a.kind === 'active') { title = `${a.planName || 'Basic'} plan`; line = `${a.cycle === 'annual' ? 'Paid yearly' : 'Paid monthly'}${a.since ? ` · since ${date(a.since.replace(' ', 'T') + 'Z')}` : ''}`; action = `<a class="btn ghost" href="${planUrl}">See plans</a>`; }
+  else if (a.kind === 'read_only') { tone = 'warn'; title = a.reason === 'leaving' ? 'Leaving SportsVIA' : 'Free trial ended'; line = `Read-only until ${date(a.readOnlyUntil)}, then the portal closes.`; action = `<a class="btn" href="${planUrl}">${a.reason === 'leaving' ? 'Change my mind' : 'Choose a plan'}</a>`; }
+  const cycle = a?.cycle || 'monthly', planId = a?.plan || 'basic';
+  const est = info?.prices?.[planId]?.[cycle] || null;
+  const isOwner = o.role === 'owner';
+  main.innerHTML = `
+    <div class="page-head"><h1>Subscription</h1><span class="muted small">Your plan, what it costs, and (soon) billing, payment and invoices.</span></div>
+    <section class="glass panel sub-hero t-${tone}">
+      <div class="rep-head">${orb(tone, 56)}<div class="grow"><div class="rep-kicker">Your plan</div><h2 class="rep-title">${esc(title)}</h2><div class="rep-now">${esc(line)}</div></div></div>
+      ${action ? `<div class="rep-btns">${action}</div>` : ''}
+    </section>
+    <div class="sub-grid">
+      <section class="glass panel"><h2>Usage</h2>
+        <div class="sub-stat"><b>${members}</b><span>${members === 1 ? 'person' : 'people'} linked with a role<small>This is what you’re charged for. Invitations and people who’ve left are free.</small></span></div>
+        ${a?.kind === 'trial' && info ? `<div class="sub-stat"><b>${info.headcount}<i>/${a.memberCap}</i></b><span>trial places used<small>Linked or invited. Choose a plan to add more.</small></span></div>` : ''}
+        ${est ? `<div class="sub-stat"><b>${money(est.perMonth)}</b><span>a month, estimated${a?.kind === 'trial' ? ' on Basic' : ''}<small>${money(est.rate)} per person${est.minimumApplies ? ', minimum applies' : ''}, plus GST.${cycle === 'monthly' ? ' Paying yearly costs less.' : ''}</small></span></div>` : ''}
+      </section>
+      <section class="glass panel"><h2>Billing and payment</h2>
+        <ul class="olist sub-list">
+          <li><span class="rep-ic sm">${svg('card', 16, 2.2)}</span><div class="grow"><div class="title">Payment method</div><div class="meta">${a ? 'Online payment is coming soon. For now SportsVIA arranges billing with you.' : 'Arranged with SportsVIA.'}</div></div><span class="soon-pill">Soon</span></li>
+          <li><span class="rep-ic sm">${svg('users', 16, 2.2)}</span><div class="grow"><div class="title">Billing contact and ABN</div><div class="meta">Who invoices go to, and the details printed on them.</div></div><span class="soon-pill">Soon</span></li>
+          <li><span class="rep-ic sm">${svg('cal', 16, 2.2)}</span><div class="grow"><div class="title">Monthly or yearly</div><div class="meta">${a?.kind === 'active' ? `You pay ${cycle === 'annual' ? 'yearly' : 'monthly'}.` : 'Chosen with your plan.'}</div></div></li>
+        </ul>
+      </section>
+    </div>
+    <section class="glass panel"><h2>Invoices</h2><p class="small muted" style="margin:4px 0 0">Your invoices and receipts will appear here to view and download once online billing starts.</p></section>
+    <section class="glass panel"><h2>Your data</h2>
+      <p class="small muted" style="margin:4px 0 12px">Everything in one .zip: the compliance report, Members and Qualifications spreadsheets, and every certificate in a folder per person.</p>
+      <div class="rep-btns"><button class="btn ghost" id="exportall" ${o.support ? 'disabled' : ''}>${svg('down', 16, 2.6)} Download all data</button>
+        ${a && isOwner && ['trial', 'read_only'].includes(a.kind) && a.reason !== 'leaving' ? `<a class="btn ghost danger-text" href="${planUrl}">Leave SportsVIA</a>` : ''}</div>
+      <div id="exportout"></div>
+      ${a?.kind === 'active' ? '<p class="small muted" style="margin:12px 0 0">To cancel your plan, contact SportsVIA.</p>' : ''}
+    </section>`;
+  document.getElementById('exportall').onclick = async (e) => {
+    const b = e.currentTarget, out = document.getElementById('exportout');
+    b.disabled = true; const label = b.innerHTML; b.textContent = 'Preparing your download…';
+    try {
+      const res = await api(`/org/${encodeURIComponent(orgId)}/export`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t prepare the download');
+      const url = URL.createObjectURL(await res.blob()), name = `${o.name} SportsVIA data.zip`;
+      const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove();
+      out.innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
+    } catch (err) { out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(err.message)}</div>`; }
+    b.disabled = false; b.innerHTML = label;
+  };
 }
 
 // ------------------------------------------------------------ Overview: compliance by place

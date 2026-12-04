@@ -1,0 +1,53 @@
+/* SportsVIA sign-up pages (/start/): free trial, plans and leaving. Builds on /app.css. */
+#start { max-width: 520px; margin: 0 auto; padding: calc(22px + env(safe-area-inset-top)) 18px calc(60px + env(safe-area-inset-bottom)); min-height: 100vh; }
+#start.wide { max-width: 1100px; }
+.st-top { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; font-weight: 800; }
+.st-top img { width: 30px; height: 30px; }
+.st-top .grow { flex: 1; }
+.st-top a.small { color: var(--muted); font-weight: 600; }
+.st-hero { text-align: center; margin: 34px 0 18px; }
+.st-hero h1 { margin: 0 0 10px; font-size: 30px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
+.st-hero p { margin: 0 auto; max-width: 420px; }
+.st-ticks { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.st-ticks li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
+.st-ticks li::before { content: '✓'; flex-shrink: 0; width: 22px; height: 22px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: var(--ok); color: var(--ok-ink); }
+.st-steps { display: flex; gap: 6px; justify-content: center; margin: 6px 0 16px; }
+.st-steps span { width: 28px; height: 5px; border-radius: 3px; background: rgba(var(--tint), 0.2); }
+.st-steps span.on { background: var(--ok); }
+.st-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 14px; font-size: 13px; font-weight: 700; background: rgba(var(--tint), 0.12); border: 1px solid var(--line); }
+.st-pill.ok { background: rgba(200, 245, 90, 0.16); border-color: rgba(200, 245, 90, 0.45); color: var(--ok-text); }
+.st-pill.warn { background: rgba(255, 194, 77, 0.16); border-color: rgba(255, 194, 77, 0.5); color: var(--warn-text); }
+.st-pill.bad { background: rgba(255, 90, 78, 0.16); border-color: rgba(255, 138, 126, 0.5); color: var(--bad-text); }
+.st-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.st-stat { padding: 12px 14px; border-radius: 18px; background: rgba(var(--tint), 0.06); border: 1px solid var(--line); }
+.st-stat b { display: block; font-size: 22px; }
+.st-stat span { font-size: 12px; color: var(--muted); }
+.st-cycle { display: inline-flex; padding: 4px; border-radius: 24px; background: rgba(var(--tint), 0.08); border: 1px solid var(--line); margin: 18px 0 4px; }
+.st-cycle button { min-height: 40px; padding: 0 16px; border-radius: 20px; border: none; background: transparent; font-weight: 700; font-size: 14px; }
+.st-cycle button.on { background: var(--ok); color: var(--ok-ink); }
+.st-cycle small { font-weight: 600; opacity: 0.8; }
+.st-plans { display: grid; gap: 14px; margin-top: 14px; }
+@media (min-width: 900px) { .wide .st-plans { grid-template-columns: repeat(4, 1fr); } }
+.st-plan { padding: 18px; display: flex; flex-direction: column; }
+.st-plan.soon { opacity: 0.72; }
+.st-plan.current { border-color: rgba(200, 245, 90, 0.7); box-shadow: 0 0 0 2px rgba(200, 245, 90, 0.25), inset 0 1px 0 rgba(255,255,255,0.25); }
+.st-plan h2 { margin: 0; font-size: 20px; }
+.st-plan .tag { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.st-price { margin: 14px 0 2px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+.st-price small { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.st-est { font-size: 13px; color: var(--muted); min-height: 18px; }
+.st-plan .st-ticks { margin: 14px 0 16px; flex: 1; }
+.st-plan .st-ticks li { font-size: 13px; }
+.st-plan .st-ticks li::before { width: 18px; height: 18px; font-size: 10px; }
+.st-leave { margin-top: 26px; padding: 18px; }
+.st-leave h2 { margin: 0 0 6px; font-size: 17px; }
+.st-actions { display: grid; gap: 10px; margin-top: 14px; }
+@media (min-width: 560px) { .st-actions.row { grid-template-columns: 1fr 1fr; } }
+.st-sheet { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; z-index: 50; padding: 12px; }
+@media (min-width: 640px) { .st-sheet { align-items: center; } }
+.st-sheet .glass { width: 100%; max-width: 460px; padding: 22px; background: #0e2218; }
+.st-sheet h2 { margin: 0 0 8px; font-size: 20px; }
+.st-check { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.st-check input { width: 20px; height: 20px; margin-top: 1px; accent-color: #a8e336; flex-shrink: 0; }
+.st-foot { text-align: center; margin-top: 28px; font-size: 12px; color: var(--faint); }
+.st-foot a { color: var(--muted); }
