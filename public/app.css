@@ -424,3 +424,9 @@ fieldset.states { border: 0; padding: 0; margin: 12px 0 0; } fieldset.states leg
 
 #portalbtn .portal-btn + .portal-btn { margin-top: 10px; }
 .org-ini { font-weight: 800; font-size: 16px; letter-spacing: 0.02em; }
+
+/* The status circle is tappable: add your first qualification, or see them all */
+.orb-link { display: block; text-decoration: none; color: inherit; border-radius: 50%; -webkit-tap-highlight-color: transparent; transition: transform 0.15s ease; }
+.orb-link:active { transform: scale(0.97); }
+.orb-link:focus-visible { outline: 3px solid var(--ok, #c8f55a); outline-offset: 4px; }
+.orb .orb-more { font-size: 11px; font-weight: 600; opacity: 0.65; margin-top: 8px; }

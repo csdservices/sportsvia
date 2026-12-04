@@ -500,8 +500,8 @@ function viewHome() {
     ${offlineNote()}
     ${s.invitations.map(invitationCard).join('')}
     <div class="tone-${o.tone}">
-      <div class="orb-wrap"><div class="orb-ring"><div class="orb" role="status">
-        ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div></div></div></div>
+      <div class="orb-wrap"><a class="orb-ring orb-link" href="${s.records.length ? '#/quals' : '#/add'}" aria-label="${s.records.length ? 'See all my qualifications' : 'Add your first qualification'}"><div class="orb" role="status">
+        ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div>${s.records.length ? '<div class="orb-more">Tap for details</div>' : ''}</div></a></div>
     </div>
     <p class="orb-caption">${caption}</p>
     <a class="glass card row" href="#/quals" style="padding:16px;margin-top:20px">
