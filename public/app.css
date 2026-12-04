@@ -651,3 +651,6 @@ a.avatar-link:active { transform: scale(0.95); }
 .org-links a:last-child { border-bottom: 0; }
 .org-links .meta { margin-left: auto; font-weight: 600; }
 .seg a { font-size: 13.5px; gap: 5px; padding: 0 6px; min-width: 0; } .seg a svg { flex: none; } .seg-n { min-width: 17px; height: 17px; line-height: 17px; font-size: 10.5px; }
+/* Bell back to a bigger size, level with the photo (v0.28.1) */
+.home-top .bell { width: 52px; height: 52px; border-radius: 26px; }
+.home-top .bell svg { width: 24px; height: 24px; }
