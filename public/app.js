@@ -1088,7 +1088,7 @@ function viewProfile() {
         <div class="role-badges" id="myroles">${myRoleBadges([])}</div></div></section>
     ${p.isAdmin || p.adminStep ? `<div class="label" style="margin:18px 4px 0">SportsVIA staff</div>
       <a class="portal-btn god" href="#/admin"><span class="portal-ic god-ic">SV</span>
-        <div class="grow"><div class="t">God portal</div><div class="s">${p.adminStep ? 'Enter your two-step code to open it' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 20)}</a>` : ''}
+        <div class="grow"><div class="t">VIA Control Centre</div><div class="s">${p.adminStep ? 'Enter your two-step code to open it' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 20)}</a>` : ''}
     <div id="portalbtn"></div>
     <section class="glass card" id="details">
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Your details</h2><button class="link-btn" id="editname">Edit</button></div>

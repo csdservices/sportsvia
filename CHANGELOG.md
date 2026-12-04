@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.16.2 · 4 December 2026
+- The SportsVIA staff portal is now called **VIA Control Centre** (it was "God portal"), on the Me button, the portal itself and its exit button.
+
 ## v0.16.1 · 4 December 2026
 - **God portal button** on Me, above the organisation portals, under "SportsVIA staff". It's gold so it stands apart, and only SportsVIA admins see it. The admin portal is now called the God portal ("SportsVIA staff only").
 
