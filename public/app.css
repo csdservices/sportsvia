@@ -519,3 +519,5 @@ fieldset.states { border: 0; padding: 0; margin: 12px 0 0; } fieldset.states leg
 [data-theme="light"] .checklist li.done { background: #e6f7c6; }
 [data-theme="light"] .portal-ic { background: var(--ok-ink); }
 [data-theme="light"] .readnote.warn, [data-theme="light"] .readnote { color: var(--text); }
+a.avatar-link { color: var(--text); text-decoration: none; }
+a.avatar-link:active { transform: scale(0.95); }

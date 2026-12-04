@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.18.1 · 4 December 2026
+- Tapping your initials at the top of Home opens your details (Me).
+- Fixed: on some Android phones the browser's own "dark mode" was recolouring the app (dark circle, green text on red buttons) since v0.18.0. The app tells the browser which theme it's showing again.
+
 ## v0.18.0 · 4 December 2026
 - **Light mode** for the passport app: Me → Appearance → Dark mode switch. It's saved on the device and applied before the app draws, so there's no flash. Status colours (green, amber, red, purple) stay the same; links and status text are darker so they're readable on the light background. Dark stays the default.
 
