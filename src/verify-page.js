@@ -48,7 +48,7 @@ function roleCheckSection(rc, name) {
     <section class="card"><ul class="roles"><li class="org">${roles}</li></ul></section></section>`;
 }
 
-export function renderVerifyPage({ kind, summary, checkedAt, roleCheck = [] }) {
+export function renderVerifyPage({ kind, summary, checkedAt, roleCheck = [], photo = null }) {
   let body;
   if (kind === 'expired') {
     body = message('bad', 'Code expired', 'This QR code is more than a minute old. Ask the person to open their Digital ID and show you the live code.');
@@ -78,7 +78,7 @@ export function renderVerifyPage({ kind, summary, checkedAt, roleCheck = [] }) {
         <div><div class="word">${o.word}</div><div class="sub">${o.sub}</div></div>
       </section>`}
       <section class="card person">
-        <span class="avatar">${e((s.person.givenName[0] || '') + (s.person.familyName[0] || ''))}</span>
+        ${photo ? `<img class="avatar photo" src="${photo}" alt="Photo of ${e(s.person.givenName)}">` : `<span class="avatar">${e((s.person.givenName[0] || '') + (s.person.familyName[0] || ''))}</span>`}
         <div><div class="name">${e(s.person.givenName)} ${e(s.person.familyName)}</div><div class="muted">ID ${e(s.person.publicId)}</div></div>
       </section>
       ${roles ? `<section class="card"><h2>Organisations and roles</h2><ul class="roles">${roles}</ul></section>` : ''}

@@ -293,6 +293,7 @@ export const publicPerson = (p) => ({
   isAdmin: !!p.is_platform_admin, adminStep: p.admin_step || null, twoStepProblem: p.two_step_problem || null, needsProfile: !p.given_name || !p.family_name,
   dataNoticeAt: p.data_notice_version === DATA_NOTICE_VERSION ? p.data_notice_at : null,
   emailReminders: p.email_reminders !== 0,
+  photoUrl: p.photo_key ? `/api/me/photo?v=${p.photo_version}` : null,
 });
 
 // Branding fields sent to the apps

@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.20.0 · 4 December 2026
+- **Profile photo**: tap your initials on Me (with the small camera badge) to take or choose a photo, change it, or remove it. It's cropped to a square and made small before uploading.
+- Your photo shows on Home, on Me, on your Digital ID card and on the page someone sees when they scan your Digital ID, so they can check it's really you. Closing your account deletes it.
+- Browsers with their own forced dark mode (such as Samsung Internet) are now told the app is already dark, to stop them recolouring buttons.
+
 ## v0.19.4 · 4 December 2026
 - The (i) sits closer to the orb (just off its top right, not touching).
 - **The line under the orb** is now a single line that matches the orb's state:

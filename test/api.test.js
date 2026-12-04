@@ -1317,3 +1317,20 @@ test('SportsVIA support view: staff can open any organisation’s portal read-on
   // Not for ordinary people
   assert.equal((await call('/api/org/gsa/support-info', { cookie: await signIn('plain@example.com', 'Pat', 'Plain') })).status, 403);
 });
+
+test('profile photo: add, show on the Digital ID check, replace and remove', async () => {
+  const p = await signIn('photo@example.com', 'Phoebe', 'Photo');
+  const fd = new FormData(); fd.append('file', jpg());
+  const up = await call('/api/me/photo', { cookie: p, method: 'POST', form: fd });
+  assert.equal(up.status, 200);
+  const me1 = await get('/api/me', p);
+  assert.match(me1.person.photoUrl, /^\/api\/me\/photo\?v=1$/);
+  assert.equal((await call('/api/me/photo', { cookie: p })).status, 200);
+  const bad = new FormData(); bad.append('file', new File(['x'], 'x.png', { type: 'image/png' }));
+  assert.equal((await call('/api/me/photo', { cookie: p, method: 'POST', form: bad })).status, 400);
+  const { code } = await get('/api/id/code', p);
+  assert.match(await (await call('/v/' + code)).text(), /data:image\/jpeg;base64,/);
+  assert.equal((await call('/api/me/photo', { cookie: p, method: 'DELETE' })).status, 200);
+  assert.equal((await get('/api/me', p)).person.photoUrl, null);
+  assert.equal((await call('/api/me/photo', { cookie: p })).status, 404);
+});

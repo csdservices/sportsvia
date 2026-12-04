@@ -566,3 +566,14 @@ a.avatar-link:active { transform: scale(0.95); }
 
 /* The line under the orb: always one line */
 .orb-caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; color: var(--muted); }
+
+/* Profile photo */
+.avatar { overflow: hidden; position: relative; }
+.avatar img.face { width: 100%; height: 100%; object-fit: cover; display: block; }
+.me-photo { width: 64px; height: 64px; font-size: 20px; padding: 0; cursor: pointer; color: var(--text); overflow: visible; }
+.me-photo img.face { border-radius: 50%; }
+.me-photo .cam { position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: var(--ok); color: var(--ok-ink); border: 2px solid var(--bg); }
+.pass-head .avatar img.face { border-radius: 50%; }
+
+/* Browsers with their own forced dark mode (e.g. Samsung Internet) leave sites alone that declare a dark scheme */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; } }

@@ -15,6 +15,8 @@ let idTimer = null;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 const initials = (p) => esc((((p.givenName || '?')[0] || '') + ((p.familyName || '')[0] || '')).toUpperCase());
+// Their photo if they've added one, otherwise their initials
+const faceHtml = (p) => (p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" class="face">` : initials(p));
 const mask = (n) => (n ? '•••• ' + esc(String(n).replace(/\s+/g, '').slice(-4)) : '');
 
 let offlineSince = null; // set when showing a saved copy because there's no signal
@@ -267,6 +269,49 @@ function toast(text, tone = 'ok') {
   setTimeout(() => t.classList.add('out'), 2800);
   setTimeout(() => t.remove(), 3300);
 }
+// ------------------------------------------------------------ profile photo
+// Take or choose a photo; it's cropped to a square in the middle and made small before uploading
+async function squareJpeg(file, size = 480) {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  return new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.86));
+}
+function photoSheet() {
+  const has = !!me.person.photoUrl;
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-backdrop';
+  wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="ph-t">
+    <h2 id="ph-t">${has ? 'Your photo' : 'Add a photo'}</h2>
+    <p class="muted">A clear photo of your face. It shows on your passport and when someone scans your Digital ID, so they can see it’s you.</p>
+    <div class="two" style="margin-top:14px">
+      <label class="btn ghost">${icon('camera', 18)} Take a photo<input type="file" accept="image/*" capture="user" hidden data-ph></label>
+      <label class="btn">${icon('image', 18)} Choose a photo<input type="file" accept="image/*" hidden data-ph></label></div>
+    ${has ? '<button class="link block-link" data-remove style="color:var(--bad-text)">Remove photo</button>' : ''}
+    <button class="link block-link" data-close>Cancel</button><div id="phout"></div></div>`;
+  const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
+  wrap.onclick = (e) => { if (e.target === wrap || e.target.closest('[data-close]')) close(); };
+  for (const input of wrap.querySelectorAll('[data-ph]')) input.onchange = async () => {
+    const f = input.files[0]; if (!f) return;
+    wrap.querySelector('#phout').innerHTML = '<div class="spinner" style="margin:16px auto"></div>';
+    try {
+      const blob = await squareJpeg(f);
+      const fd = new FormData(); fd.append('file', blob, 'photo.jpg');
+      const res = await fetch('/api/me/photo', { method: 'POST', body: fd, credentials: 'same-origin' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Something went wrong');
+      await refresh(); close(); render(); toast('Photo saved');
+    } catch (e) { wrap.querySelector('#phout').innerHTML = `<div class="error">${esc(e.message || 'That photo couldn’t be used. Try another.')}</div>`; }
+  };
+  wrap.querySelector('[data-remove]')?.addEventListener('click', async () => {
+    try { await api('/me/photo', { method: 'DELETE' }); await refresh(); close(); render(); toast('Photo removed', 'none'); }
+    catch (e) { toast(e.message, 'bad'); }
+  });
+  document.body.appendChild(wrap);
+}
+
 // What the status colours mean (the (i) on the orb)
 function orbInfoSheet() {
   const rows = [
@@ -450,7 +495,7 @@ function plusSheet() {
 function homeHeader(active) {
   const s = me;
   return `<div class="topbar">
-      <a class="avatar avatar-link" href="#/me" aria-label="My details">${initials(s.person)}</a>
+      <a class="avatar avatar-link" href="#/me" aria-label="My details">${faceHtml(s.person)}</a>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
       ${s.person.isAdmin || s.person.adminStep ? `<a class="icon-btn" href="#/admin" aria-label="SportsVIA admin">${icon('shield')}</a>` : ''}
       <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
@@ -665,7 +710,7 @@ function viewId() {
     ${offlineNote()}
     <article class="glass pass">
       <div class="pass-head">
-        <span class="avatar">${initials(s.person)}</span>
+        <span class="avatar">${faceHtml(s.person)}</span>
         <div style="flex:1"><div class="name">${esc(s.person.givenName)} ${esc(s.person.familyName)}</div><div class="muted small">ID ${esc(s.person.publicId)}</div></div>
         <span class="brand"><img src="/brand/orb.svg" alt="" class="brand-orb"><span>SPORTSVIA<br>DIGITAL ID</span></span>
       </div>
@@ -1171,7 +1216,7 @@ function viewProfile() {
   show(`
     <div class="topbar"><h1 style="text-align:left;font-size:24px;font-weight:800">Me</h1></div>
     <div class="me-page">
-    <section class="glass card me-card" id="details"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
+    <section class="glass card me-card" id="details"><button type="button" class="avatar me-photo" id="mephoto" aria-label="${p.photoUrl ? 'Change your photo' : 'Add a photo'}">${faceHtml(p)}<span class="cam">${icon('camera', 13, 2.4)}</span></button>
       <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
         <div class="me-contact">${icon('mail', 14, 2.2)}<span>${esc(p.email)}</span></div>
         <div class="me-contact">${icon('phone', 14, 2.2)}${p.phone ? `<span>${esc(p.phone)}</span>` : '<span class="muted">No mobile added</span>'}</div>
@@ -1213,6 +1258,7 @@ function viewProfile() {
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p></div>`);
   document.getElementById('readnotice').onclick = () => dataNoticeSheet();
   document.getElementById('darksw').onchange = (e) => setTheme(e.target.checked ? 'dark' : 'light');
+  document.getElementById('mephoto').onclick = photoSheet;
   document.getElementById('getapp')?.addEventListener('click', installSheet);
   document.getElementById('closeacct').onclick = () => {
     show(`${topbar('Close my account', '#/me')}

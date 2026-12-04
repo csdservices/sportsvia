@@ -149,8 +149,9 @@ async function api(request, env, url) {
       await db.batch([`DELETE FROM documents WHERE record_id IN (${ph})`, `DELETE FROM reminder_marks WHERE record_id IN (${ph})`, `DELETE FROM qualification_records WHERE id IN (${ph})`].map((sql) => db.prepare(sql).bind(...c)));
     }
     const closedEmail = `closed-${person.id}@closed.sportsvia.invalid`;
+    if (person.photo_key) await env.DOCS.delete(person.photo_key).catch(() => {});
     await db.batch([
-      db.prepare(`UPDATE people SET email = ?, phone = NULL, totp_secret = NULL, totp_enabled_at = NULL, recovery_codes = NULL, email_reminders = 0, is_platform_admin = 0, closed_at = datetime('now') WHERE id = ?`).bind(closedEmail, person.id),
+      db.prepare(`UPDATE people SET email = ?, phone = NULL, totp_secret = NULL, totp_enabled_at = NULL, recovery_codes = NULL, email_reminders = 0, is_platform_admin = 0, photo_key = NULL, closed_at = datetime('now') WHERE id = ?`).bind(closedEmail, person.id),
       db.prepare('DELETE FROM notifications WHERE person_id = ?').bind(person.id),
       db.prepare('DELETE FROM ai_reads WHERE person_id = ?').bind(person.id),
       db.prepare('DELETE FROM org_users WHERE person_id = ?').bind(person.id),
@@ -321,6 +322,30 @@ async function api(request, env, url) {
       'content-type': doc.content_type, 'cache-control': 'private, no-store',
       'content-disposition': `inline; filename="${doc.filename.replace(/"/g, '')}"`, 'x-content-type-options': 'nosniff',
     } });
+  }
+
+  // ---- profile photo (the person's own; square JPEG made in the app)
+  if (p === '/me/photo' && m === 'GET') {
+    const obj = person.photo_key && await env.DOCS.get(person.photo_key);
+    if (!obj) throw new HttpError(404, 'No photo');
+    return new Response(obj.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' } });
+  }
+  if (p === '/me/photo' && m === 'POST') {
+    const f = (await request.formData()).get('file');
+    if (!f || typeof f === 'string' || f.type !== 'image/jpeg') throw new HttpError(400, 'Please choose a photo');
+    if (f.size > 1024 * 1024) throw new HttpError(400, 'That photo is too large');
+    const key = `photos/${person.id}/${Date.now()}.jpg`;
+    await env.DOCS.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } });
+    await run(db, 'UPDATE people SET photo_key = ?, photo_version = photo_version + 1 WHERE id = ?', key, person.id);
+    if (person.photo_key) await env.DOCS.delete(person.photo_key).catch(() => {});
+    await audit(db, person.id, 'profile_photo_set', 'person', person.id, {});
+    return json({ ok: true, photoUrl: `/api/me/photo?v=${(person.photo_version || 0) + 1}` });
+  }
+  if (p === '/me/photo' && m === 'DELETE') {
+    if (person.photo_key) await env.DOCS.delete(person.photo_key).catch(() => {});
+    await run(db, 'UPDATE people SET photo_key = NULL, photo_version = photo_version + 1 WHERE id = ?', person.id);
+    await audit(db, person.id, 'profile_photo_removed', 'person', person.id, {});
+    return json({ ok: true });
   }
 
   // Replace an evidence photo with a cropped / rotated version. The person can do this
@@ -900,12 +925,18 @@ async function verifyIdPage(request, env, url, code) {
   const person = await first(env.DB, 'SELECT * FROM people WHERE public_id = ?', publicId);
   if (!person) return html(renderVerifyPage({ kind: 'invalid' }), 404);
   const s = await personSummary(env.DB, person);
+  // Their photo, so whoever scans can see it's really them
+  let photo = null;
+  if (person.photo_key) {
+    const obj = await env.DOCS.get(person.photo_key).catch(() => null);
+    if (obj) { const b = new Uint8Array(await obj.arrayBuffer()); let bin = ''; for (let k = 0; k < b.length; k += 0x8000) bin += String.fromCharCode(...b.subarray(k, k + 0x8000)); photo = 'data:image/jpeg;base64,' + btoa(bin); }
+  }
   // Role check: someone from an organisation scanning while signed in sees this person's
   // compliance for the roles at their organisation (and the part they look after).
   const viewer = await currentPerson(request, env).catch(() => null);
   const roleCheck = viewer ? await roleCheckFor(env.DB, viewer, person, s).catch(() => []) : [];
   await audit(env.DB, viewer?.id || null, 'id_scanned', 'person', person.id, roleCheck.length ? { roleCheck: roleCheck.map((r) => r.orgId) } : null);
-  return html(renderVerifyPage({ kind: 'ok', summary: s, checkedAt: new Date(), roleCheck }));
+  return html(renderVerifyPage({ kind: 'ok', summary: s, checkedAt: new Date(), roleCheck, photo }));
 }
 
 async function roleCheckFor(db, viewer, person, summary) {
