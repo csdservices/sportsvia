@@ -77,5 +77,6 @@ export function invitationEmail(env, { org, email, name, roles, personId, sentBy
     button: { label: 'Accept the invitation', path: '/' },
     footer: `You can see exactly what ${org.name} will be able to see before you accept. If you weren’t expecting this, you can ignore it.`,
   });
-  return { to: email, personId: personId || null, orgId: org.id, kind: 'invite', subject: `${org.name} has invited you to SportsVIA Passport`, html, text, items: roles.map((r) => ({ name: r })), sentBy };
+  return { to: email, personId: personId || null, orgId: org.id, kind: 'invite', subject: `${org.name} has invited you to SportsVIA Passport`, html, text, items: roles.map((r) => ({ name: r })), sentBy,
+    notify: { title: `${org.name} wants to link with you`, body: roles.length ? `Role${roles.length > 1 ? 's' : ''} offered: ${roles.join(', ')}. Tap to review and accept.` : 'Tap to review and accept.', link: '/#/orgs', tone: 'info' } };
 }

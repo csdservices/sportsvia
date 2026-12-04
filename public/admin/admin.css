@@ -108,3 +108,28 @@ section.panel h2 { display: flex; align-items: center; gap: 8px; }
   .qcmp tbody th { width: 76px; }
   .qcmp input[type=date] { max-width: 140px; }
 }
+
+/* Today, People and organisation pages */
+.tile .s { font-size: 12px; color: var(--faint); margin-top: 4px; font-weight: 600; }
+a.tile { text-decoration: none; }
+.searchbar { display: flex; gap: 8px; padding: 10px; }
+.searchbar input { flex: 1; font: inherit; font-size: 16px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--text); }
+.otable tr[data-p], .otable tr[data-o], .otable tr[data-q] { cursor: pointer; }
+.otable tr[data-p]:hover td, .otable tr[data-o]:hover td, .otable tr[data-q]:hover td { background: rgba(255,255,255,0.04); }
+.org-logo-big { width: 64px; height: 64px; border-radius: 16px; object-fit: contain; background: #fff; flex: none; }
+.steps { display: flex; gap: 8px; flex-wrap: wrap; }
+.stepchip { display: inline-flex; gap: 5px; align-items: center; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; background: rgba(255,255,255,0.06); color: var(--faint); border: 1px dashed rgba(255,255,255,0.2); }
+.stepchip.done { background: rgba(200,245,90,0.14); color: var(--ok); border: 1px solid rgba(200,245,90,0.35); }
+.qnote.bad { background: rgba(255,107,94,0.14); }
+a.title { color: inherit; }
+.rolebox .rtop { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.reqs { list-style: none; padding: 0; margin: 10px 0 0; }
+.reqs li { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.06); font-size: 13.5px; }
+
+/* "Verified · Undo" for a few seconds after each decision */
+.undo-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; display: flex; gap: 14px; align-items: center; overflow: hidden;
+  padding: 12px 12px 12px 18px; border-radius: 16px; background: #13201a; color: #fff; box-shadow: 0 12px 40px rgba(0,0,0,0.5); font-weight: 600; font-size: 14px; max-width: calc(100vw - 24px); }
+.undo-toast.ok { border: 1px solid rgba(200,245,90,0.5); }
+.undo-toast button { font: inherit; font-weight: 800; color: #13201a; background: #c8f55a; border: 0; border-radius: 10px; padding: 8px 14px; cursor: pointer; flex: none; }
+.undo-toast i { position: absolute; left: 0; bottom: 0; height: 3px; background: #c8f55a; animation: undo-bar 6s linear forwards; }
+@keyframes undo-bar { from { width: 100%; } to { width: 0; } }

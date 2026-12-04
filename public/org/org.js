@@ -20,6 +20,11 @@ async function start() {
   try {
     orgs = await (await api('/my-organisations')).json();
   } catch (e) { return; }
+  // SportsVIA staff opening an organisation they don't belong to: a read-only support view (logged)
+  const askedFirst = new URLSearchParams(location.search).get('org');
+  if (askedFirst && !orgs.some((o) => o.id === askedFirst)) {
+    try { const info = await (await api(`/org/${encodeURIComponent(askedFirst)}/support-info`)).json(); if (info.support) orgs.push(info); } catch {}
+  }
   if (!orgs.length) {
     root.innerHTML = `<div class="glass soon-card" style="margin:60px auto;max-width:480px"><h1 style="margin-top:0">No organisation access</h1>
       <p class="muted">Your account isn’t linked to an organisation’s team yet. Ask your organisation’s owner, or SportsVIA, to give you access.</p>
@@ -30,6 +35,9 @@ async function start() {
   const asked = new URLSearchParams(location.search).get('org');
   if (asked && orgs.some((o) => o.id === asked)) localStorage.setItem('sv_org', asked);
   orgId = localStorage.getItem('sv_org') && orgs.some((o) => o.id === localStorage.getItem('sv_org')) ? localStorage.getItem('sv_org') : orgs[0].id;
+  // Support views are never remembered as "my" organisation
+  if (orgs.find((o) => o.id === orgId)?.support) localStorage.removeItem('sv_org');
+  if (asked && orgs.find((o) => o.id === asked)?.support) orgId = asked;
   window.addEventListener('hashchange', render);
   applyBrand();
   render();
@@ -71,11 +79,13 @@ function shell(content, active) {
       ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : comp.tone === 'info' ? '⧗' : ''} ${esc(comp.word)}</a>` : ''}
       <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}${id === 'inbox' ? '<span class="badge-n" id="inboxn" hidden></span>' : ''}</a>`).join('')}
 </nav>
-      <a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>
+      ${o.support ? `<a class="exit-org" href="/admin/#/org?id=${encodeURIComponent(o.id)}"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit support view</b><small>Back to the Control Centre</small></span></a>`
+        : `<a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>`}
       <div class="powered"><span>${check}</span> Powered by SportsVIA</div>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>`;
+  if (o.support) root.insertAdjacentHTML('afterbegin', `<div class="support-bar" role="status"><b>SportsVIA support view</b> · read-only · you see what ${esc(o.name)}’s owners see, and opening it is logged</div>`);
   // Unread notifications badge
   api(`/org/${encodeURIComponent(orgId)}/inbox`).then((r) => r.json()).then((n) => { const b = document.getElementById('inboxn'); if (b && n.unread) { b.textContent = n.unread > 9 ? '9+' : n.unread; b.hidden = false; } }).catch(() => {});
   // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view

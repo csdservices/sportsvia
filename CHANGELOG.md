@@ -4,6 +4,19 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.17.0 · 4 December 2026
+**Control Centre: oversight and support**
+- **Today** (the new opening page): queue size and oldest wait, submissions people need to start work, Blue Card notices, requests, typical time to check this week compared with last week, platform counts and recent activity.
+- **People lookup**: search by name, email or SportsVIA ID. Each person's page shows their organisations and compliance, every qualification with its status, reviewer and files, portal access, emails and activity. Looking someone up is recorded.
+- **Organisation pages**: compliance, people linked and invited, what's waiting for them to approve, setup progress, their team, each person's status and what's missing, and activity.
+- **Support view**: "Open their portal" shows any organisation's portal exactly as its owners see it, but read-only. A gold bar says it's a SportsVIA support view, changes are blocked, and opening it is recorded.
+- **Queue**: submissions someone needs to start work are tagged "Needed to work" and come first, with a filter for them.
+- **Undo**: after Verify, Provisional or Not accepted, you have 6 seconds to undo (button or U). Nothing is sent until then. The Blue Card validity-checker tick is checked before the decision.
+
+**Passport**
+- **Invitations pop up straight away**, even with the app already open (it checks every 20 seconds, and whenever you come back to it). Accept, decline or decide later right there. Each invitation is also in the bell. People invited before they had an account get the notification when they first sign in.
+- Fixed: a notification's own colour was sometimes overridden.
+
 ## v0.16.3 · 4 December 2026
 - The staff portal is now just **Control Centre**.
 

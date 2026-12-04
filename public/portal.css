@@ -352,3 +352,6 @@ textarea { width: 100%; font: inherit; font-size: 13px; border-radius: 12px; pad
 .stepper li.done .sn { background: #b8f23a; color: #0b1a10; }
 .stepper li.on button { border-color: var(--accent, #c8f55a); color: var(--text); background: rgba(255,255,255,.1); }
 .setup-body h2 { margin-top: 0; } .setup-body .muted { max-width: 680px; }
+
+/* SportsVIA staff looking at an organisation's portal */
+.support-bar { flex: 1 1 100%; width: 100%; padding: 10px 16px; border-radius: 16px; background: linear-gradient(90deg, #f2b632, #ffd66b); color: #2a1c00; font-size: 13px; font-weight: 600; }

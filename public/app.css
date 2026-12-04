@@ -460,3 +460,8 @@ fieldset.states { border: 0; padding: 0; margin: 12px 0 0; } fieldset.states leg
 .replies > span { width: 100%; }
 .reply { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
 .reply.on { background: var(--ok); color: var(--ok-ink); border-color: var(--ok); }
+
+/* New invitation pop-up */
+.inv-sheet .inv-head { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
+.inv-sheet .inv-head h2 { margin: 0; font-size: 20px; }
+.block-link { display: block; width: 100%; text-align: center; margin-top: 12px; padding: 8px; background: none; border: 0; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }

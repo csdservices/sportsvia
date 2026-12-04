@@ -1017,7 +1017,7 @@ test('Role check: an organisation scanning a Digital ID sees compliance for its 
   const bell = await get('/api/notifications', cara);
   assert.equal(bell.unread, 3, 'invitation, verified, approved');
   assert.deepEqual(bell.items.slice(0, 2).map((n) => n.title), ['Genesis Sport & Aquatics (GSA) approved your CPR Certificate', 'CPR Certificate verified by SportsVIA']);
-  assert.match(bell.items[2].title, /invited you/);
+  assert.match(bell.items[2].title, /wants to link with you/);
   assert.equal((await get('/api/me', cara)).unread, 3);
   await post('/api/notifications/read', cara, {});
   assert.equal((await get('/api/notifications', cara)).unread, 0);
@@ -1255,4 +1255,65 @@ test('producing the compliance report is recorded, and members show when they jo
   const members = await get('/api/org/gsa/members', owner);
   const active = members.find((m) => m.status === 'active');
   assert.ok(active.since, 'join date');
+});
+
+test('an invitation sent before someone has an account appears in their notifications when they first sign in', async () => {
+  assert.equal((await post('/api/org/gsa/invitations', owner, { email: 'newbie@example.com', name: 'Nora Newbie', positionIds: [] })).status, 201);
+  const nora = await signIn('newbie@example.com', 'Nora', 'Newbie');
+  const bell = await get('/api/notifications', nora);
+  assert.ok(bell.items.some((n) => /wants to link with you/.test(n.title) && n.link === '/#/orgs' && n.tone === 'info'));
+  assert.equal((await get('/api/me', nora)).invitations.length, 1);
+});
+
+// ---------------------------------------------------------------- Control Centre
+test('Control Centre: urgent submissions, Today, people lookup and organisation oversight', async () => {
+  // Someone who needs CPR for a role they hold now
+  const pos = env.DB._raw.prepare(`SELECT pr.position_id AS id FROM position_requirements pr JOIN positions ps ON ps.id = pr.position_id
+    WHERE ps.org_id = 'gsa' AND pr.level = 'mandatory' AND pr.rule = '"cpr"' LIMIT 1`).get();
+  assert.ok(pos, 'a GSA role that needs CPR');
+  await post('/api/org/gsa/invitations', owner, { email: 'urgent@example.com', positionIds: [pos.id] });
+  const u = await signIn('urgent@example.com', 'Ursula', 'Urgent');
+  const inv = (await get('/api/me', u)).invitations[0];
+  assert.equal((await post(`/api/memberships/${inv.id}/accept`, u, {})).status, 200);
+  const id = (await (await submit(u, { qualTypeId: 'cpr', issueDate: '2026-11-01' })).json()).id;
+  const row = (await get('/api/admin/queue', admin)).find((r) => r.id === id);
+  assert.ok(row.urgentFor.length && /at Genesis/.test(row.urgentFor[0]), 'needed to work');
+
+  const today = await get('/api/admin/today', admin);
+  assert.ok(today.queue >= 1 && today.oldest);
+  assert.ok('medianHours' in today.week && Array.isArray(today.activity));
+  assert.equal((await call('/api/admin/today', { cookie: u })).status, 403);
+
+  const found = await get('/api/admin/people?q=ursula', admin);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].waiting, 1);
+  assert.match(found[0].orgs, /Genesis/);
+  const byId = await get(`/api/admin/people?q=${encodeURIComponent(found[0].publicId)}`, admin);
+  assert.equal(byId[0].id, found[0].id);
+  const detail = await get(`/api/admin/people/${found[0].id}`, admin);
+  assert.equal(detail.person.email, 'urgent@example.com');
+  assert.ok(detail.records.some((r) => r.id === id && r.documents.length === 1));
+  assert.ok(detail.memberships.some((x) => x.orgId === 'gsa' && x.status === 'active'));
+  assert.ok(detail.organisations.length === 1);
+
+  const org = await get('/api/admin/organisations/gsa', admin);
+  assert.equal(org.org.name, 'Genesis Sport & Aquatics (GSA)');
+  assert.ok(org.team.some((t) => t.role === 'owner'));
+  assert.ok(org.people.some((x) => x.name === 'Ursula Urgent'));
+  assert.ok(org.compliance.withRoles >= 1);
+});
+
+test('SportsVIA support view: staff can open any organisation’s portal read-only, and it’s logged', async () => {
+  env.DB._raw.prepare("DELETE FROM org_users WHERE org_id = 'gsa' AND person_id = (SELECT id FROM people WHERE email = 'admin@example.com')").run();
+  const info = await get('/api/org/gsa/support-info', admin);
+  assert.equal(info.support, true);
+  assert.equal(info.role, 'support');
+  assert.ok(env.DB._raw.prepare("SELECT 1 FROM audit_log WHERE action = 'support_view_opened' AND entity_id = 'gsa'").get());
+  assert.ok((await get('/api/org/gsa/members', admin)).length > 0, 'can see members');
+  const w = await post('/api/org/gsa/invitations', admin, { email: 'nope@example.com', positionIds: [] });
+  assert.equal(w.status, 403);
+  assert.match((await w.json()).error, /read-only/);
+  assert.equal((await post('/api/org/gsa/audit-report', admin, {})).status, 200, 'reports still work');
+  // Not for ordinary people
+  assert.equal((await call('/api/org/gsa/support-info', { cookie: await signIn('plain@example.com', 'Pat', 'Plain') })).status, 403);
 });

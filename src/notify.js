@@ -26,7 +26,7 @@ export function fromEmail(m) {
   return {
     personId: m.personId, orgId: m.orgId || null, kind: m.kind, audience: m.notify?.audience, title: m.notify?.title || m.subject,
     body: m.notify?.body || (items.length ? items.slice(0, 4).join(' · ') + (items.length > 4 ? ` and ${items.length - 4} more` : '') : null),
-    link: m.notify?.link, tone: m.notify?.tone || (m.items || []).some((x) => x.tone === 'bad') ? 'bad' : (m.items || []).some((x) => x.tone === 'warn') ? 'warn' : null,
+    link: m.notify?.link, tone: m.notify?.tone || ((m.items || []).some((x) => x.tone === 'bad') ? 'bad' : (m.items || []).some((x) => x.tone === 'warn') ? 'warn' : null),
   };
 }
 

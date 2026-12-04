@@ -154,6 +154,57 @@ document.addEventListener('visibilitychange', async () => {
   try { const before = JSON.stringify(me); await refresh(); if (JSON.stringify(me) !== before) render(); } catch { /* offline: keep what's on screen */ }
 });
 
+// ------------------------------------------------------------ new invitations pop up straight away
+// Checked when the app opens, when you come back to it, and every 20 seconds while it's open.
+let invTimer = null;
+const infoPage = () => { const h = location.hash || '#/'; return h === '#/' || h === '#' || h.startsWith('#/orgs') || h.startsWith('#/me') || h.startsWith('#/quals') || h.startsWith('#/notifications'); };
+function watchInvitations() {
+  if (invTimer) return;
+  invTimer = setInterval(() => checkInvitations(true), 20000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkInvitations(true); });
+  setTimeout(() => checkInvitations(false), 800);
+}
+async function checkInvitations(reload) {
+  if (!me || me.person.needsProfile || document.visibilityState !== 'visible' || noticeOpen || document.querySelector('.sheet-backdrop')) return;
+  if (reload) {
+    try {
+      const before = JSON.stringify([me.invitations.map((i) => i.id), me.unread]);
+      await refresh();
+      if (JSON.stringify([me.invitations.map((i) => i.id), me.unread]) !== before && infoPage()) render();
+    } catch { return; }
+  }
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem('sv-inv-seen') || '[]'); } catch {}
+  const inv = me.invitations.find((i) => !seen.includes(String(i.id)));
+  if (!inv) return;
+  try { localStorage.setItem('sv-inv-seen', JSON.stringify([...seen, String(inv.id)].slice(-50))); } catch {}
+  invitationSheet(inv);
+}
+function invitationSheet(inv) {
+  navigator.vibrate?.(60);
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-backdrop';
+  wrap.innerHTML = `<div class="sheet glass inv-sheet" role="dialog" aria-modal="true" aria-labelledby="inv-t">
+    <div class="label">New invitation</div>
+    <div class="inv-head">${inv.logoUrl ? `<img src="${esc(inv.logoUrl)}" alt="" class="org-logo-sm big">` : ''}<h2 id="inv-t">${esc(inv.orgName)} wants to link with you</h2></div>
+    ${inv.positions.length ? `<p class="small" style="margin:6px 0 0">Role${inv.positions.length > 1 ? 's' : ''}: <strong>${esc(inv.positions.join(', '))}</strong></p>` : ''}
+    <div class="notice"><strong>They’ll be able to see:</strong> ${inv.willSee.length ? esc(inv.willSee.join(', ')) : 'nothing until a role is assigned'}, plus your name, email and mobile. Nothing else in your passport is shared. If you unlink later, they keep copies of what they’ve already approved for 7 years.</div>
+    <div class="two" style="margin-top:14px"><button class="btn ghost" data-a="decline">Decline</button><button class="btn" data-a="accept">Accept and share</button></div>
+    <button class="link block-link" data-a="later">Decide later</button></div>`;
+  const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
+  wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  wrap.querySelector('[data-a="later"]').onclick = () => { close(); toast('It’s waiting on Home and in My organisations', 'none'); };
+  for (const b of wrap.querySelectorAll('[data-a="accept"], [data-a="decline"]')) b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api(`/memberships/${inv.id}/${b.dataset.a}`, { method: 'POST' });
+      close(); await refresh(); types = null; render();
+      toast(b.dataset.a === 'accept' ? `Linked with ${inv.orgName}` : 'Invitation declined', b.dataset.a === 'accept' ? 'ok' : 'none');
+    } catch (e) { b.disabled = false; toast(e.message, 'bad'); }
+  };
+  document.body.appendChild(wrap);
+}
+
 async function render() {
   clearInterval(idTimer);
   const [path, query] = (location.hash.slice(1) || '/').split('?');
@@ -167,6 +218,7 @@ async function render() {
     }
     if (me.person.needsProfile) return viewWelcome();
     queueMicrotask(ensureDataNotice);
+    watchInvitations();
     switch (parts[0]) {
       case undefined: return viewHome();
       case 'id': return viewId();

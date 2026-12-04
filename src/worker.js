@@ -370,6 +370,116 @@ async function api(request, env, url) {
           (SELECT group_concat(pe.email, ', ') FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = o.id AND u.role = 'owner') AS owners
         FROM organisations o ORDER BY o.name`));
     }
+    // ---- Today: what needs SportsVIA now, and how quickly checks are going
+    if (p === '/admin/today' && m === 'GET') {
+      const day = (n) => `datetime('now', '-${n} days')`;
+      const [queue, reviewed, counts, activity] = await db.batch([
+        db.prepare("SELECT count(*) AS n, min(created_at) AS oldest FROM qualification_records WHERE status = 'submitted'"),
+        db.prepare(`SELECT status, created_at, reviewed_at FROM qualification_records WHERE reviewed_by IS NOT NULL AND reviewed_at >= ${day(14)}`),
+        db.prepare(`SELECT
+            (SELECT count(*) FROM bluecard_notices WHERE cleared_at IS NULL) AS notices,
+            (SELECT count(*) FROM qualification_requests WHERE status = 'open') AS requests,
+            (SELECT count(*) FROM organisations WHERE is_demo = 0) AS orgs,
+            (SELECT count(*) FROM people WHERE closed_at IS NULL AND email NOT LIKE '%.invalid') AS people,
+            (SELECT count(*) FROM people WHERE created_at >= ${day(7)} AND email NOT LIKE '%.invalid') AS newPeople,
+            (SELECT count(*) FROM memberships WHERE status = 'invited') AS invites,
+            (SELECT count(*) FROM qualification_records WHERE created_at >= ${day(7)}) AS submitted7`),
+        db.prepare(`SELECT a.action, a.entity, a.entity_id, a.at, a.detail, pe.given_name, pe.family_name FROM audit_log a LEFT JOIN people pe ON pe.id = a.actor_id
+          WHERE a.action IN ('record_reviewed','org_created','member_invited','members_bulk_invited','bluecard_notice','support_view_opened','qual_type_created','audit_report','org_user_added','account_created')
+          ORDER BY a.id DESC LIMIT 15`),
+      ]).then((rs) => rs.map((x) => x.results));
+      const hours = (r) => (Date.parse(r.reviewed_at.replace(' ', 'T') + 'Z') - Date.parse(r.created_at.replace(' ', 'T') + 'Z')) / 36e5;
+      const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+      const cut = Date.now() - 7 * 864e5;
+      const thisWeek = reviewed.filter((r) => Date.parse(r.reviewed_at.replace(' ', 'T') + 'Z') >= cut), lastWeek = reviewed.filter((r) => !thisWeek.includes(r));
+      return json({
+        queue: queue[0].n, oldest: queue[0].oldest, ...counts[0],
+        week: { checked: thisWeek.length, verified: thisWeek.filter((r) => r.status !== 'rejected').length, rejected: thisWeek.filter((r) => r.status === 'rejected').length, medianHours: median(thisWeek.map(hours)) },
+        lastWeek: { checked: lastWeek.length, medianHours: median(lastWeek.map(hours)) },
+        activity: activity.map((a) => ({ action: a.action, entity: a.entity, entityId: a.entity_id, at: a.at, by: `${a.given_name || ''} ${a.family_name || ''}`.trim() || null, detail: parseJSON(a.detail, null) })),
+      });
+    }
+    // ---- People lookup: by name, email or SportsVIA ID (newest first when there's no search)
+    if (p === '/admin/people' && m === 'GET') {
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 80);
+      const like = `%${q.replace(/[%_]/g, '')}%`;
+      const rows = await all(db, `SELECT pe.id, pe.public_id, pe.email, pe.given_name, pe.family_name, pe.created_at, pe.is_platform_admin, pe.closed_at,
+          (SELECT count(*) FROM qualification_records r WHERE r.person_id = pe.id AND r.status != 'withdrawn') AS records,
+          (SELECT count(*) FROM qualification_records r WHERE r.person_id = pe.id AND r.status = 'submitted') AS waiting,
+          (SELECT group_concat(o.name, ', ') FROM memberships ms JOIN organisations o ON o.id = ms.org_id WHERE ms.person_id = pe.id AND ms.status = 'active') AS orgs
+        FROM people pe WHERE pe.email NOT LIKE '%.invalid' ${q ? `AND (pe.given_name || ' ' || pe.family_name LIKE ? OR pe.email LIKE ? OR replace(pe.public_id, '-', '') LIKE replace(?, '-', ''))` : ''}
+        ORDER BY ${q ? 'pe.family_name, pe.given_name' : 'pe.created_at DESC'} LIMIT 40`, ...(q ? [like, like, like] : []));
+      return json(rows.map((r) => ({ id: r.id, publicId: r.public_id, email: r.email, name: `${r.given_name} ${r.family_name}`.trim(), joined: r.created_at, isAdmin: !!r.is_platform_admin, closed: !!r.closed_at, records: r.records, waiting: r.waiting, orgs: r.orgs || '' })));
+    }
+    if ((match = p.match(/^\/admin\/people\/([^/]+)$/)) && m === 'GET') {
+      const pe = await first(db, 'SELECT * FROM people WHERE id = ?', match[1]);
+      if (!pe) throw new HttpError(404, 'Not found');
+      const summary = await personSummary(db, pe);
+      const recIds = summary.records.map((r) => r.id);
+      const ph = (xs) => xs.map(() => '?').join(',') || 'NULL';
+      const [docs, raw, mems, access, emails, log] = await db.batch([
+        db.prepare(`SELECT id, record_id, filename, content_type, size_bytes FROM documents WHERE record_id IN (${ph(recIds)})`).bind(...recIds),
+        db.prepare(`SELECT r.id, r.created_at, r.reviewed_at, r.review_note, r.replaces_id, rv.given_name AS rv_given, rv.family_name AS rv_family FROM qualification_records r
+          LEFT JOIN people rv ON rv.id = r.reviewed_by WHERE r.person_id = ? ORDER BY r.created_at DESC`).bind(pe.id),
+        db.prepare(`SELECT ms.id, ms.status, ms.invited_at, ms.responded_at, ms.ended_at, o.id AS org_id, o.name FROM memberships ms JOIN organisations o ON o.id = ms.org_id
+          WHERE ms.person_id = ? OR (ms.person_id IS NULL AND ms.email = ?) ORDER BY ms.invited_at DESC`).bind(pe.id, pe.email),
+        db.prepare(`SELECT u.role, u.unit_id, o.id AS org_id, o.name FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ?`).bind(pe.id),
+        db.prepare('SELECT kind, subject, status, created_at FROM email_log WHERE person_id = ? OR to_email = ? ORDER BY created_at DESC LIMIT 15').bind(pe.id, pe.email),
+        db.prepare(`SELECT a.action, a.entity, a.at, a.detail, ac.given_name, ac.family_name FROM audit_log a LEFT JOIN people ac ON ac.id = a.actor_id
+          WHERE a.actor_id = ?1 OR a.entity_id = ?1 OR a.entity_id IN (${recIds.map((_, i) => `?${i + 2}`).join(',') || 'NULL'}) ORDER BY a.id DESC LIMIT 40`).bind(pe.id, ...recIds),
+      ]).then((rs) => rs.map((x) => x.results));
+      await audit(db, person.id, 'support_person_viewed', 'person', pe.id, {});
+      const rawOf = Object.fromEntries(raw.map((r) => [r.id, r]));
+      return json({
+        person: { id: pe.id, publicId: pe.public_id, email: pe.email, name: `${pe.given_name} ${pe.family_name}`.trim(), phone: pe.phone || null, joined: pe.created_at, closed: pe.closed_at || null, isAdmin: !!pe.is_platform_admin, emailReminders: !!pe.email_reminders, dataNoticeAt: pe.data_notice_at || null },
+        overall: summary.overall, organisations: summary.organisations, invitations: summary.invitations,
+        records: summary.records.map((r) => ({ ...r, submittedAt: rawOf[r.id]?.created_at, reviewedAt: rawOf[r.id]?.reviewed_at, reviewNote: rawOf[r.id]?.review_note,
+          reviewedBy: rawOf[r.id]?.rv_given ? `${rawOf[r.id].rv_given} ${rawOf[r.id].rv_family}`.trim() : null, documents: docs.filter((d) => d.record_id === r.id) })),
+        memberships: mems.map((x) => ({ id: x.id, orgId: x.org_id, orgName: x.name, status: x.status, invitedAt: x.invited_at, respondedAt: x.responded_at, endedAt: x.ended_at })),
+        access: access.map((x) => ({ orgId: x.org_id, orgName: x.name, role: x.role, unitId: x.unit_id })),
+        emails, activity: log.map((a) => ({ action: a.action, entity: a.entity, at: a.at, by: `${a.given_name || ''} ${a.family_name || ''}`.trim() || null, detail: parseJSON(a.detail, null) })),
+      });
+    }
+    // ---- One organisation, for oversight: team, setup, compliance, recent activity
+    if ((match = p.match(/^\/admin\/organisations\/([^/]+)$/)) && m === 'GET') {
+      const org = await first(db, 'SELECT * FROM organisations WHERE id = ?', match[1]);
+      if (!org) throw new HttpError(404, 'Not found');
+      const today = todayBrisbane();
+      const [team, unitsN, roles, mems, log] = await db.batch([
+        db.prepare(`SELECT u.role, u.unit_id, pe.id, pe.given_name, pe.family_name, pe.email FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = ? ORDER BY u.role DESC, pe.family_name`).bind(org.id),
+        db.prepare('SELECT count(*) AS n FROM org_units WHERE org_id = ? AND archived_at IS NULL').bind(org.id),
+        db.prepare('SELECT count(*) AS n FROM positions WHERE org_id = ? AND active = 1').bind(org.id),
+        db.prepare(`SELECT ms.id, ms.person_id, ms.status, ms.email, ms.invited_at, pe.given_name, pe.family_name FROM memberships ms LEFT JOIN people pe ON pe.id = ms.person_id
+          WHERE ms.org_id = ? AND ms.status IN ('active','invited')`).bind(org.id),
+        db.prepare(`SELECT a.action, a.entity, a.at, a.detail, pe.given_name, pe.family_name FROM audit_log a LEFT JOIN people pe ON pe.id = a.actor_id
+          WHERE (a.entity = 'organisation' AND a.entity_id = ?1) OR a.detail LIKE ?2 ORDER BY a.id DESC LIMIT 30`).bind(org.id, `%"orgId":"${org.id.replace(/["%_]/g, '')}"%`),
+      ]).then((rs) => rs.map((x) => x.results));
+      // Compliance for everyone holding a role
+      const active = mems.filter((x) => x.status === 'active' && x.person_id);
+      const catalogue = await loadCatalogue(db);
+      const bulk = await loadPeopleBulk(db, active.map((x) => x.person_id), today);
+      const blueCard = await loadBlueCard(db, { orgId: org.id });
+      const people = [];
+      for (const x of active) {
+        const { records, appts, approvals } = bulk.get(x.person_id);
+        const ev = evaluateForOrg({ orgId: org.id, catalogue, records, approvals, appointments: appts, today, blueCard });
+        people.push({ id: x.person_id, membershipId: x.id, name: `${x.given_name} ${x.family_name}`.trim(), overall: ev.overall,
+          roles: ev.roles.filter((r) => !r.ended).map((r) => r.positionName), blocking: [...new Set(ev.roles.flatMap((r) => r.blocking.map((q) => q.label)))],
+          toApprove: [...new Set(ev.roles.flatMap((r) => r.requirements).filter((q) => ['organisation', 'both'].includes(q.pendingWith)).map((q) => q.label))] });
+      }
+      const withRoles = people.filter((x) => x.overall !== 'no_roles');
+      const units = await loadUnits(db, org.id);
+      return json({
+        org: { id: org.id, name: org.name, createdAt: org.created_at, isDemo: !!org.is_demo, address: addrOut(org), ...brand(org) },
+        team: team.map((t) => ({ personId: t.id, name: `${t.given_name} ${t.family_name}`.trim() || t.email, email: t.email, role: t.role, place: t.unit_id ? unitPath(units, t.unit_id) : null })),
+        setup: { address: !!org.address_state, places: unitsN[0].n, roles: roles[0].n, members: active.length, invited: mems.filter((x) => x.status === 'invited').length, owner: team.some((t) => t.role === 'owner') },
+        compliance: { withRoles: withRoles.length, compliant: withRoles.filter((x) => ['cleared', 'cleared_due_soon'].includes(x.overall)).length },
+        waitingOnOrg: people.reduce((n, x) => n + x.toApprove.length, 0),
+        people: people.sort((a, b) => a.name.localeCompare(b.name)),
+        invited: mems.filter((x) => x.status === 'invited').map((x) => ({ email: x.email, invitedAt: x.invited_at, name: x.given_name ? `${x.given_name} ${x.family_name}`.trim() : null })),
+        activity: log.map((a) => ({ action: a.action, entity: a.entity, at: a.at, by: `${a.given_name || ''} ${a.family_name || ''}`.trim() || null, detail: parseJSON(a.detail, null) })),
+      });
+    }
     // A new organisation, with its first owner. It starts with no roles; the owner can start from a template.
     if (p === '/admin/organisations' && m === 'POST') {
       const body = await request.json();
@@ -534,12 +644,33 @@ async function api(request, env, url) {
         // Earlier attempts at the same qualification that weren't accepted
         db.prepare(`SELECT person_id, qual_type_id, review_note, reviewed_at FROM qualification_records WHERE status = 'rejected' AND person_id IN (${ph(people)}) ORDER BY reviewed_at DESC`).bind(...people),
       ]).then((rs) => rs.map((x) => x.results)) : [[], [], [], []];
+      // Urgent: a role they hold now needs this, and they have nothing else current that counts
+      const today = todayBrisbane();
+      const [needs, current] = rows.length ? await db.batch([
+        db.prepare(`SELECT a.person_id, ps.name AS position, o.name AS org, pr.rule FROM appointments a JOIN positions ps ON ps.id = a.position_id JOIN organisations o ON o.id = a.org_id
+          JOIN position_requirements pr ON pr.position_id = a.position_id AND pr.level = 'mandatory'
+          JOIN memberships ms ON ms.id = a.membership_id AND ms.status = 'active'
+          WHERE (a.end_date IS NULL OR a.end_date >= ?) AND a.person_id IN (${ph(people)})`).bind(today, ...people),
+        db.prepare(`SELECT person_id, qual_type_id FROM qualification_records WHERE status IN ('verified','provisional') AND (expiry_date IS NULL OR expiry_date >= ?) AND person_id IN (${ph(people)})`).bind(today, ...people),
+      ]).then((rs) => rs.map((x) => x.results)) : [[], []];
+      const catalogue = await loadCatalogue(db);
+      const urgentFor = (r) => {
+        const out = [];
+        for (const n of needs.filter((x) => x.person_id === r.person_id)) {
+          const ids = ruleQualIds(parseJSON(n.rule, n.rule), catalogue);
+          if (!ids.includes(r.qual_type_id)) continue;
+          if (current.some((c) => c.person_id === r.person_id && ids.includes(c.qual_type_id))) continue;
+          out.push(`${n.position} at ${n.org}`);
+        }
+        return [...new Set(out)];
+      };
       return json(rows.map((r) => ({
         ...r, autoRead: parseJSON(r.auto_read, null), approvedProviders: parseJSON(r.approved_providers, null),
         documents: docs.filter((d) => d.record_id === r.id),
         orgs: [...new Set(orgsOf.filter((o) => o.person_id === r.person_id).map((o) => o.name))],
         replaces: prev.find((x) => x.id === r.replaces_id) || null,
         earlierRejections: earlier.filter((x) => x.person_id === r.person_id && x.qual_type_id === r.qual_type_id).slice(0, 3).map((x) => ({ note: x.review_note, at: x.reviewed_at })),
+        urgentFor: urgentFor(r),
       })));
     }
     if ((match = p.match(/^\/admin\/records\/([^/]+)\/review$/)) && m === 'POST') {
@@ -708,7 +839,11 @@ async function verifyLogin(request, env, url) {
     person = await first(db, 'SELECT * FROM people WHERE id = ?', id);
     await audit(db, id, 'account_created', 'person', id);
   }
+  // Invitations sent before they had an account: link them, and put each in their notifications
+  const waiting = await all(db, `SELECT m.id, o.name FROM memberships m JOIN organisations o ON o.id = m.org_id
+    WHERE m.person_id IS NULL AND m.email = ? AND m.status = 'invited'`, person.email);
   await run(db, 'UPDATE memberships SET person_id = ? WHERE person_id IS NULL AND email = ?', person.id, person.email);
+  await notify(db, waiting.map((w) => ({ personId: person.id, kind: 'invite', title: `${w.name} wants to link with you`, body: 'Tap to review and accept.', link: '/#/orgs', tone: 'info' })));
   const admins = String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
   if (admins.includes(person.email.toLowerCase()) && !person.is_platform_admin) {
     await run(db, 'UPDATE people SET is_platform_admin = 1 WHERE id = ?', person.id);
@@ -855,8 +990,19 @@ async function orgApi(request, env, person, orgId, p) {
   const m = request.method;
   const org = await first(db, 'SELECT * FROM organisations WHERE id = ?', orgId);
   if (!org) throw new HttpError(404, 'Not found');
-  const link = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, person.id);
+  let link = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, person.id);
+  // SportsVIA staff can look at any organisation's portal to help it (read-only, and logged)
+  const support = !link && !!person.is_platform_admin;
+  if (support) link = { role: 'support', unit_id: null };
   if (!link) throw new HttpError(403, 'Not allowed');
+  if (support && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {
+    throw new HttpError(403, 'The SportsVIA support view is read-only. Ask the organisation to make this change, or give yourself access in the Control Centre.');
+  }
+  // Opening the portal: who and what it is (and, for support, a record that SportsVIA looked)
+  if (p === '/support-info' && m === 'GET') {
+    if (support) await audit(db, person.id, 'support_view_opened', 'organisation', orgId, {});
+    return json({ id: org.id, name: org.name, role: link.role, unitId: link.unit_id || null, scopeName: link.unit_id ? unitPath(await loadUnits(db, orgId), link.unit_id) : null, support, ...brand(org) });
+  }
   const canManage = ['owner', 'admin'].includes(link.role);
   const needManage = () => { if (!canManage) throw new HttpError(403, 'Only admins can do this'); };
   // Which part of the organisation this person looks after (null = all of it)

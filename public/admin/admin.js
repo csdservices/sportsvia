@@ -82,7 +82,9 @@ async function start() {
   render();
 }
 
-const NAV = [['queue', 'Verification queue'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['orgs', 'Organisations'], ['system', 'System']];
+const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['system', 'System']];
+// Pages reached from another page (kept highlighted under their parent in the menu)
+const SUB = { person: 'people', org: 'orgs' };
 function shell(content, active) {
   const n = { queue: data.queue?.length, notices: data.notices?.filter((x) => x.open).length, requests: data.requests?.filter((x) => x.status === 'open').length };
   root.innerHTML = `
@@ -101,15 +103,23 @@ function shell(content, active) {
 const main = () => document.querySelector('main');
 
 async function render() {
-  const [page, qs] = (location.hash.replace(/^#\//, '') || 'queue').split('?');
-  if (!NAV.some(([id]) => id === page)) { location.hash = '#/queue'; return; }
-  if (!data.queue) shell('<div class="spinner"></div>', page);
+  const [page, qs] = (location.hash.replace(/^#\//, '') || 'today').split('?');
+  if (!NAV.some(([id]) => id === page) && !SUB[page]) { location.hash = '#/today'; return; }
+  const params = new URLSearchParams(qs || '');
+  const navPage = SUB[page] || page;
+  // Leaving the queue: send any decision still waiting to be undone
+  if (page !== 'queue') await commitPending();
+  if (!data.queue) shell('<div class="spinner"></div>', navPage);
   try {
     // Counts for the menu, then the page
     [data.queue, data.notices, data.requests] = await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests')]);
-    shell('', page);
+    shell('', navPage);
     if (me.person.twoStepProblem) main().insertAdjacentHTML('afterbegin', `<div class="error"><strong>Two-step sign-in can’t start yet.</strong> The ID_SECRET setting in Cloudflare is missing or shorter than 20 characters, so admin access isn’t protected by a code. Set ID_SECRET (Workers → sportsvia → Settings → Variables and secrets, type Secret) to a long random value, then sign in again to set up your authenticator.</div>`);
-    if (page === 'queue') return drawQueue(new URLSearchParams(qs || '').get('r'));
+    if (page === 'today') return drawToday();
+    if (page === 'queue') { if (params.get('f')) qfilter = params.get('f'); return drawQueue(params.get('r')); }
+    if (page === 'people') return drawPeople();
+    if (page === 'person') return drawPerson(params.get('id'));
+    if (page === 'org') return drawOrg(params.get('id'));
     if (page === 'notices') return drawNotices();
     if (page === 'requests') return drawRequests();
     if (page === 'orgs') return drawOrgs();
@@ -121,24 +131,26 @@ async function render() {
 let qfilter = 'all';
 const isBlueCard = (r) => r.wwcc_state === 'QLD';
 const differs = (r) => (r.autoRead?.flags?.length || 0) + (r.autoRead?.differences?.length || 0) > 0;
-const FILTERS = [['all', 'All', () => true], ['bluecard', 'Blue Cards', isBlueCard], ['updates', 'Updates', (r) => !!r.replaces_id], ['flagged', 'Read differs', differs], ['old', 'Over 2 days', (r) => Date.now() - when(r.created_at) > 2 * 864e5]];
+const isUrgent = (r) => (r.urgentFor || []).length > 0;
+const FILTERS = [['all', 'All', () => true], ['urgent', 'Needed to work', isUrgent], ['bluecard', 'Blue Cards', isBlueCard], ['updates', 'Updates', (r) => !!r.replaces_id], ['flagged', 'Read differs', differs], ['old', 'Over 2 days', (r) => Date.now() - when(r.created_at) > 2 * 864e5]];
 
 function drawQueue(openId) {
-  const q = data.queue;
+  // Someone needs it to start work: those first, then oldest first
+  const q = data.queue = [...data.queue].filter((r) => r.id !== pending?.r.id).sort((a, b) => (isUrgent(b) - isUrgent(a)) || a.created_at.localeCompare(b.created_at));
   const list = q.filter(FILTERS.find((f) => f[0] === qfilter)[2]);
   if (openId && !q.some((r) => r.id === openId)) openId = null;
   current = openId || (window.matchMedia('(min-width: 1100px)').matches ? list[0]?.id : null) || null;
   const oldest = q[0];
   main().innerHTML = `
     <div class="page-head"><h1>Verification queue</h1>
-      <span class="muted small">${q.length ? `${q.length} waiting · oldest ${ago(oldest.created_at)}` : 'Nothing waiting'}</span>
-      <span class="grow"></span><span class="small muted keys-hint">Keys: <kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>V</kbd> verify</span></div>
+      <span class="muted small">${q.length ? `${q.length} waiting · oldest ${ago(q.reduce((a, r) => (r.created_at < a ? r.created_at : a), oldest.created_at))}` : 'Nothing waiting'}</span>
+      <span class="grow"></span><span class="small muted keys-hint">Keys: <kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>V</kbd> verify · <kbd>U</kbd> undo</span></div>
     ${q.length ? `<div class="qfilters" role="tablist">${FILTERS.map(([id, label, fn]) => { const n = q.filter(fn).length; return `<button class="qf ${qfilter === id ? 'on' : ''}" data-f="${id}" ${!n && id !== 'all' ? 'disabled' : ''}>${label} <span>${n}</span></button>`; }).join('')}</div>` : ''}
     <div class="qsplit ${current ? 'has-open' : ''}">
       <div class="qlist glass">${list.map((r) => `<button class="qitem ${r.id === current ? 'on' : ''}" data-r="${esc(r.id)}">
           <div class="qi-top"><b>${esc(r.given_name)} ${esc(r.family_name)}</b><span class="meta">${ago(r.created_at)}</span></div>
           <div class="qi-q">${esc(r.qual_name)}</div>
-          <div class="qi-tags">${isBlueCard(r) ? '<span class="tag bc">Blue Card</span>' : ''}${r.replaces_id ? '<span class="tag">Update</span>' : ''}${differs(r) ? '<span class="tag warn">Read differs</span>' : ''}${r.earlierRejections.length ? '<span class="tag">Tried before</span>' : ''}${r.documents.length ? '' : '<span class="tag bad">No file</span>'}</div>
+          <div class="qi-tags">${isUrgent(r) ? '<span class="tag bad">Needed to work</span>' : ''}${isBlueCard(r) ? '<span class="tag bc">Blue Card</span>' : ''}${r.replaces_id ? '<span class="tag">Update</span>' : ''}${differs(r) ? '<span class="tag warn">Read differs</span>' : ''}${r.earlierRejections.length ? '<span class="tag">Tried before</span>' : ''}${r.documents.length ? '' : '<span class="tag bad">No file</span>'}</div>
         </button>`).join('') || `<div class="qempty">${q.length ? 'Nothing in this filter.' : `${svg('ok', 28, 3)}<b>All caught up</b><span class="small muted">New submissions appear here.</span>`}</div>`}</div>
       <div class="qreview" id="qreview">${current ? reviewHtml(q.find((r) => r.id === current)) : q.length ? '<div class="glass qpick muted">Choose a submission to review.</div>' : ''}</div>
     </div>`;
@@ -178,6 +190,7 @@ function reviewHtml(r) {
       <div class="qwhen"><div class="small muted">Submitted</div><b>${esc(when(r.created_at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</b><div class="small muted">${ago(r.created_at)} ago</div></div></div>
     <div class="qqual"><h2>${esc(r.qual_name)}</h2>
       <div class="small muted">Evidence needed: ${esc(r.evidence)}${r.evidence_documents > 1 ? ` (${r.evidence_documents} files)` : ''}</div></div>
+    ${isUrgent(r) ? `<div class="qnote bad"><b>Needed to work:</b> ${esc(r.urgentFor.join(', '))}. They can’t be compliant until this is checked.</div>` : ''}
     ${r.replaces ? `<div class="qnote info"><b>Update to an earlier certificate.</b> Previous: ${esc([r.replaces.licence_number ? 'No. ' + r.replaces.licence_number : '', r.replaces.issue_date ? 'obtained ' + dmy(r.replaces.issue_date) : '', r.replaces.expiry_date ? 'expires ' + dmy(r.replaces.expiry_date) : '', r.replaces.status].filter(Boolean).join(' · '))}. Verifying this makes it current; the old one is kept as history.</div>` : ''}
     ${r.earlierRejections.length ? `<div class="qnote"><b>Tried before.</b> ${r.earlierRejections.map((x) => `${esc(dmy(x.at))}: “${esc(x.note || '')}”`).join(' · ')}</div>` : ''}
     ${r.review_note ? `<div class="qnote"><b>Their note:</b> ${esc(r.review_note.replace(/^Staff note: /, ''))}</div>` : ''}
@@ -237,26 +250,67 @@ function bindReview(r) {
   };
 }
 
+// A decision waits a few seconds before it's sent, so it can be undone
+let pending = null; // { r, decision, body, timer }
+async function commitPending() {
+  if (!pending) return;
+  const p = pending; pending = null;
+  clearTimeout(p.timer);
+  document.querySelector('.undo-toast')?.remove();
+  try { await api(`/admin/records/${p.r.id}/review`, { method: 'POST', body: JSON.stringify(p.body) }); }
+  catch (e) {
+    // Put it back in the queue so it isn't lost
+    data.queue = [p.r, ...data.queue.filter((x) => x.id !== p.r.id)];
+    flash(`${p.r.given_name}’s ${p.r.qual_name} wasn’t saved: ${e.message}`, 'bad');
+    if (location.hash.startsWith('#/queue')) drawQueue(p.r.id);
+  }
+}
+// If the page is closed during the few seconds, send it anyway
+window.addEventListener('pagehide', () => {
+  if (!pending) return;
+  fetch(`/api/admin/records/${pending.r.id}/review`, { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pending.body) });
+  pending = null;
+});
+
 async function decide(r, decision) {
   const f = document.getElementById('qform');
   const out = f.querySelector('.out');
   if (decision === 'rejected' && !f.note.value.trim()) { out.innerHTML = '<div class="error">Say why it wasn’t accepted (tap a standard reply or write your own) so they can fix it.</div>'; f.note.focus(); return; }
-  for (const b of f.querySelectorAll('.qbtns .btn')) b.disabled = true;
-  try {
-    await api(`/admin/records/${r.id}/review`, { method: 'POST', body: JSON.stringify({ decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value, validityChecked: !!f.vc?.checked }) });
-    flash({ verified: `Verified ${r.given_name}’s ${r.qual_name}`, provisional: 'Accepted provisionally', rejected: 'Marked as not accepted' }[decision], decision === 'rejected' ? 'none' : 'ok');
-    // Move straight on to the next one
-    const list = data.queue.filter(FILTERS.find((x) => x[0] === qfilter)[2]);
-    const i = list.findIndex((x) => x.id === r.id);
-    const next = list[i + 1] || list[i - 1];
-    data.queue = data.queue.filter((x) => x.id !== r.id);
-    history.replaceState(null, '', next && next.id !== r.id ? `#/queue?r=${encodeURIComponent(next.id)}` : '#/queue');
-    shell('', 'queue');
-    drawQueue(next && next.id !== r.id ? next.id : null);
-  } catch (e) {
-    out.innerHTML = `<div class="error">${esc(e.message)}</div>`;
-    for (const b of f.querySelectorAll('.qbtns .btn')) b.disabled = false;
-  }
+  if (decision !== 'rejected' && isBlueCard(r) && !f.vc?.checked) { out.innerHTML = '<div class="error">Check the card on the Blue Card Services validity checker first, then tick the box.</div>'; f.vc?.focus(); return; }
+  await commitPending();
+  const body = { decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value, validityChecked: !!f.vc?.checked };
+  // Move straight on to the next one
+  const list = data.queue.filter(FILTERS.find((x) => x[0] === qfilter)[2]);
+  const i = list.findIndex((x) => x.id === r.id);
+  const next = list[i + 1] || list[i - 1];
+  const nextId = next && next.id !== r.id ? next.id : null;
+  data.queue = data.queue.filter((x) => x.id !== r.id);
+  pending = { r, decision, body, timer: setTimeout(commitPending, 6000) };
+  history.replaceState(null, '', nextId ? `#/queue?r=${encodeURIComponent(nextId)}` : '#/queue');
+  shell('', 'queue');
+  drawQueue(nextId);
+  undoToast(r, decision);
+}
+function undoToast(r, decision) {
+  document.querySelectorAll('.toast, .undo-toast').forEach((t) => t.remove());
+  const t = document.createElement('div');
+  t.className = `undo-toast ${decision === 'rejected' ? 'none' : 'ok'}`; t.setAttribute('role', 'status');
+  t.innerHTML = `<span>${esc({ verified: 'Verified', provisional: 'Accepted provisionally', rejected: 'Not accepted' }[decision])}: ${esc(r.given_name)}’s ${esc(r.qual_name)}</span><button type="button">Undo</button><i></i>`;
+  t.querySelector('button').onclick = () => {
+    if (!pending || pending.r.id !== r.id) return;
+    clearTimeout(pending.timer);
+    data.queue = [r, ...data.queue];
+    const body = pending.body; pending = null;
+    t.remove();
+    history.replaceState(null, '', `#/queue?r=${encodeURIComponent(r.id)}`);
+    shell('', 'queue'); drawQueue(r.id);
+    // Put back what was typed
+    const f = document.getElementById('qform');
+    if (f) { f.note.value = body.note; f.issue_date.value = body.issue_date; f.expiry_date.value = body.expiry_date; if (f.vc) f.vc.checked = body.validityChecked; }
+    flash('Undone. Nothing was sent.', 'none');
+  };
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 6000);
 }
 
 // Keyboard: J/K to move through the list, V to verify
@@ -270,6 +324,7 @@ function keys(e) {
     if (n) { openRecord(n.id); document.querySelector(`.qitem[data-r="${CSS.escape(n.id)}"]`)?.scrollIntoView({ block: 'nearest' }); }
   }
   if (e.key === 'v' && current) { e.preventDefault(); decide(list[i], 'verified'); }
+  if (e.key === 'u' && pending) { e.preventDefault(); document.querySelector('.undo-toast button')?.click(); }
 }
 
 // ------------------------------------------------------------ Blue Card notices
@@ -315,7 +370,7 @@ async function drawOrgs() {
   const orgs = await api('/admin/organisations');
   main().innerHTML += `<div class="page-head"><h1>Organisations</h1><span class="muted small">${orgs.length} in total</span></div>
     <section class="glass panel"><table class="otable"><thead><tr><th>Organisation</th><th>Members</th><th>Roles</th><th class="hide-sm">Owner</th></tr></thead><tbody>
-      ${orgs.map((o) => `<tr><td><div class="title">${esc(o.name)}</div></td><td>${o.members}</td><td>${o.roles}</td><td class="hide-sm">${o.owners ? esc(o.owners) : '<span class="muted">No owner yet</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}
+      ${orgs.map((o) => `<tr data-o="${esc(o.id)}" tabindex="0"><td><div class="title">${esc(o.name)}${o.isDemo ? ' <span class="tag">Demo</span>' : ''}</div></td><td>${o.members}</td><td>${o.roles}</td><td class="hide-sm">${o.owners ? esc(o.owners) : '<span class="muted">No owner yet</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}
     </tbody></table></section>
     <div class="cols" style="margin-top:16px">
       <form class="glass panel" id="neworg"><h2>New organisation</h2>
@@ -331,6 +386,7 @@ async function drawOrgs() {
         <label class="field">Access<select name="role"><option value="owner">Owner (everything)</option><option value="admin">Admin (members, roles, approvals, reports)</option><option value="approver">Approver (approvals and reports)</option></select></label>
         <button class="btn block">Give access</button><div class="out"></div></form>
     </div>`;
+  for (const tr of main().querySelectorAll('[data-o]')) { const go = () => { location.hash = '#/org?id=' + encodeURIComponent(tr.dataset.o); }; tr.onclick = go; tr.onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
   const no = document.getElementById('neworg');
   no.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -391,4 +447,140 @@ async function drawSystem() {
     try { const r = await api('/admin/demo/reset', { method: 'POST', body: '{}' }); flash(`Demo reset: ${r.people} people, ${r.invited} invited`); } catch (x) { flash(x.message, 'bad'); }
     b.disabled = false; b.textContent = 'Reset demo';
   };
+}
+
+// ------------------------------------------------------------ words for the activity feed
+const ACTION = {
+  record_reviewed: 'checked a qualification', record_submitted: 'submitted a qualification', org_created: 'created an organisation', member_invited: 'invited someone',
+  members_bulk_invited: 'invited people from a spreadsheet', bluecard_notice: 'recorded a Blue Card notice', support_view_opened: 'opened the support view',
+  qual_type_created: 'added a qualification to the list', audit_report: 'downloaded a compliance report', org_user_added: 'gave someone access',
+  account_created: 'created their account', support_person_viewed: 'looked up this person', membership_accepted: 'accepted an invitation', membership_declined: 'declined an invitation',
+  role_assigned: 'assigned a role', appointment_ended: 'ended a role', member_ended: 'removed someone', record_approved: 'approved a qualification', org_branding: 'changed the branding',
+  report_generated: 'downloaded an evidence pack', reminder_sent: 'sent a reminder', document_viewed: 'viewed a document', demo_reset: 'reset the demo',
+};
+const actionWord = (a) => ACTION[a] || a.replace(/_/g, ' ');
+const activityList = (items) => items.length ? `<ul class="alist">${items.map((a) => `<li class="arow"><div class="grow"><div class="title">${esc(a.by || 'SportsVIA')} <span class="muted" style="font-weight:600">${esc(actionWord(a.action))}</span>${a.detail?.decision ? ` · ${esc(a.detail.decision)}` : ''}</div>
+  <div class="meta">${esc(when(a.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</div></div></li>`).join('')}</ul>` : '<p class="muted small">Nothing yet.</p>';
+const hrs = (h) => (h === null || h === undefined ? '—' : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h * 10) / 10} hr` : `${Math.round(h / 24)} days`);
+
+// ------------------------------------------------------------ Today
+async function drawToday() {
+  const t = await api('/admin/today');
+  const urgent = data.queue.filter((r) => r.urgentFor?.length).length;
+  const tile = (href, n, label, tone, sub = '') => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</a>`;
+  const faster = t.week.medianHours !== null && t.lastWeek.medianHours !== null ? (t.week.medianHours <= t.lastWeek.medianHours ? 'ok' : 'warn') : 'none';
+  main().innerHTML += `<div class="page-head"><h1>Today</h1><span class="muted small">${esc(new Date().toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Australia/Brisbane' }))}</span></div>
+    <h2 class="sect">Needs you</h2>
+    <div class="tiles">
+      ${tile('#/queue', t.queue, 'waiting to be checked', t.queue ? 'warn' : 'ok', t.oldest ? `oldest ${ago(t.oldest)}` : 'all caught up')}
+      ${tile('#/queue?f=urgent', urgent, 'needed to start work', urgent ? 'bad' : 'ok', urgent ? 'check these first' : 'none waiting')}
+      ${tile('#/notices', t.notices, 'Blue Card notices open', t.notices ? 'bad' : 'ok')}
+      ${tile('#/requests', t.requests, 'qualification requests', t.requests ? 'warn' : 'ok')}
+    </div>
+    <h2 class="sect">How checking is going</h2>
+    <div class="tiles">
+      <div class="glass tile ${faster}"><div class="n">${hrs(t.week.medianHours)}</div><div class="l">typical time to check, this week</div><div class="s">last week ${hrs(t.lastWeek.medianHours)}</div></div>
+      <div class="glass tile"><div class="n">${t.week.checked}</div><div class="l">checked this week</div><div class="s">${t.week.verified} accepted · ${t.week.rejected} not accepted</div></div>
+      <div class="glass tile"><div class="n">${t.submitted7}</div><div class="l">submitted this week</div></div>
+    </div>
+    <h2 class="sect">Platform</h2>
+    <div class="tiles">
+      ${tile('#/orgs', t.orgs, 'organisations', 'none')}
+      ${tile('#/people', t.people, 'people', 'none', `${t.newPeople} new this week`)}
+      <div class="glass tile"><div class="n">${t.invites}</div><div class="l">invitations not accepted yet</div></div>
+    </div>
+    <h2 class="sect">Recent activity</h2>
+    <section class="glass panel">${activityList(t.activity)}</section>`;
+}
+
+// ------------------------------------------------------------ People lookup
+let peopleQ = '';
+async function drawPeople() {
+  main().innerHTML += `<div class="page-head"><h1>People</h1></div>
+    <form class="glass panel searchbar" id="psearch" role="search"><input name="q" value="${esc(peopleQ)}" placeholder="Name, email or SportsVIA ID (e.g. SV-1234-5678)" aria-label="Search people" autocomplete="off"><button class="btn sm">Search</button></form>
+    <p class="small muted" id="pcaption" style="margin:10px 4px">${peopleQ ? '' : 'Newest sign-ups first.'}</p>
+    <section class="glass panel" style="padding:6px 8px"><table class="otable"><thead><tr><th>Name</th><th class="hide-sm">Organisations</th><th>Qualifications</th></tr></thead><tbody id="presults"><tr><td colspan="3"><div class="spinner"></div></td></tr></tbody></table></section>`;
+  const f = document.getElementById('psearch');
+  const run = async () => {
+    peopleQ = f.q.value.trim();
+    const rows = await api('/admin/people?q=' + encodeURIComponent(peopleQ));
+    document.getElementById('pcaption').textContent = peopleQ ? `${rows.length}${rows.length === 40 ? '+' : ''} found` : 'Newest sign-ups first.';
+    document.getElementById('presults').innerHTML = rows.map((x) => `<tr data-p="${esc(x.id)}" tabindex="0"><td><div class="title">${esc(x.name || x.email)}${x.isAdmin ? ' <span class="tag">SportsVIA</span>' : ''}${x.closed ? ' <span class="tag bad">Closed</span>' : ''}</div><div class="meta">${esc([x.publicId, x.email].join(' · '))}</div></td>
+      <td class="hide-sm">${esc(x.orgs) || '<span class="muted">—</span>'}</td><td>${x.records}${x.waiting ? ` <span class="tag warn">${x.waiting} to check</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No one found.</td></tr>';
+    for (const tr of document.querySelectorAll('[data-p]')) { const go = () => { location.hash = '#/person?id=' + encodeURIComponent(tr.dataset.p); }; tr.onclick = go; tr.onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
+  };
+  let tmr;
+  f.q.oninput = () => { clearTimeout(tmr); tmr = setTimeout(run, 300); };
+  f.onsubmit = (e) => { e.preventDefault(); run(); };
+  f.q.focus();
+  run();
+}
+
+const STATE_WORD = { current: ['ok', 'Current'], expiring: ['warn', 'Expiring soon'], grace: ['warn', 'Renew now'], provisional: ['warn', 'Provisional'], pending: ['info', 'Waiting for SportsVIA'], rejected: ['bad', 'Not accepted'], expired: ['bad', 'Expired'], withdrawn: ['none', 'Withdrawn'], superseded: ['none', 'Replaced'] };
+const OVERALL_WORD = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['warn', 'Compliant, due soon'], not_cleared: ['bad', 'Non-compliant'], partly_cleared: ['warn', 'Partly compliant'], no_roles: ['none', 'No role'] };
+async function drawPerson(id) {
+  const d = await api('/admin/people/' + encodeURIComponent(id));
+  const p = d.person;
+  const recs = d.records.filter((r) => r.state !== 'withdrawn');
+  main().innerHTML += `<a class="backlink" href="#/people">‹ People</a>
+    <section class="glass panel phead"><span class="oavatar big">${esc((p.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>
+      <div class="grow"><h1>${esc(p.name || p.email)}</h1><div class="meta">${esc([p.publicId, `joined ${dmy(p.joined)}`, p.closed ? `closed ${dmy(p.closed)}` : ''].filter(Boolean).join(' · '))}</div>
+        <div class="pcontact"><a href="mailto:${esc(p.email)}">${esc(p.email)}</a>${p.phone ? `<a href="tel:${esc(p.phone.replace(/\s/g, ''))}">${esc(p.phone)}</a>` : ''}</div>
+        <div class="meta" style="margin-top:6px">${esc([p.emailReminders ? 'Email reminders on' : 'Email reminders off', p.dataNoticeAt ? `agreed to the data notice ${dmy(p.dataNoticeAt)}` : 'hasn’t agreed to the data notice yet', p.isAdmin ? 'SportsVIA staff' : ''].filter(Boolean).join(' · '))}</div></div></section>
+    <h2 class="sect">Organisations</h2>
+    ${d.organisations.map((o) => { const [tone, word] = OVERALL_WORD[o.overall] || ['none', o.overall]; return `<section class="glass panel rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(o.orgName)}</div><div class="meta">${esc(o.roles.filter((r) => !r.ended).map((r) => r.positionName + (r.place ? ` at ${r.place}` : '')).join(', ') || 'No role yet')}</div></div>${pill(tone, word)}
+        <a class="btn ghost sm" href="#/org?id=${encodeURIComponent(o.orgId)}">Organisation</a></div>
+      ${o.roles.filter((r) => !r.ended).flatMap((r) => r.blocking).length ? `<ul class="reqs">${[...new Map(o.roles.filter((r) => !r.ended).flatMap((r) => r.blocking).map((q) => [q.label, q])).values()].map((q) => `<li><span class="dot ${q.result === 'pending' ? 'info' : 'bad'}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${esc(q.result === 'pending' ? (q.pendingWith === 'organisation' ? 'waiting for the organisation to approve' : q.pendingWith === 'sportsvia' ? 'waiting for SportsVIA' : q.pendingWith === 'link' ? 'not linked in the Blue Card portal' : 'waiting') : q.result)}</span></li>`).join('')}</ul>` : ''}</section>`; }).join('')
+      || '<section class="glass panel"><p class="muted small" style="margin:0">Not linked to any organisation.</p></section>'}
+    ${d.invitations.length ? `<p class="small muted" style="margin:6px 4px">Invitations waiting: ${esc(d.invitations.map((i) => i.orgName).join(', '))}</p>` : ''}
+    <h2 class="sect">Qualifications</h2>
+    <section class="glass panel" style="padding:6px 8px"><table class="otable"><thead><tr><th>Qualification</th><th>Status</th><th class="hide-sm">Dates</th><th>Files</th></tr></thead><tbody>
+      ${recs.map((r) => { const [tone, word] = STATE_WORD[r.state] || ['none', r.state]; return `<tr${r.state === 'pending' ? ` data-q="${esc(r.id)}" tabindex="0"` : ''}><td><div class="title">${esc(r.name)}</div><div class="meta">${esc([r.licenceNumber, r.provider].filter(Boolean).join(' · '))}</div>
+          ${r.reviewNote ? `<div class="meta">“${esc(r.reviewNote.replace(/^Staff note: /, ''))}”</div>` : ''}</td>
+        <td>${pill(tone, word)}<div class="meta">${r.reviewedAt ? `${r.reviewedBy ? esc(r.reviewedBy) + ', ' : ''}${dmy(r.reviewedAt)}` : r.submittedAt ? `submitted ${dmy(r.submittedAt)}` : ''}</div></td>
+        <td class="hide-sm"><div class="meta">${r.issueDate ? 'obtained ' + dmy(r.issueDate) : ''}${r.expires ? `<br>expires ${dmy(r.expires)}` : ''}</div></td>
+        <td>${r.documents.map((x) => `<button type="button" class="btn ghost sm" data-doc="${esc(x.id)}" data-ct="${esc(x.content_type)}" data-fn="${esc(x.filename)}">${svg('doc', 14)}</button>`).join(' ') || '<span class="muted">—</span>'}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}
+    </tbody></table></section>
+    ${d.access.length ? `<h2 class="sect">Organisation portal access</h2><section class="glass panel"><ul class="alist">${d.access.map((a) => `<li class="arow"><div class="grow"><div class="title">${esc(a.orgName)}</div><div class="meta">${esc({ owner: 'Owner', admin: 'Admin', approver: 'Approver' }[a.role] || a.role)}${a.unitId ? ' · part of the organisation' : ''}</div></div></li>`).join('')}</ul></section>` : ''}
+    <div class="cols" style="margin-top:6px">
+      <div><h2 class="sect">Emails</h2><section class="glass panel"><ul class="alist">${d.emails.map((e) => `<li class="arow"><div class="grow"><div class="title">${esc(e.subject)}</div><div class="meta">${esc(dmy(e.created_at))}</div></div>${pill({ sent: 'ok', not_sent: 'none', failed: 'bad' }[e.status], { sent: 'Sent', not_sent: 'Not sent yet', failed: 'Failed' }[e.status])}</li>`).join('') || '<li class="muted small">None.</li>'}</ul></section></div>
+      <div><h2 class="sect">Activity</h2><section class="glass panel">${activityList(d.activity)}</section></div>
+    </div>`;
+  for (const b of main().querySelectorAll('[data-doc]')) b.onclick = (e) => {
+    e.stopPropagation();
+    if (!b.dataset.ct.startsWith('image/')) return window.open('/api/documents/' + b.dataset.doc, '_blank', 'noopener');
+    openViewer({ src: '/api/documents/' + b.dataset.doc, filename: b.dataset.fn, contentType: b.dataset.ct });
+  };
+  for (const tr of main().querySelectorAll('[data-q]')) tr.onclick = () => { location.hash = '#/queue?r=' + encodeURIComponent(tr.dataset.q); };
+}
+
+// ------------------------------------------------------------ one organisation
+async function drawOrg(id) {
+  const d = await api('/admin/organisations/' + encodeURIComponent(id));
+  const o = d.org, s = d.setup, c = d.compliance;
+  const pct = c.withRoles ? Math.round((c.compliant / c.withRoles) * 100) : null;
+  const steps = [['Address', s.address], ['Places', s.places > 0], ['Roles', s.roles > 0], ['Owner', s.owner], ['People invited', s.members + s.invited > 0], ['People linked', s.members > 0]];
+  main().innerHTML += `<a class="backlink" href="#/orgs">‹ Organisations</a>
+    <section class="glass panel phead">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-big">` : `<span class="oavatar big">${esc(o.name.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`}
+      <div class="grow"><h1>${esc(o.name)}</h1><div class="meta">${esc([o.isDemo ? 'Demo' : '', `created ${dmy(o.createdAt)}`, o.address?.state ? [o.address.suburb, o.address.state].filter(Boolean).join(' ') : 'no address yet'].filter(Boolean).join(' · '))}</div></div>
+      <a class="btn" href="/org/?org=${encodeURIComponent(o.id)}#/overview">Open their portal</a></section>
+    <p class="small muted" style="margin:8px 4px 0">“Open their portal” shows exactly what their owners see, read-only. Opening it is recorded.</p>
+    <div class="tiles" style="margin-top:14px">
+      <div class="glass tile ${pct === null ? 'none' : pct === 100 ? 'ok' : 'bad'}"><div class="n">${pct === null ? '—' : pct + '%'}</div><div class="l">compliant</div><div class="s">${c.compliant} of ${c.withRoles} people with roles</div></div>
+      <div class="glass tile"><div class="n">${s.members}</div><div class="l">people linked</div><div class="s">${s.invited} invited, not accepted</div></div>
+      <div class="glass tile ${d.waitingOnOrg ? 'warn' : 'ok'}"><div class="n">${d.waitingOnOrg}</div><div class="l">waiting for them to approve</div></div>
+      <div class="glass tile"><div class="n">${s.roles}</div><div class="l">roles</div><div class="s">${s.places} places</div></div>
+    </div>
+    <h2 class="sect">Setup</h2>
+    <section class="glass panel"><div class="steps">${steps.map(([l, done]) => `<span class="stepchip ${done ? 'done' : ''}">${done ? svg('ok', 13, 3) : ''}${esc(l)}</span>`).join('')}</div></section>
+    <h2 class="sect">Their team (portal access)</h2>
+    <section class="glass panel"><ul class="alist">${d.team.map((t) => `<li class="arow"><div class="grow"><a class="title" href="#/person?id=${encodeURIComponent(t.personId)}">${esc(t.name)}</a><div class="meta">${esc([{ owner: 'Owner', admin: 'Admin', approver: 'Approver' }[t.role] || t.role, t.place, t.email].filter(Boolean).join(' · '))}</div></div></li>`).join('') || '<li class="muted small">No one yet. Give someone access on the Organisations page.</li>'}</ul></section>
+    <h2 class="sect">People</h2>
+    <section class="glass panel" style="padding:6px 8px"><table class="otable"><thead><tr><th>Name</th><th>Status</th><th class="hide-sm">What’s missing</th></tr></thead><tbody>
+      ${d.people.map((x) => { const [tone, word] = OVERALL_WORD[x.overall] || ['none', x.overall]; return `<tr data-p="${esc(x.id)}" tabindex="0"><td><div class="title">${esc(x.name)}</div><div class="meta">${esc(x.roles.join(', ') || 'No role yet')}</div></td><td>${pill(tone, word)}</td>
+        <td class="hide-sm"><div class="meta">${esc([...x.blocking.filter((q) => !x.toApprove.includes(q)), ...x.toApprove.map((q) => q + ' (waiting for them to approve)')].join(' · ') || '—')}</div></td></tr>`; }).join('') || '<tr><td colspan="3" class="muted">No one linked yet.</td></tr>'}
+    </tbody></table></section>
+    ${d.invited.length ? `<p class="small muted" style="margin:8px 4px">Invited, not accepted: ${esc(d.invited.map((x) => `${x.name || x.email} (${dmy(x.invitedAt)})`).join(', '))}</p>` : ''}
+    <h2 class="sect">Activity</h2><section class="glass panel">${activityList(d.activity)}</section>`;
+  for (const tr of main().querySelectorAll('[data-p]')) { const go = () => { location.hash = '#/person?id=' + encodeURIComponent(tr.dataset.p); }; tr.onclick = go; tr.onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
 }
