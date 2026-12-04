@@ -403,3 +403,15 @@ nav.tabbar[hidden] { display: none; }
 /* Offline */
 .offline-note { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; font-size: 13px; background: rgba(255, 194, 77, 0.14); border: 1px solid rgba(255, 194, 77, 0.45); color: #ffe2a8; }
 .live.off i { background: #ff9b90; animation: none; }
+
+/* Get the app */
+.install-card { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 12px; padding: 14px 16px; text-align: left; font: inherit; color: var(--text); cursor: pointer; border: 1px solid rgba(200, 245, 90, 0.35); }
+.install-card .x { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-size: 20px; color: var(--muted); }
+.in-steps { list-style: none; margin: 14px 0 8px; padding: 0; display: grid; gap: 12px; }
+.in-steps li { display: flex; gap: 12px; align-items: flex-start; }
+.in-n { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ok, #c8f55a); color: #0b1a10; font-weight: 800; font-size: 14px; }
+.in-t { font-size: 15px; }
+.in-other { margin-top: 10px; } .in-other .link { font-size: 13px; padding: 0; }
+.install-card .title { font-weight: 800; font-size: 16px; } .install-card .meta { color: var(--muted); font-size: 13px; }
+.install-card > svg { flex: none; width: 48px; height: 48px; padding: 12px; border-radius: 16px; background: rgba(200, 245, 90, 0.14); color: var(--ok, #c8f55a); box-sizing: border-box; }
+.in-other .link { background: none; border: 0; color: var(--ok, #c8f55a); text-decoration: underline; cursor: pointer; font: inherit; }

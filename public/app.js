@@ -227,6 +227,78 @@ const DATA_POINTS = [
   ['doc', 'Linked organisations keep records', 'Once linked, the organisation holds copies of what it reviews as part of its own records and can include them in reports, such as Blue Card checks. If you unlink, it keeps those copies for 7 years, then they expire.'],
   ['qr', 'Your Digital ID shows a summary', 'Anyone who scans your live QR code sees your name, roles and verified qualifications — not your documents.'],
 ];
+// ------------------------------------------------------------ install as an app
+let installEvent = null; // Chrome/Edge/Samsung on Android and desktop offer a one-tap install
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
+window.addEventListener('appinstalled', () => { installEvent = null; try { localStorage.setItem('sv_installed', '1'); } catch {} });
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function deviceKind() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+  if (/SamsungBrowser/.test(ua)) return 'samsung';
+  if (/Android/.test(ua)) return 'android';
+  return 'desktop';
+}
+const INSTALL_STEPS = {
+  ios: { name: 'iPhone or iPad', steps: [
+    ['share', 'Tap the <b>Share</b> button', 'The square with an arrow pointing up, at the bottom of Safari (top right on iPad).'],
+    ['plus', 'Choose <b>Add to Home Screen</b>', 'Scroll down the list if you can’t see it.'],
+    ['check', 'Tap <b>Add</b>', 'SportsVIA appears on your home screen like any other app.']],
+    note: 'Use Safari. In Chrome on iPhone, tap the Share button in the address bar instead.' },
+  android: { name: 'Android', steps: [
+    ['more', 'Tap the <b>⋮</b> menu', 'Top right of Chrome.'],
+    ['plus', 'Choose <b>Install app</b> or <b>Add to Home screen</b>', ''],
+    ['check', 'Tap <b>Install</b>', 'SportsVIA appears with your other apps.']] },
+  samsung: { name: 'Samsung Internet', steps: [
+    ['more', 'Tap the <b>≡</b> menu', 'Bottom right of the browser.'],
+    ['plus', 'Choose <b>Add page to</b>, then <b>Home screen</b>', ''],
+    ['check', 'Tap <b>Add</b>', 'SportsVIA appears on your home screen.']] },
+  desktop: { name: 'Computer', steps: [
+    ['plus', 'Click the <b>install</b> icon in the address bar', 'In Chrome or Edge it’s a small screen with a down arrow, at the right of the address bar.'],
+    ['check', 'Click <b>Install</b>', 'SportsVIA opens in its own window.']],
+    note: 'Safari on a Mac: File › Add to Dock.' },
+};
+function installSheet() {
+  const kind = deviceKind();
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-backdrop';
+  const draw = (k) => {
+    const d = INSTALL_STEPS[k];
+    wrap.innerHTML = `<div class="sheet glass tall" role="dialog" aria-modal="true" aria-labelledby="in-t">
+      <div class="label">Get the app</div>
+      <h2 id="in-t">Put SportsVIA on your home screen</h2>
+      <p class="muted small">It opens like an app, and your passport still shows when there’s no signal, like on the pool deck. It’s free and there’s nothing to download from an app store.</p>
+      ${installEvent && k !== 'ios' ? '<button class="btn block" id="in-go" style="margin:12px 0">Install SportsVIA</button><p class="small muted center">Or do it yourself:</p>' : ''}
+      <ol class="in-steps">${d.steps.map(([ic, t, x], i) => `<li><span class="in-n">${i + 1}</span><div><div class="in-t">${t}</div>${x ? `<div class="small muted">${x}</div>` : ''}</div></li>`).join('')}</ol>
+      ${d.note ? `<p class="small muted">${d.note}</p>` : ''}
+      <div class="in-other small muted">Different device? ${Object.entries(INSTALL_STEPS).filter(([x]) => x !== k).map(([x, v]) => `<button class="link" data-k="${x}">${esc(v.name)}</button>`).join(' · ')}</div>
+      <button class="btn ghost block" data-close style="margin-top:14px">Done</button></div>`;
+    wrap.querySelector('[data-close]').onclick = close;
+    wrap.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => draw(b.dataset.k); });
+    const go = wrap.querySelector('#in-go');
+    if (go) go.onclick = async () => { installEvent.prompt(); const r = await installEvent.userChoice; installEvent = null; if (r.outcome === 'accepted') close(); else draw(k); };
+  };
+  const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); try { localStorage.setItem('sv_install_seen', '1'); } catch {} };
+  wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  draw(kind);
+  document.body.appendChild(wrap);
+}
+function bindInstallCard() {
+  const c = document.getElementById('installcard');
+  if (!c) return;
+  c.onclick = (e) => {
+    if (e.target.id === 'installx') { try { localStorage.setItem('sv_install_seen', '1'); } catch {} c.remove(); return; }
+    installSheet();
+  };
+}
+const installCard = () => {
+  if (isInstalled()) return '';
+  let seen = false; try { seen = localStorage.getItem('sv_install_seen') === '1'; } catch {}
+  if (seen) return '';
+  return `<button class="glass card install-card" id="installcard">${icon('plus', 20)}<div class="grow"><div class="title">Get the app</div><div class="meta">Add SportsVIA to your home screen. Works without signal.</div></div>
+    <span class="x" id="installx" aria-label="Not now">×</span></button>`;
+};
+
 function dataNoticeSheet({ required = false } = {}) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
@@ -428,12 +500,14 @@ function viewHome() {
       <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('shield', 24)}</span>
       <div class="grow"><div class="title" style="font-size:16px">My qualifications</div><div class="meta">${s.records.length ? `${nVerified} current${nPending ? ` · ${nPending} being checked` : ''}` : 'Nothing added yet'}</div></div>${icon('chev')}
     </a>
+    ${installCard()}
     ${s.organisations.length ? `<section class="glass card"><h2>Your organisations</h2>${s.organisations.map(orgBlock).join('')}</section>` : ''}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
     ${waiting.length ? `<section class="glass card"><h2>Waiting on others</h2><p class="small muted" style="margin:-4px 0 6px">Nothing for you to do. We’ll let you know when it’s done.</p><ul class="list">${waiting.map(attentionRow).join('')}</ul></section>` : ''}
     ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>` : ''}
     ${!s.records.length ? `<a class="btn block" style="margin-top:16px" href="#/add">Add your first qualification</a>` : ''}
   `, { tone: o.tone });
+  bindInstallCard();
   bindInvitations();
 }
 const ROLE_PILL = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['ok', 'Compliant'], not_cleared: ['bad', 'Non-compliant'] };
@@ -532,6 +606,7 @@ function viewId() {
     ${s.overall === null ? `<p class="small muted center" style="margin-top:14px">When an organisation links with you, your role and whether you’re compliant for it will appear here.</p>` : ''}
   `, { tone: o.tone });
   loadIdCode();
+  bindInstallCard();
 }
 let idUrl = null;
 function openBigQr() {
@@ -980,7 +1055,7 @@ function viewProfile() {
     </section>
     <section class="glass card"><h2>Your data</h2>
       <p class="small muted" style="margin:0 0 6px">Your passport is stored by you. Organisations you link to see only what their roles need, and keep copies of what they review for 7 years after you leave.</p>
-      <ul class="list"><li><button class="row link-row" id="readnotice"><div class="grow"><div class="title">How your information is stored and shared</div><div class="meta">${me.person.dataNoticeAt ? `Agreed ${esc(fmt(me.person.dataNoticeAt.slice(0, 10)))}` : 'Not agreed yet'}</div></div>${icon('chev', 18)}</button></li>
+      <ul class="list">${isInstalled() ? '' : `<li><button class="row link-row" id="getapp"><div class="grow"><div class="title">Get the app</div><div class="meta">How to add SportsVIA to your home screen</div></div>${icon('chev', 18)}</button></li>`}<li><button class="row link-row" id="readnotice"><div class="grow"><div class="title">How your information is stored and shared</div><div class="meta">${me.person.dataNoticeAt ? `Agreed ${esc(fmt(me.person.dataNoticeAt.slice(0, 10)))}` : 'Not agreed yet'}</div></div>${icon('chev', 18)}</button></li>
         <li><a class="row" href="/privacy.html"><div class="grow"><div class="title">Privacy Policy</div><div class="meta">Version 1 · 3 December 2026</div></div>${icon('chev', 18)}</a></li>
         <li><a class="row" href="/api/me/export" download><div class="grow"><div class="title">Download my data</div><div class="meta">A zip file with your details, qualifications, organisations and uploaded documents</div></div>${icon('chev', 18)}</a></li>
         <li><button class="row link-row" id="closeacct"><div class="grow"><div class="title" style="color:#ff9b90">Close my account</div><div class="meta">Deletes your passport. Organisations keep what they’ve reviewed.</div></div>${icon('chev', 18)}</button></li></ul>
@@ -992,6 +1067,7 @@ function viewProfile() {
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
   document.getElementById('readnotice').onclick = () => dataNoticeSheet();
+  document.getElementById('getapp')?.addEventListener('click', installSheet);
   document.getElementById('closeacct').onclick = () => {
     show(`${topbar('Close my account', '#/me')}
       <section class="glass card">
@@ -1149,7 +1225,9 @@ async function viewTwoStep() {
     go('#/admin');
   });
   document.getElementById('tsgo').onclick = async () => {
-    const d = await api('/two-step/setup', { method: 'POST', body: '{}' });
+    let d;
+    try { d = await api('/two-step/setup', { method: 'POST', body: '{}' }); }
+    catch (x) { box.insertAdjacentHTML('beforeend', `<div class="error" style="margin-top:10px">${esc(x.message)}</div>`); return; }
     box.innerHTML = `<p class="small"><b>1.</b> In your authenticator app, add an account and scan this code.</p>
       <div class="ts-qr">${qrSVG(d.uri, { quiet: 2 })}</div>
       <p class="small muted">On this phone? Open <a href="${esc(d.uri)}">your authenticator app</a>, or type this key: <b class="mono">${esc(d.secret)}</b></p>

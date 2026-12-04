@@ -4,6 +4,17 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.12.3 – 4 December 2026
+- **"Get the app" instructions:** a card on Home (dismissible) and an item on
+  Me open step-by-step instructions for adding SportsVIA to the home screen,
+  picked for the device (iPhone/iPad, Android, Samsung Internet, computer),
+  with links to the others. Where the browser allows it (Chrome, Edge,
+  Samsung on Android and computers) there's a one-tap Install button. Hidden
+  once it's installed.
+- Two-step setup now shows an error message instead of doing nothing.
+- v0.12.2: two-step sign-in for SportsVIA admins temporarily off
+  (`ADMIN_TWO_STEP = "off"` in wrangler.toml).
+
 ## v0.12.1 – 4 December 2026
 - **You can't change or remove your own organisation access any more.** An
   owner could make themselves admin of one club and lose access to the rest
