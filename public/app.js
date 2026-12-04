@@ -1109,11 +1109,13 @@ function viewProfile() {
   };
   api('/my-organisations').then((o) => {
     const pb = document.getElementById('portalbtn');
+    // One button per organisation, each opening that organisation's portal
     if (o.length && pb) {
-      const first = o[0];
-      pb.innerHTML = `<a class="portal-btn" href="/org/">
-        ${first.logoUrl ? `<img src="${esc(first.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic">${icon('id', 24)}</span>`}
-        <div class="grow"><div class="t">Open organisation portal</div><div class="s">${esc(o.length > 1 ? `${o.length} organisations` : (first.scopeName ? `${first.name} › ${first.scopeName}` : first.name))} · members, approvals and reports</div></div>${icon('chev', 20)}</a>`;
+      const ROLE = { owner: 'Owner', admin: 'Admin', approver: 'Approver' };
+      const ini = (n) => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+      pb.innerHTML = `${o.length > 1 ? '<div class="label" style="margin:18px 4px 0">Organisation portals</div>' : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
+        ${x.logoUrl ? `<img src="${esc(x.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic org-ini" style="${x.accent ? `background:${esc(x.accent)};color:#0b1a10` : ''}">${esc(ini(x.name))}</span>`}
+        <div class="grow"><div class="t">${o.length > 1 ? esc(x.name) : 'Open organisation portal'}</div><div class="s">${o.length > 1 ? `${esc(ROLE[x.role] || '')}${x.scopeName ? ` · ${esc(x.scopeName)}` : ''} · open the portal` : `${esc(x.scopeName ? `${x.name} › ${x.scopeName}` : x.name)} · members, approvals and reports`}</div></div>${icon('chev', 20)}</a>`).join('');
     }
     const el = document.getElementById('myroles'); if (el) el.innerHTML = myRoleBadges(o);
   }).catch(() => {});

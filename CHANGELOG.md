@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.13.1 – 4 December 2026
+- **One portal button per organisation** on Me, each with its logo (or
+  initials in its colour) and your access there. Tapping one opens that
+  organisation's portal directly.
+
 ## v0.13 – 4 December 2026
 Places and states.
 - **Addresses** for the organisation and every site, sport and club (street,
