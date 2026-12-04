@@ -1081,6 +1081,17 @@ async function orgApi(request, env, person, orgId, p) {
     return json(Object.values(await loadPositions(db, rows.map((r) => r.id))));
   }
 
+  // Reports this organisation has produced lately (who and when)
+  if (p === '/report-history' && m === 'GET') {
+    const rows = await all(db, `SELECT a.action, a.at, a.detail, pe.given_name, pe.family_name, pe.is_platform_admin, (SELECT 1 FROM org_users u WHERE u.org_id = ?1 AND u.person_id = a.actor_id) AS member
+      FROM audit_log a LEFT JOIN people pe ON pe.id = a.actor_id WHERE a.entity = 'organisation' AND a.entity_id = ?1 AND a.action IN ('report_generated', 'audit_report')
+      ORDER BY a.id DESC LIMIT 10`, orgId);
+    return json(rows.map((r) => {
+      const d = parseJSON(r.detail, {}) || {};
+      return { kind: r.action === 'audit_report' ? 'compliance' : 'evidence', at: r.at, people: d.people || null, documents: d.documents ?? null, evidence: d.includeEvidence ?? null,
+        by: !r.member && r.is_platform_admin ? 'SportsVIA support' : `${r.given_name || ''} ${r.family_name || ''}`.trim() || 'Someone' };
+    }));
+  }
   if (p === '/report-options' && m === 'GET') {
     const opts = await reportOptions(db, orgId);
     const inScope = await scopeSet();

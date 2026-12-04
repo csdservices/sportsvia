@@ -105,6 +105,25 @@ class Page {
       `${num(cx + k)} ${num(y - r)} ${num(cx + r)} ${num(y - k)} ${num(cx + r)} ${num(y)} c f`);
     return this;
   }
+  // A line through several points, with rounded ends and corners (ticks, crosses)
+  path(points, { color = '#13201a', width = 1, close = false } = {}) {
+    const [first, ...rest] = points;
+    this.ops.push(`1 J 1 j ${rgb(color)} RG ${num(width)} w ${num(first[0])} ${num(A4.h - first[1])} m ${rest.map(([x, y]) => `${num(x)} ${num(A4.h - y)} l`).join(' ')} ${close ? 'h ' : ''}S 0 J 0 j`);
+    return this;
+  }
+  // A rectangle with rounded corners
+  roundRect(x, y, w, h, r, { fill, stroke, width = 0.75 } = {}) {
+    r = Math.min(r, w / 2, h / 2);
+    const k = 0.5523 * r, X = x, Y = A4.h - y - h, R = x + w, T = A4.h - y;
+    const d = `${num(X + r)} ${num(Y)} m ${num(R - r)} ${num(Y)} l ${num(R - r + k)} ${num(Y)} ${num(R)} ${num(Y + r - k)} ${num(R)} ${num(Y + r)} c ` +
+      `${num(R)} ${num(T - r)} l ${num(R)} ${num(T - r + k)} ${num(R - r + k)} ${num(T)} ${num(R - r)} ${num(T)} c ${num(X + r)} ${num(T)} l ` +
+      `${num(X + r - k)} ${num(T)} ${num(X)} ${num(T - r + k)} ${num(X)} ${num(T - r)} c ${num(X)} ${num(Y + r)} l ${num(X)} ${num(Y + r - k)} ${num(X + r - k)} ${num(Y)} ${num(X + r)} ${num(Y)} c h`;
+    const parts = [];
+    if (fill) parts.push(`${rgb(fill)} rg`);
+    if (stroke) parts.push(`${rgb(stroke)} RG ${num(width)} w`);
+    this.ops.push(`${parts.join(' ')} ${d} ${fill && stroke ? 'B' : fill ? 'f' : 'S'}`);
+    return this;
+  }
   // Draws a JPEG scaled to fit inside the box, centred. Returns false if not a usable JPEG.
   image(id, x, y, boxW, boxH) {
     const img = this.doc.imgs.get(id);

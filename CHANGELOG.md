@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.23.0 — 2026-12-04
+- Reports page redesigned: the compliance report is up front with the organisation's orb and percentage, then cards for the evidence pack, expiry outlook and member list, a "Recent reports" list (who made what, when), and the evidence pack builder below.
+- Both PDFs (compliance report and evidence pack) now have the SportsVIA look: a dark green header with the orb and wordmark, lime accents, rounded summary cards, orbs for every status and page numbers on every page.
+- Organisation status in the menu is now a large coloured card (orb, status, % compliant and how many need action) instead of a small line.
+
 ## v0.22.0 · 4 December 2026
 **The orb in the organisation portal**
 - **Overview** leads with the organisation's orb: its colour shows overall status, with the % compliant inside and the explanation beside it. An (i) opens "What the orb's colours mean", worded for organisations.

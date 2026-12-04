@@ -76,7 +76,7 @@ function shell(content, active) {
     <aside class="glass side" aria-label="Organisation menu">
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
         <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
-      ${comp ? `<a href="#/overview" class="comp-chip orb-chip ${comp.tone}">${orb(comp.tone, 22)} ${esc(comp.word)}</a>` : ''}
+      ${comp ? `<a href="#/overview" class="org-status t-${comp.tone}">${orb(comp.tone, 40)}<span class="grow"><b>${esc(comp.word)}</b><small>${comp.pct === null ? 'Add roles to see status' : `${comp.pct}% compliant${comp.non ? ` · ${comp.non} need${comp.non === 1 ? 's' : ''} action` : ''}`}</small></span><span class="org-status-go" aria-hidden="true">›</span></a>` : ''}
       <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}${id === 'inbox' ? '<span class="badge-n" id="inboxn" hidden></span>' : ''}</a>`).join('')}
 </nav>
       ${o.support ? `<a class="exit-org" href="/admin/#/org?id=${encodeURIComponent(o.id)}"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit support view</b><small>Back to the Control Centre</small></span></a>`
@@ -176,7 +176,9 @@ const ICON = {
   exit: '<path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>', bang: '<path d="M12 6v8M12 18h.01"/>', i: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>',
+  pack: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', bang: '<path d="M12 6v8M12 18h.01"/>', i: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 };
 // The orb: SportsVIA's status symbol, the same as on the passport. Green compliant, amber partly / due soon,
 // red non-compliant, purple waiting on SportsVIA, grey nothing yet.
@@ -440,6 +442,19 @@ function bindTodo(members) {
   document.getElementById('todomore')?.addEventListener('click', () => { todoAll = true; drawOverview(members, cache.approvals); });
 }
 
+// Recent reports: what was produced, by whom, when
+async function drawReportHistory() {
+  const box = document.getElementById('rephist');
+  if (!box) return;
+  try {
+    const h = await (await api(`/org/${encodeURIComponent(orgId)}/report-history`)).json();
+    box.innerHTML = h.map((r) => `<li><span class="rep-ic sm">${svg(r.kind === 'compliance' ? 'ok' : 'pack', 16, 2.2)}</span><div class="grow"><b>${r.kind === 'compliance' ? 'Compliance report' : 'Evidence pack'}</b>
+      <div class="meta">${esc([r.by, new Date(r.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
+        r.people ? `${r.people} ${r.people === 1 ? 'person' : 'people'}` : '', r.kind === 'evidence' && r.documents ? `${r.documents} document${r.documents === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</div></div></li>`).join('')
+      || '<li class="muted small">No reports yet. The first one you download will show here.</li>';
+  } catch { box.innerHTML = '<li class="muted small">Couldn’t load the list.</li>'; }
+}
+
 // ------------------------------------------------------------ audit-ready compliance report
 // A dated PDF (for councils, insurers, Blue Card audits), built by SportsVIA and recorded with who made it.
 async function auditReport() {
@@ -451,6 +466,7 @@ async function auditReport() {
     const name = decodeURIComponent((res.headers.get('content-disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || 'Compliance report.pdf');
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    drawReportHistory();
     out.innerHTML = `<div class="notice" style="margin-top:12px">Your report has downloaded. <a href="${url}" download="${esc(name)}">Download again</a> · <a href="${url}" target="_blank" rel="noopener">Open</a></div>`;
   } catch (e) { out.innerHTML = `<div class="error" style="margin-top:12px">${esc(e.message)}</div>`; }
   btn.disabled = false; btn.textContent = 'Download PDF';
@@ -1240,16 +1256,25 @@ function drawReports() {
   const held = options.qualTypes.filter((q) => q.held > 0), other = options.qualTypes.filter((q) => q.held === 0);
   const formerCount = options.people.filter((p) => p.status === 'ended').length;
   document.querySelector('main').innerHTML = `
-    <div class="page-head"><h1>Reports</h1></div>
-    <section class="glass panel audit-box ${new URLSearchParams(location.hash.split('?')[1] || '').get('audit') ? 'pulse' : ''}" id="auditbox">
-      <div class="audit-top"><div class="grow"><h2 style="margin:0">Compliance report</h2>
-        <p class="small muted" style="margin:4px 0 0">Everyone’s compliance as of right now, by role and by person, with your Blue Card register. A PDF ready for a council, insurer or Blue Card audit, dated and recorded with your name.</p></div>
-        <div class="audit-btns"><button class="btn" id="auditgo">Download PDF</button><button class="btn ghost" id="auditcsv">Spreadsheet</button></div></div>
-      <div id="auditout"></div>
-      ${isOrgAdmin() ? `<label class="toggle" style="margin-top:12px"><input type="checkbox" id="monthly"> Email me this report on the 1st of each month</label><div class="small muted" id="monthlynote"></div>` : ''}
-    </section>
-    <h2 class="sect">Evidence pack</h2>
-    <p class="small muted" style="margin:-4px 0 10px">Choose staff and qualifications, then download a PDF with a summary and copies of the evidence.</p>
+    <div class="page-head"><h1>Reports</h1><span class="muted small">Download, print or share. Every report is dated and recorded with your name.</span></div>
+    ${(() => { const c = cache.members ? orgCompliance(cache.members) : { tone: 'none', word: 'Compliance', pct: null, sub: '' }; return `
+    <section class="glass panel rep-hero ${new URLSearchParams(location.hash.split('?')[1] || '').get('audit') ? 'pulse' : ''}" id="auditbox">
+      <div class="rep-orb">${orb(c.tone, 84)}<div class="rep-pct"><b>${c.pct !== null ? c.pct + '%' : '—'}</b><span>compliant now</span></div></div>
+      <div class="grow"><div class="rep-kicker">Most used</div><h2 class="rep-title">Compliance report</h2>
+        <p class="rep-text">Everyone’s compliance right now, by role and by person, with your Blue Card register. Ready for a council, insurer or Blue Card audit.</p>
+        <div class="rep-btns"><button class="btn" id="auditgo">${svg('down', 16, 2.6)} Download PDF</button><button class="btn ghost" id="auditcsv">Spreadsheet</button></div>
+        <div id="auditout"></div>
+        ${isOrgAdmin() ? `<label class="toggle rep-toggle"><input type="checkbox" id="monthly"> Email me this report on the 1st of each month</label><div class="small muted" id="monthlynote"></div>` : ''}</div>
+    </section>`; })()}
+    <div class="rep-grid">
+      <a class="glass panel rep-card" href="#pack" id="topack"><span class="rep-ic">${svg('pack', 22, 2)}</span><div><h3>Evidence pack</h3><p>A summary plus copies of the certificates, for chosen people and qualifications. Great for Blue Card audits.</p><span class="rep-go">Build a pack ›</span></div></a>
+      <a class="glass panel rep-card" href="#/expiring"><span class="rep-ic">${svg('cal', 22, 2)}</span><div><h3>Expiry outlook</h3><p>What expires in the next 30, 60 or 90 days, and who it affects. Export it as a spreadsheet.</p><span class="rep-go">Open ›</span></div></a>
+      <button class="glass panel rep-card" id="memcsv"><span class="rep-ic">${svg('users', 22, 2)}</span><div><h3>Member list</h3><p>Everyone, their roles and each requirement’s status, as a spreadsheet for Excel or Google Sheets.</p><span class="rep-go">Download ›</span></div></button>
+    </div>
+    <h2 class="sect">Recent reports</h2>
+    <section class="glass panel"><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul></section>
+    <h2 class="sect" id="pack">Build an evidence pack</h2>
+    <p class="small muted" style="margin:-4px 0 10px">Choose people and qualifications, then download a PDF with a summary and copies of the evidence.</p>
     <div class="tools" style="margin-top:0">
       <span class="small muted" style="align-self:center">Quick start:</span>
       <button class="chip" data-preset="bluecard">All Blue Cards</button>
@@ -1291,6 +1316,9 @@ function drawReports() {
   drawPeople(); bind(); summary();
   document.getElementById('auditgo').onclick = auditReport;
   document.getElementById('auditcsv').onclick = async () => exportMembers(await load('members'));
+  document.getElementById('memcsv').onclick = async () => exportMembers(await load('members'));
+  document.getElementById('topack').onclick = (e) => { e.preventDefault(); document.getElementById('pack').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  drawReportHistory();
   const mo = document.getElementById('monthly');
   if (mo) {
     api(`/org/${encodeURIComponent(orgId)}/notifications`).then((r) => r.json()).then((n) => {
@@ -1355,6 +1383,7 @@ async function generate() {
     const name = decodeURIComponent((res.headers.get('content-disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || 'SportsVIA report.pdf');
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    drawReportHistory();
     out.innerHTML = `<div class="notice" style="margin-top:14px">Your report has downloaded. <a href="${url}" download="${esc(name)}">Download again</a> · <a href="${url}" target="_blank" rel="noopener">Open</a></div>`;
   } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   btn.disabled = false; btn.textContent = 'Download PDF';

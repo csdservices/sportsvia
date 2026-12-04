@@ -10,6 +10,55 @@ const M = 40;                      // page margin
 const W = A4.w - M * 2;            // content width
 const C = { ink: '#13201a', muted: '#5e6b63', line: '#d5ddd7', ok: '#3f8f12', warn: '#b7791f', bad: '#c42519', info: '#5b57c9', none: '#8a968f', band: '#f2f5f3' };
 
+// ---- SportsVIA look: the orb, a dark green header band with the wordmark, lime accents ----
+const INK = '#0b1a10', LIME = '#c8f55a', SAGE = '#a9bdae';
+const ORB = { ok: ['#7fbb1c', '#c8f55a', '#f2ffc2', INK], warn: ['#e39a17', '#ffc24d', '#fff1c9', '#2e1e00'], bad: ['#d9362b', '#ff6b5e', '#ffd0ca', '#2a0400'],
+  info: ['#7d7ae0', '#b8b6f5', '#f0efff', '#14142b'], none: ['#9fb2a6', '#d7e2da', '#ffffff', INK] };
+// The orb: a glossy circle in the status colour, with its mark (tick, cross, !, clock) when big enough
+function drawOrb(p, cx, cy, r, tone = 'ok', glyph = r >= 6) {
+  const [dark, mid, light, ink] = ORB[tone] || ORB.none;
+  p.circle(cx, cy, r, dark);
+  p.circle(cx - r * 0.07, cy - r * 0.07, r * 0.88, mid);
+  p.circle(cx - r * 0.3, cy - r * 0.36, r * 0.3, light);
+  if (!glyph) return;
+  const w = Math.max(1, r * 0.2);
+  if (tone === 'ok') p.path([[cx - r * 0.42, cy + r * 0.02], [cx - r * 0.12, cy + r * 0.32], [cx + r * 0.44, cy - r * 0.32]], { color: ink, width: w });
+  else if (tone === 'bad') { p.path([[cx - r * 0.32, cy - r * 0.32], [cx + r * 0.32, cy + r * 0.32]], { color: ink, width: w }); p.path([[cx + r * 0.32, cy - r * 0.32], [cx - r * 0.32, cy + r * 0.32]], { color: ink, width: w }); }
+  else if (tone === 'warn') { p.path([[cx, cy - r * 0.42], [cx, cy + r * 0.1]], { color: ink, width: w }); p.circle(cx, cy + r * 0.38, w * 0.6, ink); }
+  else if (tone === 'info') { p.path([[cx, cy - r * 0.4], [cx, cy], [cx + r * 0.3, cy + r * 0.18]], { color: ink, width: w }); }
+  else { for (const dx of [-0.3, 0, 0.3]) p.circle(cx + r * dx, cy, w * 0.55, ink); }
+}
+const rightText = (p, xRight, y, str, opts) => p.text(xRight - textWidth(str, opts.size, !!opts.bold), y, str, opts);
+// First page: a dark band with the orb, SportsVIA wordmark, the report's title and who it's for.
+// Other pages: a slim band. Content starts at y = 152 on the first page, 60 on the rest.
+function brandHeader(p, { title, sub, right = [], first }) {
+  if (first) {
+    p.rect(0, 0, A4.w, 126, { fill: INK });
+    p.rect(0, 126, A4.w, 3, { fill: LIME });
+    drawOrb(p, M + 14, 36, 14, 'ok');
+    p.text(M + 36, 41.5, 'Sports', { size: 15, bold: true, color: '#f3f8f1' });
+    p.text(M + 36 + textWidth('Sports', 15, true), 41.5, 'VIA', { size: 15, bold: true, color: LIME });
+    right.forEach((t, i) => rightText(p, A4.w - M, 30 + i * 12, fit(t, 8.5, 240), { size: 8.5, color: SAGE }));
+    p.text(M, 90, fit(title, 24, W), { size: 24, bold: true, color: '#ffffff' });
+    if (sub) p.text(M, 110, fit(sub, 11, W), { size: 11, color: SAGE });
+  } else {
+    p.rect(0, 0, A4.w, 38, { fill: INK });
+    p.rect(0, 38, A4.w, 2, { fill: LIME });
+    drawOrb(p, M + 8, 19, 8, 'ok');
+    p.text(M + 22, 22.5, 'Sports', { size: 9.5, bold: true, color: '#f3f8f1' });
+    p.text(M + 22 + textWidth('Sports', 9.5, true), 22.5, 'VIA', { size: 9.5, bold: true, color: LIME });
+    rightText(p, A4.w - M, 22.5, fit(`${title}${sub ? ' · ' + sub : ''}`, 8, 360), { size: 8, color: SAGE });
+  }
+}
+function brandFooter(doc, text) {
+  const total = doc.pages.length;
+  doc.pages.forEach((p, i) => {
+    p.line(M, A4.h - 34, A4.w - M, A4.h - 34, { color: '#dfe6e1' });
+    p.text(M, A4.h - 22, fit(text, 7.5, W - 70), { size: 7.5, color: C.muted });
+    rightText(p, A4.w - M, A4.h - 22, `Page ${i + 1} of ${total}`, { size: 7.5, bold: true, color: C.muted });
+  });
+}
+
 const fmtDate = (d) => (d ? new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('June', 'Jun').replace('July', 'Jul').replace('Sept', 'Sep') : '–');
 const fmtShort = (d) => (d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : '–');
 const fmtStamp = (iso) => new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -126,17 +175,10 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
   const title = quals.length === 1 ? `${catalogue[quals[0]].name} report` : 'Qualification report';
   const doc = new PDFDoc({ title: `${org.name} – ${title}`, author: 'SportsVIA' });
   const stamp = fmtStamp(new Date().toISOString());
-  const header = (p) => {
-    p.text(M, 30, 'SportsVIA', { size: 9, bold: true, color: C.ok });
-    const right = fit(`${org.name} · ${title}`, 8, 380);
-    p.text(M + 70, 30, right, { size: 8, color: C.muted });
-    p.line(M, 38, A4.w - M, 38);
-  };
-  let page = doc.addPage(); header(page);
-  let y = 76;
-  for (const l of wrap(title, 20, W, true).slice(0, 2)) { page.text(M, y, l, { size: 20, bold: true }); y += 24; }
-  y -= 4;
-  page.text(M, y, org.name, { size: 12, color: C.muted }); y += 26;
+  const header = (p) => brandHeader(p, { title, sub: org.name });
+  let page = doc.addPage();
+  brandHeader(page, { title, sub: org.name, first: true, right: [`Generated ${stamp}`, `by ${generatedBy}`] });
+  let y = 156;
 
   const counts = rows.reduce((c, r) => { c[r.status.tone] = (c[r.status.tone] || 0) + 1; return c; }, {});
   const meta = [
@@ -156,9 +198,9 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
   let x = M;
   for (const [tone, label] of [['ok', 'Current'], ['warn', 'Expiring soon'], ['bad', 'Expired / not accepted'], ['info', 'Awaiting checks'], ['none', 'Not provided']]) {
     const text = `${counts[tone] || 0}  ${label}`;
-    const w = 26 + textWidth(text, 8.5, true);
+    const w = 30 + textWidth(text, 8.5, true);
     if (x + w > A4.w - M) { x = M; y += 26; }
-    page.rect(x, y, w, 20, { fill: C.band }); page.circle(x + 10, y + 10, 3.5, C[tone]); page.text(x + 18, y + 13.5, text, { size: 8.5, bold: true });
+    page.roundRect(x, y, w, 22, 11, { fill: C.band }); drawOrb(page, x + 11, y + 11, 6, tone); page.text(x + 21, y + 14.5, text, { size: 8.5, bold: true });
     x += w + 6;
   }
   y += 36;
@@ -166,20 +208,20 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
   // Summary table
   const cols = [['Name', 112], ['Qualification', 130], ['Number', 76], ['Issued', 58], ['Expires', 58], ['Status', W - 434]];
   const tableHead = () => {
-    page.rect(M, y, W, 18, { fill: '#13201a' });
-    let cx = M + 6;
-    for (const [h, w] of cols) { page.text(cx, y + 12.5, h, { size: 8, bold: true, color: '#ffffff' }); cx += w; }
+    page.roundRect(M, y, W, 20, 6, { fill: INK });
+    let cx = M + 8;
+    for (const [h, w] of cols) { page.text(cx, y + 13.5, h.toUpperCase(), { size: 7, bold: true, color: LIME }); cx += w; }
     y += 18;
   };
   tableHead();
   rows.forEach((r, i) => {
     if (y > A4.h - 70) { page = doc.addPage(); header(page); y = 56; tableHead(); }
-    if (i % 2) page.rect(M, y, W, 18, { fill: '#f7f9f8' });
+    if (i % 2) page.rect(M, y, W, 18, { fill: '#f4f7f2' });
     const vals = [r.name + (r.former ? ' (former)' : ''), r.qual.name, r.rec?.licence_number || '–', fmtShort(r.rec?.issue_date), fmtShort(r.status.expires || r.rec?.expiry_date)];
     let cx = M + 6;
     cols.slice(0, 5).forEach(([, w], k) => { page.text(cx, y + 12.5, fit(vals[k], 8.5, w - 8, k === 0), { size: 8.5, bold: k === 0, color: vals[k] === '–' ? C.none : C.ink }); cx += w; });
-    page.circle(cx + 3, y + 9.5, 3.2, C[r.status.tone]);
-    page.text(cx + 10, y + 12.5, fit(r.status.text, 8.5, cols[5][1] - 16), { size: 8.5, color: C[r.status.tone], bold: true });
+    drawOrb(page, cx + 4, y + 9, 4.5, r.status.tone, false);
+    page.text(cx + 12, y + 12.5, fit(r.status.text, 8.5, cols[5][1] - 18), { size: 8.5, color: C[r.status.tone], bold: true });
     y += 18;
   });
   page.line(M, y, A4.w - M, y);
@@ -229,13 +271,7 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
     }
   }
 
-  // Footers with page numbers
-  const total = doc.pages.length;
-  doc.pages.forEach((p, i) => {
-    p.line(M, A4.h - 34, A4.w - M, A4.h - 34);
-    p.text(M, A4.h - 22, fit(`Confidential – contains personal information. Generated by SportsVIA for ${org.name} on ${stamp}.`, 7.5, W - 70), { size: 7.5, color: C.muted });
-    p.text(A4.w - M - 55, A4.h - 22, `Page ${i + 1} of ${total}`, { size: 7.5, color: C.muted });
-  });
+  brandFooter(doc, `Confidential – contains personal information. Generated by SportsVIA for ${org.name} on ${stamp}.`);
 
   return { bytes: await doc.toBytes(), title, rows: rows.length, documents: rows.reduce((n, r) => n + r.docs.length, 0) };
 }
@@ -276,20 +312,11 @@ export async function buildComplianceReport({ org, scopeName, generatedBy, membe
   const doc = new PDFDoc({ title: `${org.name} – ${title}`, author: 'SportsVIA' });
   const stamp = fmtStamp(new Date().toISOString());
   const pages = [];
-  const header = (p) => {
-    p.text(M, 30, 'SportsVIA', { size: 9, bold: true, color: C.ok });
-    p.text(M + 70, 30, fit(`${org.name}${scopeName ? ` › ${scopeName}` : ''} · ${title} · ${stamp}`, 8, 400), { size: 8, color: C.muted });
-    p.line(M, 38, A4.w - M, 38);
-  };
-  const newPage = () => { const p = doc.addPage(); header(p); pages.push(p); return p; };
-  let page = newPage();
-  let y = 76;
-  page.text(M, y, title, { size: 22, bold: true }); y += 22;
-  page.text(M, y, fit(org.name + (scopeName ? ` › ${scopeName}` : ''), 12, W), { size: 12, color: C.muted }); y += 22;
-  for (const [k, v] of [['Generated by', generatedBy], ['Generated on', `${stamp} (Brisbane)`], ['Status as at', fmtDate(today)]]) {
-    page.text(M, y, k, { size: 9, color: C.muted }); page.text(M + 100, y, v, { size: 9.5 }); y += 14;
-  }
-  y += 10;
+  const orgLine = org.name + (scopeName ? ` › ${scopeName}` : '');
+  const newPage = () => { const p = doc.addPage(); brandHeader(p, { title, sub: orgLine }); pages.push(p); return p; };
+  let page = doc.addPage(); pages.push(page);
+  brandHeader(page, { title, sub: orgLine, first: true, right: [`Status as at ${fmtDate(today)}`, `Generated ${stamp} (Brisbane)`, `by ${generatedBy}`] });
+  let y = 152;
   // Summary boxes
   const overall = non ? ['bad', 'Non-compliant'] : checking ? ['info', 'Waiting on SportsVIA'] : people.length ? ['ok', 'Compliant'] : ['none', 'No one holds a role'];
   const boxes = [[overall[1], 'Overall', overall[0]], [`${compliant} of ${people.length}`, `people compliant${people.length ? ` (${Math.round((compliant / people.length) * 100)}%)` : ''}`, compliant === people.length ? 'ok' : 'bad'],
@@ -297,21 +324,21 @@ export async function buildComplianceReport({ org, scopeName, generatedBy, membe
   const bw = (W - 4 * 8) / 5;
   boxes.forEach(([big, small, tone], i) => {
     const bx = M + i * (bw + 8);
-    page.rect(bx, y, bw, 46, { fill: C.band });
-    page.rect(bx, y, 3, 46, { fill: C[tone] });
-    let fs = 13; while (fs > 8 && textWidth(big, fs, true) > bw - 14) fs -= 0.5;
-    page.text(bx + 10, y + 20, big, { size: fs, bold: true, color: tone === 'none' ? C.ink : C[tone] });
-    wrap(small, 7.5, bw - 14).slice(0, 2).forEach((l, j) => page.text(bx + 10, y + 32 + j * 9, l, { size: 7.5, color: C.muted }));
+    page.roundRect(bx, y, bw, 64, 10, { fill: '#f2f6f0', stroke: '#e1e8e3' });
+    drawOrb(page, bx + 17, y + 18, 8, tone);
+    let fs = 14; while (fs > 8 && textWidth(big, fs, true) > bw - 18) fs -= 0.5;
+    page.text(bx + 10, y + 43, big, { size: fs, bold: true, color: tone === 'none' ? C.ink : C[tone] });
+    wrap(small, 7.5, bw - 18).slice(0, 2).forEach((l, j) => page.text(bx + 10, y + 54 + j * 8.5, l, { size: 7, color: C.muted }));
   });
-  y += 66;
+  y += 84;
 
   const ensure = (h, onBreak) => { if (y + h > A4.h - 50) { page = newPage(); y = 60; onBreak?.(); } };
-  const heading = (t) => { ensure(60); page.text(M, y, t, { size: 13, bold: true }); y += 8; page.line(M, y, A4.w - M, y, { color: C.ink, width: 1 }); y += 8; };
+  const heading = (t) => { ensure(60); page.rect(M, y - 10, 3, 13, { fill: '#7fbb1c' }); page.text(M + 9, y, t, { size: 13, bold: true }); y += 12; };
   const tableHead = (cols) => {
-    page.rect(M, y, W, 18, { fill: C.ink });
+    page.roundRect(M, y, W, 20, 6, { fill: INK });
     let cx = M + 6;
-    for (const [h, w] of cols) { page.text(cx, y + 12.5, h, { size: 8, bold: true, color: '#ffffff' }); cx += w; }
-    y += 18;
+    for (const [h, w] of cols) { page.text(cx, y + 13.5, h.toUpperCase(), { size: 7, bold: true, color: LIME }); cx += w; }
+    y += 20;
   };
 
   // By role
@@ -328,7 +355,7 @@ export async function buildComplianceReport({ org, scopeName, generatedBy, membe
   if (!gl.length) { page.text(M + 6, y + 13, 'No one holds a role yet.', { size: 9, color: C.muted }); y += 20; }
   gl.forEach(([k, g], i) => {
     ensure(18, () => tableHead(rc));
-    if (i % 2) page.rect(M, y, W, 18, { fill: '#f7f9f8' });
+    if (i % 2) page.rect(M, y, W, 18, { fill: '#f4f7f2' });
     page.text(M + 6, y + 12.5, fit(k, 8.5, rc[0][1] - 10), { size: 8.5 });
     page.text(M + 6 + rc[0][1], y + 12.5, String(g.n), { size: 8.5 });
     page.text(M + 6 + rc[0][1] + rc[1][1], y + 12.5, `${g.ok} of ${g.n}`, { size: 8.5, bold: true, color: g.ok === g.n ? C.ok : C.bad });
@@ -349,16 +376,16 @@ export async function buildComplianceReport({ org, scopeName, generatedBy, membe
     const roleLines = wrap(x.roles.map((r) => r.positionName + (r.place ? ` (${r.place})` : '')).join(', '), 7.5, 150);
     const h = Math.max(14 + 10 + roleLines.length * 9.5 + (x.m.publicId ? 9.5 : 0), 8 + reqLines.reduce((n, r) => n + r.lines.length * 10.5, 0)) + 6;
     ensure(h, () => tableHead(pc));
-    if (i % 2) page.rect(M, y, W, h, { fill: '#f7f9f8' });
+    if (i % 2) page.rect(M, y, W, h, { fill: '#f4f7f2' });
     let ly = y + 13;
     page.text(M + 6, ly, fit(x.m.name || x.m.email, 9, 150, true), { size: 9, bold: true }); ly += 10;
     if (x.m.publicId) { page.text(M + 6, ly, x.m.publicId, { size: 7.5, color: C.muted }); ly += 9.5; }
     roleLines.forEach((l) => { page.text(M + 6, ly, l, { size: 7.5, color: C.muted }); ly += 9.5; });
-    page.circle(M + 6 + 160 + 3, y + 9.5, 3.2, C[x.status[0]]);
-    wrap(x.status[1], 8, 74, true).forEach((l, j) => page.text(M + 6 + 160 + 10, y + 12.5 + j * 10, l, { size: 8, bold: true, color: C[x.status[0]] }));
+    drawOrb(page, M + 6 + 160 + 4, y + 9, 5, x.status[0], false);
+    wrap(x.status[1], 8, 68, true).forEach((l, j) => page.text(M + 6 + 160 + 13, y + 12.5 + j * 10, l, { size: 8, bold: true, color: C[x.status[0]] }));
     let ry = y + 12.5;
     for (const { q, lines } of reqLines) {
-      page.circle(qx + 3, ry - 3, 2.6, C[reqTone(q)]);
+      drawOrb(page, qx + 3, ry - 3, 3.4, reqTone(q), false);
       lines.forEach((l) => { page.text(qx + 10, ry, l, { size: 8 }); ry += 10.5; });
     }
     y += h;
@@ -382,7 +409,7 @@ export async function buildComplianceReport({ org, scopeName, generatedBy, membe
     tableHead(cc);
     bc.forEach((b, i) => {
       ensure(18, () => tableHead(cc));
-      if (i % 2) page.rect(M, y, W, 18, { fill: '#f7f9f8' });
+      if (i % 2) page.rect(M, y, W, 18, { fill: '#f4f7f2' });
       let cx = M + 6;
       const vals = [[b.name + (b.notice ? ` (${b.notice.kind})` : ''), b.notice ? C.bad : C.ink, !!b.notice], [b.number], [fmtShort(b.expires)], [b.linked ? fmtShort(b.linked) : 'Not linked', b.linked ? C.ink : C.bad, !b.linked], [b.checked ? fmtShort(b.checked) : '–']];
       cc.forEach(([, w], k) => { page.text(cx, y + 12.5, fit(vals[k][0], 8.5, w - 8, !!vals[k][2]), { size: 8.5, color: vals[k][1] || C.ink, bold: !!vals[k][2] }); cx += w; });
@@ -398,7 +425,7 @@ export async function buildComplianceReport({ org, scopeName, generatedBy, membe
   for (const n of notes) for (const l of wrap(n, 8, W)) { ensure(12); page.text(M, y, l, { size: 8, color: C.muted }); y += 11; }
 
   // Page numbers
-  pages.forEach((p, i) => p.text(A4.w - M - 50, A4.h - 24, `Page ${i + 1} of ${pages.length}`, { size: 7.5, color: C.muted }));
+  brandFooter(doc, `Confidential – contains personal information. Generated by SportsVIA for ${org.name} on ${stamp}.`);
   return doc.toBytes();
 }
 function addDaysIso(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
