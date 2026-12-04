@@ -88,7 +88,7 @@ export function renderVerifyPage({ kind, summary, checkedAt, roleCheck = [] }) {
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">
 <title>SportsVIA ID check</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/verify.css"></head>
-<body><main><header><span class="logo">${icon('ok', 16)}</span> SportsVIA ID check</header>${body}</main></body></html>`;
+<body><main><header><img src="/brand/orb.svg" alt="" width="28" height="28"> SportsVIA ID check</header>${body}</main></body></html>`;
 }
 
 function message(tone, title, text) {

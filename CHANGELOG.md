@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.19.0 · 4 December 2026
+**The SportsVIA orb is the logo** (direction 1): the lime status circle with a tick.
+- Used as the app icon on phones' home screens (iPhone and Android), the browser tab icon, on the sign-in screen, on the Digital ID card, for "Powered by SportsVIA" in organisation portals, in the Control Centre, on the public ID-check page and at the top of emails.
+- The two v0.18.1 changes (initials open Me; stop the browser's own dark mode recolouring the app) actually ship in this release: the v0.18.1 release only changed its version number.
+- If the app is already on someone's home screen, the new icon may take a while to appear, or need the app removing and adding again; phones cache these icons.
+
 ## v0.18.1 · 4 December 2026
 - Tapping your initials at the top of Home opens your details (Me).
 - Fixed: on some Android phones the browser's own "dark mode" was recolouring the app (dark circle, green text on red buttons) since v0.18.0. The app tells the browser which theme it's showing again.

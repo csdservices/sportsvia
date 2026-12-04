@@ -521,3 +521,8 @@ fieldset.states { border: 0; padding: 0; margin: 12px 0 0; } fieldset.states leg
 [data-theme="light"] .readnote.warn, [data-theme="light"] .readnote { color: var(--text); }
 a.avatar-link { color: var(--text); text-decoration: none; }
 a.avatar-link:active { transform: scale(0.95); }
+
+/* The SportsVIA orb (logo) */
+.login-hero .logo-orb { width: 84px; height: 84px; display: block; margin: 0 auto 14px; filter: drop-shadow(0 12px 28px rgba(184, 242, 58, 0.35)); }
+.pass-head .brand { display: flex; align-items: center; gap: 8px; }
+.pass-head .brand-orb { width: 26px; height: 26px; flex: none; }

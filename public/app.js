@@ -269,6 +269,7 @@ function setTheme(t) {
   if (t === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
   try { localStorage.setItem('sv-theme', t); } catch {}
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#eef3ec' : '#06140e');
+  document.querySelector('meta[name=color-scheme]')?.setAttribute('content', t === 'light' ? 'light' : 'dark');
 }
 // Bottom sheet asking the person to confirm. Resolves true or false.
 function confirmSheet({ title, text, ok = 'Confirm', danger = false }) {
@@ -426,7 +427,7 @@ function plusSheet() {
 function homeHeader(active) {
   const s = me;
   return `<div class="topbar">
-      <span class="avatar">${initials(s.person)}</span>
+      <a class="avatar avatar-link" href="#/me" aria-label="My details">${initials(s.person)}</a>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
       ${s.person.isAdmin || s.person.adminStep ? `<a class="icon-btn" href="#/admin" aria-label="SportsVIA admin">${icon('shield')}</a>` : ''}
       <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
@@ -443,7 +444,7 @@ async function refresh() { me = await api('/me'); }
 function viewLogin(params) {
   const err = params.get('error');
   show(`
-    <div class="login-hero"><div class="logo">${icon('check', 32, 2.8)}</div><h1>SportsVIA Passport</h1>
+    <div class="login-hero"><img class="logo-orb" src="/brand/orb.svg" alt="SportsVIA"><h1>SportsVIA Passport</h1>
       <p class="muted">Your sport qualifications in one place. Free.</p></div>
     <form class="glass card" id="f">
       <label class="field">Email address
@@ -638,7 +639,7 @@ function viewId() {
       <div class="pass-head">
         <span class="avatar">${initials(s.person)}</span>
         <div style="flex:1"><div class="name">${esc(s.person.givenName)} ${esc(s.person.familyName)}</div><div class="muted small">ID ${esc(s.person.publicId)}</div></div>
-        <span class="brand">SPORTSVIA<br>DIGITAL ID</span>
+        <span class="brand"><img src="/brand/orb.svg" alt="" class="brand-orb"><span>SPORTSVIA<br>DIGITAL ID</span></span>
       </div>
       <div class="banner ${bannerTone}" role="status">
         <span class="badge">${icon(o.icon, 28, 3)}</span>

@@ -56,7 +56,7 @@ export function emailLayout(env, { heading, intro, items = [], button, footer })
   const html = `<!doctype html><html><body style="margin:0;background:#f2f5f3;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:18px;padding:24px">
-    <tr><td style="font-weight:800;font-size:14px;color:#1f6b3d">✓ SportsVIA Passport</td></tr>
+    <tr><td style="font-weight:800;font-size:14px;color:#1f6b3d"><img src="${esc(url)}/icons/icon-192.png" width="28" height="28" alt="" style="vertical-align:middle;border-radius:8px;margin-right:8px">SportsVIA Passport</td></tr>
     <tr><td style="padding-top:12px;font-size:22px;font-weight:800;color:#13201a">${esc(heading)}</td></tr>
     <tr><td style="padding-top:8px;font-size:15px;line-height:1.5;color:#2c3a33">${esc(intro)}</td></tr>
     ${rows ? `<tr><td style="padding-top:12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table></td></tr>` : ''}
