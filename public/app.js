@@ -267,20 +267,20 @@ function toast(text, tone = 'ok') {
   setTimeout(() => t.classList.add('out'), 2800);
   setTimeout(() => t.remove(), 3300);
 }
-// What the status colours mean (the (i) on the Home circle)
+// What the status colours mean (the (i) on the orb)
 function orbInfoSheet() {
   const rows = [
     ['ok', 'check', 'Green · Compliant', 'Everything your roles need is current, checked by SportsVIA and approved by your organisation. You’re good to go.'],
     ['warn', 'bang', 'Amber · Partly compliant or renew soon', 'You’re fine for some roles but not others, or something expires soon. Renew it before it runs out.'],
     ['bad', 'x', 'Red · Non-compliant', 'Something is missing, expired or wasn’t accepted. Open your qualifications to see what to fix.'],
     ['info', 'clock', 'Purple · Being checked', 'You’ve done your part. It’s waiting on SportsVIA or your organisation to check or approve it, so there’s nothing for you to do.'],
-    ['none', 'plus', 'Grey · Get started', 'You haven’t added anything yet. Tap the circle to add your first qualification.'],
+    ['none', 'plus', 'Grey · Get started', 'You haven’t added anything yet. Tap the orb to add your first qualification.'],
   ];
   const wrap = document.createElement('div');
   wrap.className = 'sheet-backdrop';
   wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="oi-t">
-    <h2 id="oi-t">What the colours mean</h2>
-    <p class="muted" style="margin-bottom:6px">The circle on Home shows your status at a glance.</p>
+    <h2 id="oi-t">What the orb’s colours mean</h2>
+    <p class="muted" style="margin-bottom:6px">The orb on Home shows your status at a glance. Its colour tells you where you stand; tap the orb for the details.</p>
     <ul class="orb-key">${rows.map(([tone, ic, t, d]) => `<li><span class="orb-dot tone-${tone}"><span class="orb">${icon(ic, 16, 3)}</span></span><div><b>${t}</b><p>${d}</p></div></li>`).join('')}</ul>
     <button class="btn block" data-close style="margin-top:14px">Got it</button></div>`;
   const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
@@ -584,7 +584,7 @@ function viewHome() {
     ${offlineNote()}
     ${s.invitations.map(invitationCard).join('')}
     <div class="tone-${o.tone}">
-      <div class="orb-wrap"><button type="button" class="orb-info" id="orbinfo" aria-label="What the colours mean">${icon('info', 18, 2.4)}</button><a class="orb-ring orb-link" href="${s.records.length ? '#/quals' : '#/add'}" aria-label="${s.records.length ? 'See all my qualifications' : 'Add your first qualification'}"><div class="orb" role="status">
+      <div class="orb-wrap"><button type="button" class="orb-info" id="orbinfo" aria-label="What the orb’s colours mean">${icon('info', 15, 2.4)}</button><a class="orb-ring orb-link" href="${s.records.length ? '#/quals' : '#/add'}" aria-label="${s.records.length ? 'See all my qualifications' : 'Add your first qualification'}"><div class="orb" role="status">
         ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div>${s.records.length ? '<div class="orb-more">Tap for details</div>' : ''}</div></a></div>
     </div>
     <p class="orb-caption">${caption}</p>

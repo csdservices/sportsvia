@@ -539,9 +539,11 @@ a.avatar-link:active { transform: scale(0.95); }
 
 /* Home: (i) on the status circle, and its colour key */
 .orb-wrap { position: relative; width: 236px; margin-left: auto; margin-right: auto; }
-.orb-info { position: absolute; top: 6px; right: -2px; z-index: 2; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center;
+.orb-info { position: absolute; top: 2px; right: -34px; z-index: 2; width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; padding: 0;
   background: var(--glass-strong); border: 1px solid var(--line); color: var(--text); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .orb-info:active { transform: scale(0.94); }
+/* Small to look at, but still easy to tap */
+.orb-info::before { content: ''; position: absolute; inset: -8px; }
 .orb-key { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 12px; }
 .orb-key li { display: flex; gap: 12px; align-items: flex-start; }
 .orb-key b { font-size: 14px; }
