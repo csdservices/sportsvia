@@ -1384,12 +1384,13 @@ function drawReports() {
   const held = options.qualTypes.filter((q) => q.held > 0), other = options.qualTypes.filter((q) => q.held === 0);
   const formerCount = options.people.filter((p) => p.status === 'ended').length;
   document.querySelector('main').innerHTML = `
-    <div class="page-head"><h1>Reports</h1><span class="muted small">Download, print or share. Every report is dated and recorded with your name.</span></div>
+    <div class="page-head rep-pagehead"><div><h1>Reports</h1><div class="muted small">Every report is dated and recorded with your name.</div></div>
+      <button type="button" class="btn ghost sm" id="histbtn">${svg('cal', 15, 2.2)} Report history</button></div>
     ${(() => { const c = cache.members ? orgCompliance(cache.members) : { tone: 'none', word: 'Compliance', pct: null, sub: '' }; return `
     <section class="glass panel rep-hero ${new URLSearchParams(location.hash.split('?')[1] || '').get('audit') ? 'pulse' : ''}" id="auditbox">
-      <div class="rep-orb">${orb(c.tone, 84)}<div class="rep-pct"><b>${c.pct !== null ? c.pct + '%' : '—'}</b><span>compliant now</span></div></div>
-      <div class="grow"><div class="rep-kicker">Most used</div><h2 class="rep-title">Compliance report</h2>
-        <p class="rep-text">Everyone’s compliance right now, by role and by person, with your Blue Card register. Ready for a council, insurer or Blue Card audit.</p>
+      <div class="rep-head">${orb(c.tone, 58)}<div class="grow"><div class="rep-kicker">Most used</div><h2 class="rep-title">Compliance report</h2>
+        <div class="rep-now">${c.pct !== null ? `<b>${c.pct}%</b> compliant now` : 'Shows once people accept their roles'}</div></div></div>
+      <div><p class="rep-text">Everyone’s compliance right now, by role and by person, with your Blue Card register. Ready for a council, insurer or Blue Card audit.</p>
         <div class="rep-btns"><button class="btn" id="auditgo">${svg('down', 16, 2.6)} Download PDF</button><button class="btn ghost" id="auditcsv">Spreadsheet</button></div>
         <div id="auditout"></div>
         ${isOrgAdmin() ? `<label class="toggle rep-toggle"><input type="checkbox" id="monthly"> Email me this report on the 1st of each month</label><div class="small muted" id="monthlynote"></div>` : ''}</div>
@@ -1399,8 +1400,6 @@ function drawReports() {
       <a class="glass panel rep-card" href="#/expiring"><span class="rep-ic">${svg('cal', 22, 2)}</span><div><h3>Expiry outlook</h3><p>What expires in the next 30, 60 or 90 days, and who it affects. Export it as a spreadsheet.</p><span class="rep-go">Open ›</span></div></a>
       <button class="glass panel rep-card" id="memcsv"><span class="rep-ic">${svg('users', 22, 2)}</span><div><h3>Member list</h3><p>Everyone, their roles and each requirement’s status, as a spreadsheet for Excel or Google Sheets.</p><span class="rep-go">Download ›</span></div></button>
     </div>
-    <h2 class="sect">Recent reports</h2>
-    <section class="glass panel"><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul></section>
     <h2 class="sect" id="pack">Build an evidence pack</h2>
     <p class="small muted" style="margin:-4px 0 10px">Choose people and qualifications, then download a PDF with a summary and copies of the evidence.</p>
     <div class="tools" style="margin-top:0">
@@ -1446,7 +1445,10 @@ function drawReports() {
   document.getElementById('auditcsv').onclick = async () => exportMembers(await load('members'));
   document.getElementById('memcsv').onclick = async () => exportMembers(await load('members'));
   document.getElementById('topack').onclick = (e) => { e.preventDefault(); document.getElementById('pack').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  drawReportHistory();
+  document.getElementById('histbtn').onclick = () => {
+    modal('<h2>Report history</h2><p class="small muted" style="margin:0 0 12px">The last 10 reports downloaded, and who downloaded them.</p><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul>');
+    drawReportHistory();
+  };
   const mo = document.getElementById('monthly');
   if (mo) {
     api(`/org/${encodeURIComponent(orgId)}/notifications`).then((r) => r.json()).then((n) => {

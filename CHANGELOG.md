@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.24.1 — 2026-12-05
+- Reports page tidied: "Recent reports" replaced by a small "Report history" button (opens a side panel). The compliance report card is a compact row (orb, title, % compliant) with left-aligned text and even spacing on phones.
+
 ## 0.24.0 — 2026-12-05
 - Organisation portal menu in five groups: Home (Overview, Role check, Notifications, Expiring), Approvals, People (Members, Blue Cards), Reports and Setup (Structure, Roles, Training, Reminders, Branding). On phones it's a bar along the bottom, with the group's pages as tabs at the top; the approvals count shows on the bar.
 - Search (press / on a computer): finds people, roles, places and pages, with each person's orb and roles. Choosing a place opens Members filtered to that place.
