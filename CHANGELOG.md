@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.24.3 — 2026-12-05
+- Organisation portal: light/dark mode moved from the button beside the name to an "Appearance" section on the Branding page (people who aren't admins see it as an "Appearance" page under Setup).
+- Phones: more space between the menu card and each page's title.
+
 ## 0.24.2 — 2026-12-05
 - Phones: no more sideways tabs under the search box. Home shows Role check, Notifications and Expiring as buttons below the orb; Members has a Blue Cards button; the Setup button opens a page listing Structure, Roles, Training, Reminders, Branding and the Setup guide.
 

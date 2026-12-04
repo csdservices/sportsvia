@@ -560,3 +560,13 @@ aside.org-side { z-index: 20; }
   .phone-only { display: inline-flex !important; }
   .quick-links.phone-only { display: grid !important; }
 }
+/* Appearance on the Branding page (v0.24.3) */
+.appear { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.appear h2 { margin: 0; }
+.seg-theme { display: inline-flex; padding: 4px; border-radius: 16px; background: rgba(var(--tint),.07); border: 1px solid var(--line); }
+.seg-theme button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 8px 16px; border: 0; border-radius: 12px; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.seg-theme button.on { background: var(--accent-soft, rgba(200,245,90,.16)); color: var(--ok-text); }
+@media (max-width: 820px) {
+  main.content { margin-top: 22px; }
+  .appear .seg-theme { width: 100%; } .seg-theme button { flex: 1; justify-content: center; }
+}

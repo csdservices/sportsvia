@@ -77,7 +77,7 @@ const NAV = [
   { id: 'reports', label: 'Reports', icon: 'pack', pages: [['reports', 'Reports']] },
   { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding']] },
 ];
-const navPages = (g) => g.pages.filter(([id]) => id !== 'settings' || isOrgAdmin());
+const navPages = (g) => g.pages.map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
 const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : NAV[0]);
 // On phones the bottom bar's Setup button opens a page listing the setup pages
 const barHref = (g) => (g.id === 'setup' ? '#/manage' : '#/' + navPages(g)[0][0]);
@@ -95,8 +95,7 @@ function shell(content, active) {
   root.innerHTML = `
     <aside class="glass side org-side" aria-label="Organisation menu">
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
-        <div class="grow"><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div>
-        <button type="button" class="theme-btn" id="themebtn" aria-label="${isLight() ? 'Switch to dark mode' : 'Switch to light mode'}" title="${isLight() ? 'Dark mode' : 'Light mode'}">${svg(isLight() ? 'moon' : 'sun', 18, 2.2)}</button></div>
+        <div class="grow"><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
       ${comp ? `<a href="#/overview" class="org-status t-${comp.tone}">${orb(comp.tone, 40)}<span class="grow"><b>${esc(comp.word)}</b><small>${comp.pct === null ? 'Add roles to see status' : `${comp.pct}% compliant${comp.non ? ` · ${comp.non} need${comp.non === 1 ? 's' : ''} action` : ''}`}</small></span><span class="org-status-go" aria-hidden="true">›</span></a>` : ''}
       <div class="osearch" role="search"><span class="osearch-ic">${svg('search', 16, 2.4)}</span>
         <input id="osq" type="search" placeholder="Search" autocomplete="off" aria-label="Search" aria-controls="osres"><kbd>/</kbd>
@@ -114,7 +113,6 @@ function shell(content, active) {
     <main class="content">${content}</main>
     <nav class="obar glass" aria-label="Sections"> ${NAV.map((g) => { return `<a href="${barHref(g)}" class="${g === group ? 'on' : ''}" ${g === group ? 'aria-current="page"' : ''}>
       <span class="obar-ic">${svg(g.icon, 22, 2.2)}${g.id === 'approvals' && waiting ? `<span class="badge-n">${waiting}</span>` : g.id === 'home' ? '<span class="badge-n inboxn" hidden></span>' : ''}</span><span>${g.label}</span></a>`; }).join('')}</nav>`;
-  document.getElementById('themebtn').onclick = () => { setTheme(isLight() ? 'dark' : 'light'); render(); };
   bindSearch();
   if (o.support) root.insertAdjacentHTML('afterbegin', `<div class="support-bar" role="status"><b>SportsVIA support view</b> · read-only · you see what ${esc(o.name)}’s owners see, and opening it is logged</div>`);
   // Unread notifications badge
@@ -429,7 +427,8 @@ function drawOverview(members, approvals) {
 function drawManage() {
   const items = [['structure', 'place', 'Structure', 'Your sites, sports and clubs, their addresses and who looks after each'], ['roles', 'pack', 'Roles', 'Each role and the qualifications it needs'],
     ['training', 'ok', 'Training', 'Inductions and training you record yourselves'], ['reminders', 'bell', 'Reminders', 'When people are reminded, and the reminder history'],
-    ...(isOrgAdmin() ? [['settings', 'sliders', 'Branding', 'Your logo and colour'], ['setup', 'home', 'Setup guide', 'The four steps to get going']] : [])];
+    isOrgAdmin() ? ['settings', 'sliders', 'Branding', 'Your logo and colour, and light or dark mode'] : ['settings', 'sun', 'Appearance', 'Light or dark mode'],
+    ...(isOrgAdmin() ? [['setup', 'home', 'Setup guide', 'The four steps to get going']] : [])];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Setup</h1></div>
     <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
       <div class="grow"><div class="title">${t}</div><div class="meta">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
@@ -1544,9 +1543,14 @@ function drawSettings() {
   const o = currentOrg();
   let accent = o.accent || DEFAULT_ACCENT, logoFile = null, removeLogo = false;
   const main = document.querySelector('main');
-  if (!isOrgAdmin()) { main.innerHTML = `<div class="page-head"><h1>Branding</h1></div><div class="glass soon-card"><p class="muted">Only organisation owners and admins can change branding.</p></div>`; return; }
+  const appearance = `<section class="glass panel appear"><div class="grow"><h2>Appearance</h2><p class="small muted" style="margin:4px 0 0">Just for you, on this device. Your passport uses the same setting.</p></div>
+    <div class="seg-theme" role="group" aria-label="Appearance"><button type="button" data-theme-set="dark" aria-pressed="${!isLight()}" class="${isLight() ? '' : 'on'}">${svg('moon', 16, 2.2)} Dark</button>
+    <button type="button" data-theme-set="light" aria-pressed="${isLight()}" class="${isLight() ? 'on' : ''}">${svg('sun', 16, 2.2)} Light</button></div></section>`;
+  const bindAppearance = () => { for (const b of main.querySelectorAll('[data-theme-set]')) b.onclick = () => { setTheme(b.dataset.themeSet); render(); }; };
+  if (!isOrgAdmin()) { main.innerHTML = `<div class="page-head"><h1>Appearance</h1></div>${appearance}<p class="small muted">Only organisation owners and admins can change the logo and colour.</p>`; bindAppearance(); return; }
   main.innerHTML = `
     <div class="page-head"><h1>Branding</h1><span class="muted small">Make the portal yours. Your logo and colour appear for everyone in your team, and your logo shows on staff passports.</span></div>
+    ${appearance}
     <div class="cols">
       <section class="glass panel">
         <h2>Logo</h2>
@@ -1564,6 +1568,7 @@ function drawSettings() {
     </div>
     <section class="glass summary"><div class="grow"><div class="big">Save your branding</div><div class="small muted">Changes apply straight away for everyone in your team.</div></div>
       <button class="btn" id="savebrand">Save</button></section>`;
+  bindAppearance();
   const draw = () => {
     const p = palette(accent);
     for (const b of main.querySelectorAll('.sw-named')) { b.classList.toggle('on', b.dataset.c === accent); b.setAttribute('aria-pressed', b.dataset.c === accent); }
