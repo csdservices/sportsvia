@@ -48,7 +48,7 @@ export async function sendEmails(env, msgs) {
 }
 
 // A plain, readable email in SportsVIA style
-export function emailLayout(env, { heading, intro, items = [], button, footer }) {
+export function emailLayout(env, { heading, intro, items = [], button, footer, sections = [], steps = [] }) {
   const url = appUrl(env);
   const rows = items.map((it) => `<tr><td style="padding:10px 0;border-top:1px solid #e3e8e5">
       <div style="font-weight:700;color:#13201a">${esc(it.name)}</div>
@@ -60,23 +60,42 @@ export function emailLayout(env, { heading, intro, items = [], button, footer })
     <tr><td style="padding-top:12px;font-size:22px;font-weight:800;color:#13201a">${esc(heading)}</td></tr>
     <tr><td style="padding-top:8px;font-size:15px;line-height:1.5;color:#2c3a33">${esc(intro)}</td></tr>
     ${rows ? `<tr><td style="padding-top:12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table></td></tr>` : ''}
+    ${steps.length ? `<tr><td style="padding-top:18px"><div style="font-weight:800;font-size:14px;color:#13201a">How to get started</div>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:8px">${steps.map((t, i) => `<tr><td valign="top" style="padding:4px 10px 4px 0"><div style="width:24px;height:24px;border-radius:12px;background:#c8f55a;color:#0b1a10;font-weight:800;font-size:13px;line-height:24px;text-align:center">${i + 1}</div></td><td style="padding:6px 0;font-size:14px;line-height:1.45;color:#2c3a33">${esc(t)}</td></tr>`).join('')}</table></td></tr>` : ''}
     <tr><td style="padding-top:20px"><a href="${esc(url + (button?.path || '/'))}" style="display:inline-block;background:#9ee03a;color:#0b1a10;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:24px">${esc(button?.label || 'Open SportsVIA')}</a></td></tr>
+    ${sections.map((x) => `<tr><td style="padding-top:20px"><div style="background:#f2f5f3;border-radius:14px;padding:14px 16px"><div style="font-weight:800;font-size:14px;color:#13201a">${esc(x.title)}</div>
+      ${x.points ? `<ul style="margin:8px 0 0;padding-left:18px;font-size:13.5px;line-height:1.5;color:#2c3a33">${x.points.map((t) => `<li style="margin-top:4px">${esc(t)}</li>`).join('')}</ul>` : `<div style="margin-top:6px;font-size:13.5px;line-height:1.5;color:#2c3a33">${esc(x.text)}</div>`}</div></td></tr>`).join('')}
     <tr><td style="padding-top:22px;font-size:12px;line-height:1.5;color:#6b7a72">${esc(footer || '')}</td></tr>
   </table></td></tr></table></body></html>`;
-  const text = [heading, '', intro, '', ...items.map((it) => `• ${it.name}: ${it.detail}`), '', `${button?.label || 'Open SportsVIA'}: ${url}${button?.path || '/'}`, '', footer || ''].join('\n');
+  const text = [heading, '', intro, '', ...items.map((it) => `• ${it.name}: ${it.detail}`), ...(steps.length ? ['', 'How to get started:', ...steps.map((t, i) => `${i + 1}. ${t}`)] : []),
+    '', `${button?.label || 'Open SportsVIA'}: ${url}${button?.path || '/'}`, ...sections.flatMap((x) => ['', x.title, ...(x.points ? x.points.map((t) => `• ${t}`) : [x.text])]), '', footer || ''].join('\n');
   return { html, text };
 }
 
-// "You've been invited" email, sent when an organisation invites someone
-export function invitationEmail(env, { org, email, name, roles, personId, sentBy }) {
+// "You've been invited" email, sent when an organisation invites someone.
+// Written for people who've never heard of SportsVIA: who's asking, what it is, what to do.
+export function invitationEmail(env, { org, email, name, roles, personId, sentBy, inviteToken, invitedBy }) {
   const first = String(name || '').trim().split(/\s+/)[0];
   const { html, text } = emailLayout(env, {
-    heading: `${org.name} has invited you`,
-    intro: `Hi ${first || 'there'}, ${org.name} uses SportsVIA Passport to keep track of staff qualifications. Sign in with this email address to accept, then add your qualifications. It’s free, and your passport stays yours.`,
+    heading: `${org.name} has invited you to SportsVIA`,
+    intro: `Hi ${first || 'there'}, ${invitedBy ? `${invitedBy} at ` : ''}${org.name} uses SportsVIA to keep track of the qualifications its staff and volunteers need, like CPR, First Aid and Working with Children Checks. They’ve invited you to link your SportsVIA Passport with them${roles.length ? ' for the role' + (roles.length > 1 ? 's' : '') + ' below' : ''}.`,
     items: roles.map((r) => ({ name: r, detail: 'Role offered', tone: 'ok' })),
-    button: { label: 'Accept the invitation', path: '/' },
-    footer: `You can see exactly what ${org.name} will be able to see before you accept. If you weren’t expecting this, you can ignore it.`,
+    steps: [
+      `Tap “Set up my passport” and sign in with this email address (${email}). No password needed.`,
+      `Check what ${org.name} will be able to see, then accept the invitation.`,
+      'Add your qualifications: take a photo of each certificate or card. SportsVIA checks them for you.',
+    ],
+    button: { label: 'Set up my passport', path: inviteToken ? `/#/join?t=${inviteToken}` : '/' },
+    sections: [
+      { title: 'What is SportsVIA?', points: [
+        'A free passport for your sport qualifications, on your phone. It’s yours: you keep it if you change clubs or jobs.',
+        'SportsVIA checks each certificate, and reminds you before anything expires.',
+        'A live Digital ID you can show a coordinator, so they know you’re cleared to work or volunteer.',
+      ] },
+      { title: 'Your privacy', text: `${org.name} only sees the qualifications its roles need, plus your name, email and mobile. Nothing else in your passport is shared, and you choose whether to accept.` },
+    ],
+    footer: `You’re getting this because ${org.name} entered ${email} when inviting their team. If you weren’t expecting it, you can ignore this email.`,
   });
-  return { to: email, personId: personId || null, orgId: org.id, kind: 'invite', subject: `${org.name} has invited you to SportsVIA Passport`, html, text, items: roles.map((r) => ({ name: r })), sentBy,
+  return { to: email, personId: personId || null, orgId: org.id, kind: 'invite', subject: `${org.name} has invited you to SportsVIA`, html, text, items: roles.map((r) => ({ name: r })), sentBy,
     notify: { title: `${org.name} wants to link with you`, body: roles.length ? `Role${roles.length > 1 ? 's' : ''} offered: ${roles.join(', ')}. Tap to review and accept.` : 'Tap to review and accept.', link: '/#/orgs', tone: 'info' } };
 }

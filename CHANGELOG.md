@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.21.0 · 4 December 2026
+**Reaching people who don't have a passport yet**
+- **Invite links**: every invitation has its own secret link. After inviting someone, the portal shows it with Copy, Share, Text message and Email buttons, and a ready-written message. Opening an invited person (Members) shows it again. Spreadsheet invites can download everyone's links as a spreadsheet.
+- **Welcome page** the link opens: who invited them and for which roles, what SportsVIA is (free passport, checked for you, live Digital ID, private), and "Set up my passport" with their email filled in. Their name is filled in from the invitation, and the invitation pops up once they're in.
+- **Pilot sign-in**: someone invited by an organisation can now sign in from their invite link, without being added to the pilot list. It only works for the address that was invited.
+- **New invitation email**, ready for when email is switched on: who invited them and for which roles, three steps to get started, a "Set up my passport" button (their invite link), what SportsVIA is, and a privacy note.
+
 ## v0.20.1 · 4 December 2026
 - **My qualifications**: an "Add a qualification" button under your list, with a note that you can add all your qualifications and organisations only see the ones their roles need.
 

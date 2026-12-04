@@ -218,6 +218,7 @@ async function render() {
   try {
     if (!config) config = await fetch('/api/config').then((r) => r.json());
     if (parts[0] === 'login') return viewLogin(params);
+    if (parts[0] === 'join') return viewJoin(params);
     if (!me) {
       try { me = await api('/me'); } catch { return; }
     }
@@ -509,6 +510,55 @@ const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" 
 async function refresh() { me = await api('/me'); }
 
 // ------------------------------------------------------------ sign in
+// ------------------------------------------------------------ invite link (#/join?t=…)
+// Someone an organisation invited, who may never have heard of SportsVIA
+async function viewJoin(params) {
+  const t = params.get('t') || '';
+  // Already signed in: the invitation pops up on Home
+  if (!me) { try { me = await api('/me'); } catch { me = null; } }
+  if (me) return go('#/');
+  let inv;
+  try { const r = await fetch('/api/invite/' + encodeURIComponent(t)); inv = await r.json(); if (!r.ok) throw new Error(inv.error); }
+  catch (e) { return show(`<div class="login-hero"><img class="logo-orb" src="/brand/orb.svg" alt="SportsVIA"><h1>Invite link not found</h1><p class="muted">${esc(e.message || 'Ask the organisation to send it again.')}</p></div><a class="btn block" href="#/login">Sign in</a>`, { nav: false }); }
+  if (inv.status === 'used') return show(`<div class="login-hero"><img class="logo-orb" src="/brand/orb.svg" alt="SportsVIA"><h1>Already answered</h1><p class="muted">This invitation from ${esc(inv.orgName)} has already been accepted or declined. Sign in to see your passport.</p></div><a class="btn block" href="#/login">Sign in</a>`, { nav: false });
+  const first = String(inv.name || '').split(/\s+/)[0];
+  show(`
+    <div class="join-hero">
+      ${inv.logoUrl ? `<img src="${esc(inv.logoUrl)}" alt="" class="org-logo-lg">` : `<img class="logo-orb" src="/brand/orb.svg" alt="">`}
+      <h1>${first ? `Hi ${esc(first)}, ` : ''}${esc(inv.orgName)} has invited you</h1>
+      <p class="muted">They use SportsVIA to keep track of the qualifications their staff and volunteers need.${inv.roles.length ? ` Role${inv.roles.length > 1 ? 's' : ''} offered: <strong>${esc(inv.roles.join(', '))}</strong>.` : ''}</p>
+    </div>
+    <section class="glass card join-what"><h2>What is SportsVIA?</h2>
+      <ul class="join-list">
+        <li>${icon('shield', 18)}<span><b>Your passport, free.</b> All your sport qualifications on your phone. It’s yours, even if you change clubs.</span></li>
+        <li>${icon('check', 18, 2.8)}<span><b>Checked for you.</b> SportsVIA checks each certificate and reminds you before anything expires.</span></li>
+        <li>${icon('qr', 18)}<span><b>A live Digital ID.</b> Show a coordinator you’re cleared to work or volunteer.</span></li>
+        <li>${icon('lock', 18)}<span><b>Private.</b> ${esc(inv.orgName)} only sees what its roles need. You choose whether to accept.</span></li>
+      </ul></section>
+    <form class="glass card" id="f">
+      <h2>Set up your passport</h2>
+      <label class="field">Your email address<input type="email" name="email" value="${esc(inv.email)}" readonly></label>
+      <p class="small muted" style="margin:6px 0 0">This is the address ${esc(inv.orgName)} invited. No password needed.</p>
+      <button class="btn block" style="margin-top:14px">Set up my passport</button><div id="out"></div>
+    </form>
+    <p class="center small"><a href="/privacy.html" style="color:var(--muted)">Privacy Policy</a></p>`, { nav: false });
+  const f = document.getElementById('f');
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = f.querySelector('button'); btn.disabled = true;
+    const out = document.getElementById('out');
+    try {
+      const r = await fetch('/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: inv.email, invite: t }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      out.innerHTML = d.devLink
+        ? `<a class="btn block" style="margin-top:12px" href="${esc(d.devLink)}">Continue</a>`
+        : `<div class="notice">Check your email for a sign-in link. It works once and expires in 15 minutes.</div>`;
+      if (d.devLink) location.href = d.devLink;
+    } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; }
+  };
+}
+
 function viewLogin(params) {
   const err = params.get('error');
   show(`

@@ -748,7 +748,11 @@ function inviteForm() {
     const positionIds = [...f.querySelectorAll('.opt input:checked')].map((c) => c.value);
     try {
       const res = await (await api(`/org/${encodeURIComponent(orgId)}/invitations`, { method: 'POST', body: JSON.stringify({ email: f.email.value, name: f.name.value, positionIds, unitId: f.place?.value || null }) })).json();
-      fresh(); flash(res.added ? 'They’re already linked to your organisation, so the roles were added straight away' : `Invitation sent to ${f.email.value.trim().toLowerCase()}`); render();
+      fresh();
+      if (res.added) { flash('They’re already linked to your organisation, so the roles were added straight away'); render(); return; }
+      render();
+      // Show the link to share, so they hear about it even before email is set up
+      inviteLinkBox({ url: res.inviteUrl, email: f.email.value.trim().toLowerCase(), name: f.name.value.trim(), accountExists: res.accountExists, emailReady: res.emailReady }, true);
     } catch (err) { d.querySelector('#iout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };
 }
@@ -859,10 +863,18 @@ async function bulkInviteForm() {
           body: JSON.stringify({ rows: good.map((r) => ({ email: r.email, name: r.name, positionIds: r.positionIds, unitId: r.unitId })) }) })).json();
         fresh();
         const parts = [res.invited && `${res.invited} invited`, res.added && `${res.added} already linked, roles added`, res.skipped && `${res.skipped} skipped`, res.errors && `${res.errors} not sent`].filter(Boolean);
-        box.innerHTML = `<div class="okbox"><b>Done.</b> ${esc(parts.join(' · '))}.${res.emailReady ? ' Everyone invited has been emailed.' : ' They’ll see the invitation when they sign in to SportsVIA Passport (emails aren’t switched on yet).'}</div>
+        const links = res.results.filter((x) => x.inviteUrl);
+        box.innerHTML = `<div class="okbox"><b>Done.</b> ${esc(parts.join(' · '))}.${res.emailReady ? ' Everyone invited has been emailed.' : ' SportsVIA can’t send emails yet, so send each person their invite link by text or message. People who already have a passport see it in their app straight away.'}</div>
+          ${links.length ? `<button class="btn ghost block" id="blinks" style="margin-top:10px">Download invite links (spreadsheet)</button>` : ''}
           ${res.results.filter((x) => x.status === 'error').map((x) => `<div class="meta">${esc(x.email)}: ${esc(x.reason)}</div>`).join('')}
           <button class="btn block" id="bdone" style="margin-top:14px">Back to members</button>`;
         box.querySelector('#bdone').onclick = () => { closeDrawer(); render(); };
+        box.querySelector('#blinks')?.addEventListener('click', () => {
+          const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const csv = ['Name,Email,Invite link,Message to send', ...links.map((x) => [x.name, x.email, x.inviteUrl, smsText({ name: x.name, url: x.inviteUrl })].map(q).join(','))].join('\r\n');
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+          a.download = `${currentOrg().name} - invite links.csv`; a.click();
+        });
       } catch (err) { btn.disabled = false; btn.textContent = 'Try again'; box.querySelector('#bout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
     };
   };
@@ -873,12 +885,40 @@ async function bulkInviteForm() {
   };
   let t; d.querySelector('#bpaste').oninput = (e) => { clearTimeout(t); t = setTimeout(() => preview(e.target.value), 250); };
 }
+// Sharing an invitation: the person's own link, to send by text, WhatsApp or email
+function inviteLinkHtml(l) {
+  const who = l.name || l.email;
+  return `<div class="invlink">
+    <div class="label">Their invite link</div>
+    <p class="small muted" style="margin:6px 0 10px">${l.accountExists ? `${esc(who)} already has a SportsVIA Passport, so the invitation is waiting in their app.` : `${esc(who)} doesn’t have a SportsVIA Passport yet.`}
+      ${l.emailReady ? 'We’ve emailed them too.' : 'SportsVIA can’t send emails yet, so send them this link by text or message.'} It opens a page explaining SportsVIA and who invited them.</p>
+    <div class="invlink-row"><input readonly value="${esc(l.url)}" aria-label="Invite link"><button class="btn sm" data-copy>Copy</button></div>
+    <div class="invlink-btns">${navigator.share ? '<button class="btn ghost sm" data-share>Share…</button>' : ''}
+      <a class="btn ghost sm" href="sms:?&body=${encodeURIComponent(smsText(l))}">Text message</a>
+      <a class="btn ghost sm" href="mailto:${encodeURIComponent(l.email)}?subject=${encodeURIComponent(`You’re invited to SportsVIA`)}&body=${encodeURIComponent(smsText(l))}">Email</a></div>
+  </div>`;
+}
+const smsText = (l) => `Hi${l.name ? ' ' + l.name.split(/\s+/)[0] : ''}, ${currentOrg().name} uses SportsVIA to keep track of staff qualifications. Set up your free passport here: ${l.url}`;
+function bindInviteLink(root, l) {
+  root.querySelector('[data-copy]').onclick = async (e) => {
+    try { await navigator.clipboard.writeText(l.url); e.target.textContent = 'Copied'; } catch { root.querySelector('input').select(); flash('Select the link and copy it', 'bad'); }
+  };
+  root.querySelector('[data-share]')?.addEventListener('click', () => navigator.share({ title: `Join ${currentOrg().name} on SportsVIA`, text: smsText(l), url: l.url }).catch(() => {}));
+}
+function inviteLinkBox(l, justInvited) {
+  const d = modal(`<h2>${justInvited ? 'Invitation created' : 'Invite link'}</h2>${inviteLinkHtml(l)}<button class="btn block" data-done style="margin-top:16px">Done</button>`);
+  bindInviteLink(d, l);
+  d.querySelector('[data-done]').onclick = closeDrawer;
+}
 function memberDrawer(m) {
   if (!m || m.status !== 'invited') return;
   const d = modal(`<h2>${esc(m.name || m.email)}</h2>${m.name ? `<div class="meta">${esc(m.email)}</div>` : ''}
     <p class="muted">Invited${m.invitedAt ? ` on ${dmy(m.invitedAt)}` : ''}. Waiting for them to accept in their SportsVIA Passport.</p>
     ${(m.invitedTo || []).length ? `<p class="small">Roles: ${esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', '))}</p>` : ''}
-    ${canManage() ? '<button class="btn danger block" id="cancelinv" style="margin-top:16px">Cancel invitation</button>' : ''}`);
+    ${canManage() ? '<div id="invlink"><div class="spinner" style="margin:16px auto"></div></div><button class="btn ghost danger-text block" id="cancelinv" style="margin-top:16px">Cancel invitation</button>' : ''}`);
+  if (canManage()) api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/invite-link`).then((r) => r.json())
+    .then((l) => { const box = d.querySelector('#invlink'); if (box) { box.innerHTML = inviteLinkHtml(l); bindInviteLink(box, l); } })
+    .catch(() => { const box = d.querySelector('#invlink'); if (box) box.innerHTML = ''; });
   d.querySelector('#cancelinv')?.addEventListener('click', async () => {
     if (!(await confirmBox('Cancel this invitation?', 'They won’t be able to accept it. You can invite them again later.', 'Cancel invitation', true))) return;
     await act(`/members/${m.membershipId}/end`, 'Invitation cancelled');

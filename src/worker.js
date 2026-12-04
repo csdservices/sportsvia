@@ -69,6 +69,15 @@ async function api(request, env, url) {
 
   // Public endpoints
   if (p === '/auth/request' && m === 'POST') return requestLogin(request, env, url);
+  // An invite link: who's inviting, for which roles (no sign-in needed; the token is the secret)
+  const inviteMatch = p.match(/^\/invite\/([A-Za-z0-9_-]{20,})$/);
+  if (inviteMatch && m === 'GET') {
+    const mem = await first(db, `SELECT ms.*, o.name AS org_name, o.id AS oid, o.accent_color, o.logo_key, o.logo_version FROM memberships ms JOIN organisations o ON o.id = ms.org_id WHERE ms.invite_token = ?`, inviteMatch[1]);
+    if (!mem) throw new HttpError(404, 'This invite link isn’t valid. Ask the organisation to send it again.');
+    if (mem.status !== 'invited') return json({ status: 'used', orgName: mem.org_name });
+    const positions = await loadPositions(db, parseJSON(mem.proposed_positions, []).map((x) => x.positionId));
+    return json({ status: 'invited', orgName: mem.org_name, email: mem.email, name: mem.invited_name || null, roles: Object.values(positions).map((x) => x.name), ...brand({ ...mem, id: mem.oid }) });
+  }
   if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
 
   // Organisation logos are public (they appear on Digital ID pages)
@@ -823,7 +832,9 @@ async function requestLogin(request, env, url) {
   if (ip) await limit(env.DB, `signin-ip:${ip}`, 30, 60, 'Too many sign-in requests from this network. Please try again in an hour.');
   await limit(env.DB, `signin:${email}`, 5, 15, 'Too many sign-in links for this email. Please wait 15 minutes, or use the most recent link.');
   // Pilot: the link is shown on screen, so only people on the list may sign in
-  if (env.AUTH_MODE === 'pilot' && !pilotEmails(env).has(email) && !(await first(env.DB, 'SELECT 1 AS x FROM pilot_emails WHERE email = ?', email))) {
+  // ...or someone an organisation invited, signing in from their invite link
+  const viaInvite = body.invite && await first(env.DB, "SELECT 1 AS x FROM memberships WHERE invite_token = ? AND email = ? AND status = 'invited'", String(body.invite), email);
+  if (env.AUTH_MODE === 'pilot' && !viaInvite && !pilotEmails(env).has(email) && !(await first(env.DB, 'SELECT 1 AS x FROM pilot_emails WHERE email = ?', email))) {
     throw new HttpError(403, 'SportsVIA is in a private pilot. If you’ve been invited to test it, use the email address you gave us.');
   }
   const token = randomToken();
@@ -1018,6 +1029,7 @@ async function canViewRecord(db, viewer, rec) {
 // roles; approver (and above) approves qualifications.
 async function orgApi(request, env, person, orgId, p) {
   const db = env.DB;
+  const origin = new URL(request.url).origin;
   const m = request.method;
   const org = await first(db, 'SELECT * FROM organisations WHERE id = ?', orgId);
   if (!org) throw new HttpError(404, 'Not found');
@@ -1137,16 +1149,26 @@ async function orgApi(request, env, person, orgId, p) {
         continue;
       }
       const id = newId();
-      stmts.push(db.prepare("INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?)")
-        .bind(id, orgId, people[email] || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, name));
-      emailsOut.push(invitationEmail(env, { org, email, name, roles: roleNames, personId: people[email], sentBy: person.id }));
-      results.push({ row: i, email, status: 'invited' });
+      const inviteToken = randomToken(18);
+      stmts.push(db.prepare("INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name, invite_token) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?, ?)")
+        .bind(id, orgId, people[email] || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, name, inviteToken));
+      emailsOut.push(invitationEmail(env, { org, email, name, roles: roleNames, personId: people[email], sentBy: person.id, inviteToken, invitedBy: person.given_name }));
+      results.push({ row: i, email, name, status: 'invited', inviteUrl: `${origin}/#/join?t=${inviteToken}` });
     }
     for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
     await sendEmails(env, emailsOut);
     const count = (st) => results.filter((x) => x.status === st).length;
     await audit(db, person.id, 'members_bulk_invited', 'organisation', orgId, { invited: count('invited'), added: count('added'), skipped: count('skipped'), errors: count('error') });
     return json({ invited: count('invited'), added: count('added'), skipped: count('skipped'), errors: count('error'), results, emailReady: emailReady(env) }, 201);
+  }
+  // The invite link for someone who hasn't accepted yet, to share by text or message
+  if ((match = p.match(/^\/members\/([^/]+)\/invite-link$/)) && m === 'GET') {
+    needManage();
+    const mem = await first(db, "SELECT * FROM memberships WHERE id = ? AND org_id = ? AND status = 'invited'", match[1], orgId);
+    if (!mem) throw new HttpError(404, 'This invitation has already been answered or cancelled');
+    let token = mem.invite_token;
+    if (!token) { token = randomToken(18); await run(db, 'UPDATE memberships SET invite_token = ? WHERE id = ?', token, mem.id); }
+    return json({ url: `${origin}/#/join?t=${token}`, email: mem.email, name: mem.invited_name || null, accountExists: !!mem.person_id, emailReady: emailReady(env) });
   }
   if (p === '/invitations' && m === 'POST') {
     needManage();
@@ -1173,12 +1195,13 @@ async function orgApi(request, env, person, orgId, p) {
     const target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
     const id = newId();
     const invitedName = String(body.name || '').trim().slice(0, 100) || null;
-    await run(db, "INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?)",
-      id, orgId, target?.id || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, invitedName);
+    const inviteToken = randomToken(18);
+    await run(db, "INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name, invite_token) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?, ?)",
+      id, orgId, target?.id || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, invitedName, inviteToken);
     await audit(db, person.id, 'member_invited', 'membership', id, { orgId, email, unitId });
-    await sendEmails(env, [invitationEmail(env, { org, email, name: invitedName, personId: target?.id, sentBy: person.id,
+    await sendEmails(env, [invitationEmail(env, { org, email, name: invitedName, personId: target?.id, sentBy: person.id, inviteToken, invitedBy: person.given_name,
       roles: positionIds.map((pid) => valid[pid].name + (unitId ? ` at ${unitPath(units, unitId)}` : '')) })]);
-    return json({ id }, 201);
+    return json({ id, inviteUrl: `${origin}/#/join?t=${inviteToken}`, accountExists: !!target, emailReady: emailReady(env) }, 201);
   }
 
   // Everyone in the organisation (or the admin's part) with their compliance for each role

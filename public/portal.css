@@ -355,3 +355,9 @@ textarea { width: 100%; font: inherit; font-size: 13px; border-radius: 12px; pad
 
 /* SportsVIA staff looking at an organisation's portal */
 .support-bar { flex: 1 1 100%; width: 100%; padding: 10px 16px; border-radius: 16px; background: linear-gradient(90deg, #f2b632, #ffd66b); color: #2a1c00; font-size: 13px; font-weight: 600; }
+
+/* Invite link to share */
+.invlink { margin-top: 14px; padding: 14px; border-radius: 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); }
+.invlink-row { display: flex; gap: 8px; }
+.invlink-row input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: inherit; }
+.invlink-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }

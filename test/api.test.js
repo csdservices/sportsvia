@@ -1334,3 +1334,30 @@ test('profile photo: add, show on the Digital ID check, replace and remove', asy
   assert.equal((await get('/api/me', p)).person.photoUrl, null);
   assert.equal((await call('/api/me/photo', { cookie: p })).status, 404);
 });
+
+test('invite link: shows who invited them, and lets that email sign in during the pilot', async () => {
+  const res = await (await post('/api/org/gsa/invitations', owner, { email: 'linky@example.com', name: 'Lin Kee', positionIds: [] })).json();
+  assert.match(res.inviteUrl, /\/#\/join\?t=[A-Za-z0-9_-]{20,}$/);
+  assert.equal(res.accountExists, false);
+  const t = res.inviteUrl.split('t=')[1];
+  const preview = await (await call('/api/invite/' + t)).json();
+  assert.equal(preview.status, 'invited');
+  assert.equal(preview.email, 'linky@example.com');
+  assert.match(preview.orgName, /Genesis/);
+  assert.equal((await call('/api/invite/not-a-real-token-at-all-xx')).status, 404);
+  // The organisation can get the link again later
+  const link = await get(`/api/org/gsa/members/${res.id}/invite-link`, owner);
+  assert.equal(link.url, res.inviteUrl);
+  assert.equal((await call(`/api/org/gsa/members/${res.id}/invite-link`, { cookie: approver })).status, 403);
+  // Pilot mode: only with the link, and only for the invited address
+  const saved = env.AUTH_MODE; env.AUTH_MODE = 'pilot';
+  try {
+    const ask = (b) => call('/api/auth/request', { method: 'POST', json: b });
+    assert.equal((await ask({ email: 'linky@example.com' })).status, 403, 'not on the pilot list');
+    assert.equal((await ask({ email: 'someone.else@example.com', invite: t })).status, 403, 'link is for one address');
+    assert.ok((await (await ask({ email: 'linky@example.com', invite: t })).json()).devLink);
+  } finally { env.AUTH_MODE = saved; }
+  // The email explains SportsVIA and links to the invite page
+  const mail = env.DB._raw.prepare("SELECT subject FROM email_log WHERE to_email = 'linky@example.com' AND kind = 'invite'").get();
+  assert.match(mail.subject, /has invited you to SportsVIA/);
+});
