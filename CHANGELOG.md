@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.24.2 — 2026-12-05
+- Phones: no more sideways tabs under the search box. Home shows Role check, Notifications and Expiring as buttons below the orb; Members has a Blue Cards button; the Setup button opens a page listing Structure, Roles, Training, Reminders, Branding and the Setup guide.
+
 ## 0.24.1 — 2026-12-05
 - Reports page tidied: "Recent reports" replaced by a small "Report history" button (opens a side panel). The compliance report card is a compact row (orb, title, % compliant) with left-aligned text and even spacing on phones.
 

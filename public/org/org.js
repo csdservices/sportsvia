@@ -78,7 +78,9 @@ const NAV = [
   { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding']] },
 ];
 const navPages = (g) => g.pages.filter(([id]) => id !== 'settings' || isOrgAdmin());
-const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (page === 'setup' ? NAV[4] : NAV[0]);
+const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : NAV[0]);
+// On phones the bottom bar's Setup button opens a page listing the setup pages
+const barHref = (g) => (g.id === 'setup' ? '#/manage' : '#/' + navPages(g)[0][0]);
 function setTheme(t) {
   try { localStorage.setItem('sv-theme', t); } catch {}
   if (t === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
@@ -103,14 +105,14 @@ function shell(content, active) {
         ? `<div class="nav-group">${esc(g.label)}</div>${ps.map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}</a>`).join('')}`
         : ps.map(([id, label]) => `<a class="nav solo ${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}</a>`).join(''); }).join('')}
       </nav>
-      ${navPages(group).length > 1 ? `<nav class="subtabs" aria-label="${esc(group.label)}">${navPages(group).map(([id, label]) => `<a class="${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}</a>`).join('')}</nav>` : ''}
+
       ${o.support ? `<a class="exit-org" href="/admin/#/org?id=${encodeURIComponent(o.id)}"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit support view</b><small>Back to the Control Centre</small></span></a>`
         : `<a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>`}
       <div class="powered"><img src="/brand/orb.svg" alt="" width="22" height="22"> Powered by SportsVIA</div>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>
-    <nav class="obar glass" aria-label="Sections">${NAV.map((g) => { const first = navPages(g)[0][0]; return `<a href="#/${first}" class="${g === group ? 'on' : ''}" ${g === group ? 'aria-current="page"' : ''}>
+    <nav class="obar glass" aria-label="Sections"> ${NAV.map((g) => { return `<a href="${barHref(g)}" class="${g === group ? 'on' : ''}" ${g === group ? 'aria-current="page"' : ''}>
       <span class="obar-ic">${svg(g.icon, 22, 2.2)}${g.id === 'approvals' && waiting ? `<span class="badge-n">${waiting}</span>` : g.id === 'home' ? '<span class="badge-n inboxn" hidden></span>' : ''}</span><span>${g.label}</span></a>`; }).join('')}</nav>`;
   document.getElementById('themebtn').onclick = () => { setTheme(isLight() ? 'dark' : 'light'); render(); };
   bindSearch();
@@ -118,7 +120,6 @@ function shell(content, active) {
   // Unread notifications badge
   api(`/org/${encodeURIComponent(orgId)}/inbox`).then((r) => r.json()).then((n) => { if (n.unread) for (const b of document.querySelectorAll('.inboxn')) { b.textContent = n.unread > 9 ? '9+' : n.unread; b.hidden = false; } }).catch(() => {});
   // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view
-  root.querySelector('.subtabs a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `v${c.version}`; }).catch(() => {});
 }
 
@@ -151,7 +152,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
   try {
@@ -188,6 +189,7 @@ async function render() {
       const [settings, history] = await Promise.all([api(`/org/${encodeURIComponent(orgId)}/notifications`).then((r) => r.json()), api(`/org/${encodeURIComponent(orgId)}/reminders`).then((r) => r.json())]);
       return drawReminders(settings, history, members);
     }
+    if (page === 'manage') { shell('', page); return drawManage(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
@@ -206,6 +208,7 @@ const ICON = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>',
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>', sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', place: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
@@ -398,6 +401,10 @@ function drawOverview(members, approvals) {
         <span class="ob-word">${esc(c.pct !== null ? c.pct + '%' : '—')}</span><span class="ob-sub">compliant</span></span>
         <button type="button" class="orb-i" id="orbinfo" aria-label="What the orb’s colours mean">${svg('i', 15, 2.4)}</button></div>
       <div class="grow"><div class="ob-title">${esc(c.word)}</div><div class="ob-text">${esc(c.sub)}</div></div></section>`; })()}
+    ${(() => { const soon = expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length; return `<div class="quick-links phone-only">
+      <a class="glass ql" href="#/check"><span class="ql-ic">${svg('ok', 18, 2.4)}</span><span>Role check</span></a>
+      <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
+      <a class="glass ql" href="#/expiring"><span class="ql-ic">${svg('cal', 18, 2.2)}${soon ? `<span class="badge-n">${soon}</span>` : ''}</span><span>Expiring</span></a></div>`; })()}
     <div class="tiles">
       ${tile(cleared.length, 'Compliant', 'ok', '#/members')}
       ${tile(notCleared.length, 'Non-compliant', notCleared.length ? 'bad' : 'none', '#/members')}
@@ -416,6 +423,16 @@ function drawOverview(members, approvals) {
   for (const b of document.querySelectorAll('[data-place]')) b.onclick = () => { mfilter.place = b.dataset.place; mfilter.status = 'all'; location.hash = '#/members'; };
   document.getElementById('orbinfo')?.addEventListener('click', orbInfo);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
+}
+
+// ------------------------------------------------------------ Setup (phones): one page listing the setup pages
+function drawManage() {
+  const items = [['structure', 'place', 'Structure', 'Your sites, sports and clubs, their addresses and who looks after each'], ['roles', 'pack', 'Roles', 'Each role and the qualifications it needs'],
+    ['training', 'ok', 'Training', 'Inductions and training you record yourselves'], ['reminders', 'bell', 'Reminders', 'When people are reminded, and the reminder history'],
+    ...(isOrgAdmin() ? [['settings', 'sliders', 'Branding', 'Your logo and colour'], ['setup', 'home', 'Setup guide', 'The four steps to get going']] : [])];
+  document.querySelector('main').innerHTML = `<div class="page-head"><h1>Setup</h1></div>
+    <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
+      <div class="grow"><div class="title">${t}</div><div class="meta">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
 }
 
 // ------------------------------------------------------------ Overview: compliance by place
@@ -812,7 +829,7 @@ function drawMembers(members) {
     && (!mfilter.place || (() => { const ids = subtreeIds(mfilter.place); return (m.roles || []).some((r) => ids.has(r.unitId)) || (m.invitedTo || []).some((x) => ids.has(x.unitId)); })()));
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head"><h1>Members</h1><div class="head-btns"><button class="btn ghost" id="mexport">Export</button>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
+    <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/bluecard">Blue Cards</a><button class="btn ghost" id="mexport">Export</button>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
