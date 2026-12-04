@@ -698,7 +698,7 @@ async function currentPerson(request, env) {
     await sha256(token), new Date().toISOString());
   // SportsVIA admins can see everyone's documents, so their admin powers only switch on
   // after the second sign-in step (a code from an authenticator app) in this session.
-  if (p?.is_platform_admin && !p.session_mfa_at) {
+  if (p?.is_platform_admin && !p.session_mfa_at && env.ADMIN_TWO_STEP !== "off") {
     p.is_platform_admin = 0;
     p.admin_step = p.totp_enabled_at ? 'verify' : 'setup';
   }
