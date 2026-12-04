@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.14.1 · 4 December 2026
+- **Two-step sign-in for SportsVIA admins is back on.** Admin access needs a 6-digit code from an authenticator app each sign-in.
+- If the server's ID_SECRET setting is missing or too short (the likely reason setup failed before), admins are no longer locked out: they keep access and the Verification queue shows a red warning explaining how to fix it.
+
 ## v0.14.0 · 4 December 2026
 Adding a qualification is clearer, and you can update one with a new certificate.
 - **New add screen** in two numbered steps: attach your certificate (Take a photo, Choose a photo or Attach a file), then check the details. A checklist shows what's still needed, and Submit stays off until it's done.

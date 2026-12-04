@@ -1374,6 +1374,7 @@ async function viewAdmin() {
   const openNotices = notices.filter((n) => n.open);
   show(`
     ${topbar('Verification queue', '#/me')}
+    ${me.person.twoStepProblem ? `<div class="error"><strong>Two-step sign-in can’t start yet.</strong> The ID_SECRET setting in Cloudflare is missing or shorter than 20 characters, so admin access isn’t protected by a code. Set ID_SECRET (Workers → sportsvia → Settings → Variables and secrets, type Secret) to a long random value, then come back here to set up your authenticator. The Digital ID QR code needs it too.</div>` : ''}
     ${openNotices.length ? `<section class="glass card bc-notices"><h2>Blue Card notices (${openNotices.length})</h2>
       <p class="small muted" style="margin:0 0 8px">Recorded by organisations from Blue Card Services. Check the card on the <a href="${BC_CHECKER}" target="_blank" rel="noopener">validity checker</a>; if it’s cancelled, mark the record as not accepted.</p>
       ${openNotices.map((n) => `<div class="bc-n"><div class="grow"><div class="title">${esc(n.person.name)} · ${n.kind === 'suspended' ? 'Suspended' : 'Cancelled'}</div>

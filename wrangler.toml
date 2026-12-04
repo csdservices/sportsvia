@@ -27,8 +27,6 @@ bucket_name = "sportsvia-documents"
 APP_URL = "https://sportsvia.csdhello.workers.dev"
 AUTH_MODE = "pilot"
 ADMIN_EMAILS = "csdhello@gmail.com"
-# Two-step sign-in for SportsVIA admins. "off" turns it off (temporarily, 4 Dec 2026). Remove this line to turn it back on.
-ADMIN_TWO_STEP = "off"
 # Testers allowed in pilot mode, separated by commas.
 PILOT_EMAILS = "dippcal@gmail.com, bp_k@ymail.com"
 # MAIL_FROM = "SportsVIA <signin@yourdomain.com.au>"

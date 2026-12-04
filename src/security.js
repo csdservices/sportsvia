@@ -46,6 +46,9 @@ export async function checkTotp(secretBytes, code, now = Date.now()) {
   return false;
 }
 
+// Whether the server has the secret it needs to store authenticator keys
+export const secretReady = (env) => !!env.ID_SECRET && String(env.ID_SECRET).length >= 20;
+
 // The secret is stored encrypted (AES-GCM, key derived from ID_SECRET)
 async function aesKey(env) {
   if (!env.ID_SECRET || String(env.ID_SECRET).length < 20) throw new HttpError(500, 'Two-step sign-in isn’t set up yet (ID_SECRET is missing).');

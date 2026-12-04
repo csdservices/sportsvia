@@ -1210,3 +1210,20 @@ test('a new certificate updates the old one, which is kept as history', async ()
   assert.equal(me.records.find((r) => r.id === newId).replacesId, oldId);
   assert.equal(me.records.find((r) => r.id === newId).replacedBy, null);
 });
+
+test('without a usable ID_SECRET, admins keep access with a warning instead of being locked out', async () => {
+  const saved = env.ID_SECRET;
+  env.ADMIN_EMAILS = env.ADMIN_EMAILS + ',newadmin@example.com';
+  const a = await signIn('newadmin@example.com', 'Ned', 'Admin');
+  env.DB._raw.prepare("UPDATE people SET is_platform_admin = 1 WHERE email = 'newadmin@example.com'").run();
+  try {
+    env.ID_SECRET = 'short';
+    const me = await get('/api/me', a);
+    assert.equal(me.person.twoStepProblem, 'ID_SECRET');
+    assert.equal(me.person.isAdmin, true);
+    env.ID_SECRET = saved;
+    const me2 = await get('/api/me', a);
+    assert.equal(me2.person.adminStep, 'setup');
+    assert.equal(me2.person.isAdmin, false);
+  } finally { env.ID_SECRET = saved; }
+});

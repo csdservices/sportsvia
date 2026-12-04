@@ -16,7 +16,7 @@ import { renderVerifyPage } from './verify-page.js';
 import { notify, listNotifications, markRead } from './notify.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
-import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents } from './security.js';
+import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents, secretReady } from './security.js';
 
 const SESSION_COOKIE = 'sv_session';
 const SESSION_DAYS = 30;
@@ -710,8 +710,14 @@ async function currentPerson(request, env) {
   // SportsVIA admins can see everyone's documents, so their admin powers only switch on
   // after the second sign-in step (a code from an authenticator app) in this session.
   if (p?.is_platform_admin && !p.session_mfa_at && env.ADMIN_TWO_STEP !== "off") {
-    p.is_platform_admin = 0;
-    p.admin_step = p.totp_enabled_at ? 'verify' : 'setup';
+    if (!p.totp_enabled_at && !secretReady(env)) {
+      // The server can't store an authenticator key (ID_SECRET missing or too short), so setup can't work.
+      // Rather than lock every admin out, keep access and show a warning until it's fixed.
+      p.two_step_problem = 'ID_SECRET';
+    } else {
+      p.is_platform_admin = 0;
+      p.admin_step = p.totp_enabled_at ? 'verify' : 'setup';
+    }
   }
   return p;
 }
