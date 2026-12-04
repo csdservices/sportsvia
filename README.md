@@ -11,6 +11,8 @@ Built to run on Cloudflare (Workers + D1 database + R2 file storage) with **no o
 | `src/worker.js` | The server: sign-in, the API the app uses, and the public page a QR scan opens |
 | `src/verify-page.js` | That public verification page |
 | `src/report.js`, `src/pdf.js` | Organisation PDF reports, and the small PDF writer behind them |
+| `src/plans.js`, `src/accounts.js` | Self-serve sign-up: free trial, plans and prices, leaving and closing |
+| `public/start/` | Sign-up pages: start a free trial, choose a plan, or download your data and leave |
 | `public/` | The staff app (HTML, CSS, JavaScript), the QR code generator, and the organisation app in `public/org/` |
 | `migrations/` | Database structure (`0001`), GSA positions and qualifications (`0002`), organisations, memberships and approvals (`0003`) |
 | `data/gsa_requirements_seed.json` | GSA policy Part 1 as structured data; `npm run seed:sql` rebuilds migration `0002` from it |

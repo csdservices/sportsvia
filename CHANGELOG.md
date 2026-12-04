@@ -4,6 +4,17 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.20.0 · 4 December 2026
+**Self-serve sign-up: 14-day free trial, plans, and download-and-leave** at `/start/` (separate from the passport, portal and Control Centre; the website will link here later).
+- **Start a free trial**: sign in, enter your name and the organisation's name, agree, and you're the owner of a new organisation. The trial is the Basic plan for 14 days, up to **20 people** (linked or invited). No card. One running trial per person.
+- **Plans page** (`/start/#/plan?org=…`): trial days left, people linked with a role (what you'd pay for), trial places used, monthly or yearly prices with an estimate for your numbers. **Basic** can be chosen now; **Plus** and **Pro** show as coming soon; **Enterprise** is "talk to us". Payment isn't online yet: choosing a plan records it, and SportsVIA arranges billing.
+- **Download and leave**: one .zip with the compliance report PDF, Members and Qualifications spreadsheets, and the certificates (a folder per person). Leaving makes the portal read-only for 30 days, then it closes.
+- **When the trial ends without a plan** the portal is read-only for 30 days (view and download only), then closes. Choosing a plan during that time brings everything back.
+- **Closing**: everyone's link to the organisation ends and they're told; their passports and qualifications don't change. The organisation drops off their Me page.
+- **Reminders** to owners (email and bell) at 7 days left, 2 days left, and when the trial ends.
+- **Portal**: trial organisations see a bar with days left and "Choose a plan"; read-only organisations see when it closes. Organisations set up by SportsVIA (GSA, the demo, anything made in the Control Centre) are unchanged.
+- Prices are placeholders in `src/plans.js`: Basic $3.00 per member a month ($2.50 yearly), minimum $30 a month, plus GST.
+
 ## v0.19.3 · 4 December 2026
 - The status circle on Home is now called **the orb** in explainers ("What the orb's colours mean", "Tap the orb…").
 - The (i) is smaller and sits just outside the orb, not touching it. It's still easy to tap.

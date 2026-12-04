@@ -1,0 +1,81 @@
+// Self-serve sign-up: the 14-day free trial, plans and leaving.
+//
+// Organisations set up by SportsVIA (GSA, the demo, anything made in the
+// Control Centre) have no account_status and are not affected by any of this.
+// Organisations that sign up themselves at /start/ go through:
+//
+//   trial (14 days, up to 20 people)
+//     ├─ choose a plan ─────────────► active
+//     ├─ download and leave ────────► leaving (read-only for 30 days) ─► closed
+//     └─ trial ends, no choice ─────► read-only for 30 days ─────────────► closed
+//
+// "Read-only" is worked out from the dates, so nothing has to run for a trial to end.
+// Closing (ending everyone's link, so passports no longer show the organisation)
+// happens in the daily job: closeEndedAccounts.
+
+export const TRIAL_DAYS = 14;
+export const TRIAL_MEMBER_CAP = 20;
+export const READ_ONLY_DAYS = 30;
+
+// Prices in Australian dollars per active linked member, plus GST. Placeholders
+// until pricing is final: change them here and every screen follows.
+export const PLANS = [
+  { id: 'basic', name: 'Basic', available: true, monthly: 3.0, annual: 2.5, minimumMonthly: 30,
+    tagline: 'Qualifications and compliance',
+    features: ['Roles with required qualifications', 'Every certificate checked by SportsVIA', 'Approvals, reminders and expiry tracking', 'QLD Blue Card register', 'Compliance reports (PDF and spreadsheet)', 'Digital ID and Role check', 'Sites, sports and clubs with their own admins'] },
+  { id: 'plus', name: 'Plus', available: false, monthly: 4.5, annual: 3.75, minimumMonthly: 45,
+    tagline: 'Adds training and policies',
+    features: ['Everything in Basic', 'Compliance training for your people', 'Best-practice policy templates'] },
+  { id: 'pro', name: 'Pro', available: false, monthly: 6.0, annual: 5.0, minimumMonthly: 60,
+    tagline: 'Adds equipment and deeper reporting',
+    features: ['Everything in Plus', 'Equipment registers and inspections (QR codes)', 'Advanced reporting and insights'] },
+  { id: 'enterprise', name: 'Enterprise', available: false, contact: true,
+    tagline: 'For governing bodies and large groups',
+    features: ['Everything in Pro', 'Roll out across affiliated clubs', 'Integrations and single sign-on', 'Dedicated support and invoicing'] },
+];
+export const planById = (id) => PLANS.find((p) => p.id === id) || null;
+
+// Price for a number of members: per member, with the plan's monthly minimum.
+export function priceFor(plan, members, cycle = 'monthly') {
+  if (!plan || plan.contact) return null;
+  const rate = cycle === 'annual' ? plan.annual : plan.monthly;
+  const perMonth = Math.max(rate * members, plan.minimumMonthly);
+  return { rate, perMonth: round(perMonth), perYear: round(perMonth * 12), minimumApplies: rate * members < plan.minimumMonthly };
+}
+const round = (n) => Math.round(n * 100) / 100;
+
+const addDays = (iso, days) => new Date(new Date(iso).getTime() + days * 86400e3).toISOString();
+
+// Where an organisation's account stands right now.
+export function accountState(org, now = new Date()) {
+  const t = now.toISOString();
+  const s = org.account_status;
+  if (!s) return { kind: 'unmanaged' };
+  if (s === 'closed') return { kind: 'closed', closedAt: org.closed_at };
+  if (s === 'active') return { kind: 'active', plan: org.plan, cycle: org.billing_cycle || 'monthly', since: org.plan_chosen_at };
+  if (s === 'trial') {
+    if (t < org.trial_ends_at) {
+      const daysLeft = Math.max(1, Math.ceil((new Date(org.trial_ends_at) - now) / 86400e3));
+      return { kind: 'trial', trialEndsAt: org.trial_ends_at, daysLeft, memberCap: TRIAL_MEMBER_CAP };
+    }
+    const until = addDays(org.trial_ends_at, READ_ONLY_DAYS);
+    return t < until ? { kind: 'read_only', reason: 'trial_ended', trialEndsAt: org.trial_ends_at, readOnlyUntil: until } : { kind: 'closed', due: true };
+  }
+  if (s === 'leaving') {
+    return t < org.read_only_until ? { kind: 'read_only', reason: 'leaving', readOnlyUntil: org.read_only_until } : { kind: 'closed', due: true };
+  }
+  return { kind: 'unmanaged' };
+}
+
+// What the apps get to see (no internal fields)
+export function publicAccount(org, now = new Date()) {
+  const a = accountState(org, now);
+  if (a.kind === 'unmanaged') return null;
+  return { ...a, due: undefined, planName: a.plan ? planById(a.plan)?.name || a.plan : undefined };
+}
+
+// Columns for a new trial organisation
+export function trialColumns(personId, now = new Date()) {
+  return { account_status: 'trial', trial_ends_at: addDays(now.toISOString(), TRIAL_DAYS), signup_by: personId };
+}
+export { addDays };

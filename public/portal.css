@@ -355,3 +355,9 @@ textarea { width: 100%; font: inherit; font-size: 13px; border-radius: 12px; pad
 
 /* SportsVIA staff looking at an organisation's portal */
 .support-bar { flex: 1 1 100%; width: 100%; padding: 10px 16px; border-radius: 16px; background: linear-gradient(90deg, #f2b632, #ffd66b); color: #2a1c00; font-size: 13px; font-weight: 600; }
+
+/* Self-serve organisations: free trial / read-only bar (see /start/) */
+.trial-bar { flex: 1 1 100%; width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; border-radius: 16px; background: rgba(200, 245, 90, 0.14); border: 1px solid rgba(200, 245, 90, 0.45); color: var(--text); font-size: 13px; }
+.trial-bar a { font-weight: 800; color: #c8f55a; white-space: nowrap; }
+.trial-bar.ended { background: linear-gradient(90deg, #f2b632, #ffd66b); border-color: transparent; color: #2a1c00; }
+.trial-bar.ended a { color: #2a1c00; text-decoration: underline; }

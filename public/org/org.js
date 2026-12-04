@@ -86,6 +86,15 @@ function shell(content, active) {
     </aside>
     <main class="content">${content}</main>`;
   if (o.support) root.insertAdjacentHTML('afterbegin', `<div class="support-bar" role="status"><b>SportsVIA support view</b> · read-only · you see what ${esc(o.name)}’s owners see, and opening it is logged</div>`);
+  // Self-serve organisations only: the free trial, or read-only after it (organisations set up by SportsVIA have no account here)
+  const ac = o.account;
+  if (ac && !o.support && (ac.kind === 'trial' || ac.kind === 'read_only')) {
+    const plan = `/start/#/plan?org=${encodeURIComponent(o.id)}`;
+    const until = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', timeZone: 'Australia/Brisbane' });
+    root.insertAdjacentHTML('afterbegin', ac.kind === 'trial'
+      ? `<div class="trial-bar" role="status"><span><b>Free trial</b> · ${ac.daysLeft} day${ac.daysLeft === 1 ? '' : 's'} left · up to ${ac.memberCap} people</span><a href="${plan}">Choose a plan</a></div>`
+      : `<div class="trial-bar ended" role="status"><span><b>${ac.reason === 'leaving' ? 'Leaving SportsVIA' : 'Your free trial has ended'}</b> · read-only until ${esc(until(ac.readOnlyUntil))}</span><a href="${plan}">${ac.reason === 'leaving' ? 'Download your data' : 'Choose a plan'}</a></div>`);
+  }
   // Unread notifications badge
   api(`/org/${encodeURIComponent(orgId)}/inbox`).then((r) => r.json()).then((n) => { const b = document.getElementById('inboxn'); if (b && n.unread) { b.textContent = n.unread > 9 ? '9+' : n.unread; b.hidden = false; } }).catch(() => {});
   // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view
