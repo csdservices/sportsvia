@@ -229,6 +229,7 @@ async function render() {
     switch (parts[0]) {
       case undefined: return viewHome();
       case 'id': return viewId();
+      case 'org': return viewMyOrg();
       case 'quals': return viewQuals();
       case 'qual': return viewRecord(parts[1]);
       case 'add': return params.get('wwcc') ? viewWwcc() : viewAdd(params.get('type'), params.get('replaces'));
@@ -506,7 +507,8 @@ function homeHeader(active) {
       <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
     </div>
     <nav class="seg" aria-label="Home views">
-      <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>Status</a>
+ <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>Status</a>
+      ${s.organisations.length ? `<a href="#/org" class="${active === 'org' ? 'on' : ''}" ${active === 'org' ? 'aria-current="page"' : ''}>${s.organisations.length > 1 ? 'Organisations' : 'Organisation'}${orgPending(s) ? `<span class="seg-n">${orgPending(s)}</span>` : ''}</a>` : ''}
       <a href="#/id" class="${active === 'id' ? 'on' : ''}" ${active === 'id' ? 'aria-current="page"' : ''}>${icon('qr', 15, 2.2)} Digital ID</a>
     </nav>`;
 }
@@ -780,6 +782,41 @@ function viewChecks() {
     ${done.length ? `<section class="glass card"><h2>Done</h2><ul class="list">${done.map(item).join('')}</ul></section>` : ''}
   `);
 }
+// ------------------------------------------------------------ My organisation (Home tab): compliance work there
+const orgPending = (s) => (s.checks || []).filter((c) => !c.done).length + (s.documents || []).filter((d) => d.mustRead && !d.readAt).length;
+function viewMyOrg() {
+  const s = me;
+  if (!s.organisations.length) return go('#/');
+  const logo = (org) => (org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-lg">` : `<span class="org-logo-lg mono">${esc(org.orgName.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`);
+  const block = (org) => {
+    const checks = (s.checks || []).filter((c) => c.orgId === org.orgId), docs = (s.documents || []).filter((d) => d.orgId === org.orgId);
+    const due = checks.filter((c) => !c.done), toRead = docs.filter((d) => d.mustRead && !d.readAt);
+    const roles = org.roles.filter((r) => !r.ended);
+    const todo = [
+      ...due.map((c) => `<li><a class="row" href="#/check/${esc(c.id)}"><span class="todo-ic">${icon('clip', 18)}</span><div class="grow"><div class="title">Check ${esc(c.name)}</div><div class="meta">${esc(c.due)}${c.place ? ` · ${esc(c.place)}` : ''}</div></div>${icon('chev', 18)}</a></li>`),
+      ...toRead.map((d) => `<li><a class="row" href="#/doc/${esc(d.id)}"><span class="todo-ic">${icon('doc', 18)}</span><div class="grow"><div class="title">Read ${esc(d.title)}</div><div class="meta">${esc(d.categoryWord)} · confirm you’ve read it</div></div>${icon('chev', 18)}</a></li>`),
+    ];
+    return `<section class="glass card org-card" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
+      <div class="org-head">${logo(org)}<div class="grow"><h2 style="margin:0">${esc(org.orgName)}</h2><div class="meta">${todo.length ? `${todo.length} thing${todo.length === 1 ? '' : 's'} to do` : 'Nothing pending'}</div></div></div>
+      <div class="label" style="margin-top:14px">To do</div>
+      ${todo.length ? `<ul class="list">${todo.join('')}</ul>` : `<div class="all-done">${dot('ok')}<span>You’re up to date with ${esc(org.orgName)}.</span></div>`}
+      <div class="label" style="margin-top:16px">Your roles</div>
+      ${roles.map((r) => { const [t, l] = rolePill(r); return `<div class="row" style="border:none;padding:8px 0"><div class="grow"><div class="title">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
+      <div class="org-links">
+        ${checks.length ? `<a href="#/checks">${icon('clip', 16)} Equipment checks<span class="meta">${checks.length - due.length} of ${checks.length} done</span></a>` : ''}
+        ${docs.length ? `<a href="#/docs">${icon('doc', 16)} Policies and documents<span class="meta">${docs.length}</span></a>` : ''}
+        <a href="#/orgs">${icon('link', 16)} Your link and what they can see</a>
+      </div>
+    </section>`;
+  };
+  show(`
+    ${homeHeader('org')}
+    ${s.invitations.map(invitationCard).join('')}
+    ${s.organisations.map(block).join('')}
+  `);
+  bindInvitations();
+}
+
 // ------------------------------------------------------------ policies and documents
 const docToRead = (d) => d.mustRead && !d.readAt;
 const DOC_ORDER = ['policy', 'procedure', 'form', 'guide', 'other'];

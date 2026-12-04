@@ -641,3 +641,13 @@ a.avatar-link:active { transform: scale(0.95); }
 .home-top .bell svg { width: 18px; height: 18px; }
 .home-top .bell::before { content: ''; position: absolute; inset: -4px; }
 .home-top .bell { position: relative; }
+/* Home: the Organisation tab (v0.28) */
+.seg a { position: relative; white-space: nowrap; }
+.seg-n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #c8f55a; color: #0b1a10; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+.todo-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: rgba(200,245,90,.14); color: var(--ok-text); margin-right: 10px; }
+.all-done { display: flex; gap: 10px; align-items: center; padding: 10px 0 2px; font-weight: 700; font-size: 14px; }
+.org-links { display: flex; flex-direction: column; margin-top: 12px; border-top: 1px solid var(--line); }
+.org-links a { display: flex; gap: 10px; align-items: center; padding: 12px 0; color: var(--text); font-weight: 700; font-size: 14px; border-bottom: 1px solid var(--line); }
+.org-links a:last-child { border-bottom: 0; }
+.org-links .meta { margin-left: auto; font-weight: 600; }
+.seg a { font-size: 13.5px; gap: 5px; padding: 0 6px; min-width: 0; } .seg a svg { flex: none; } .seg-n { min-width: 17px; height: 17px; line-height: 17px; font-size: 10.5px; }

@@ -514,6 +514,32 @@ async function drawBilling() {
   };
 }
 
+// A person's compliance work here: the site inspections switch, checks due, documents to read
+async function drawPersonWork(m) {
+  const box = document.getElementById('pwork'); if (!box) return;
+  let w;
+  try { w = await (await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/work`)).json(); } catch { box.innerHTML = '<p class="muted small" style="margin:0">Couldn’t load this.</p>'; return; }
+  const first = (m.name || '').split(' ')[0] || 'They';
+  const due = w.checks.filter((c) => !c.done), toRead = w.documents.filter((d) => d.mustRead && !d.readAt), read = w.documents.filter((d) => d.mustRead && d.readAt);
+  box.innerHTML = `
+    <div class="work-switch"><div class="grow"><b>Site inspections</b><div class="meta">${w.inspections ? `${esc(first)} gets the equipment checks they’re responsible for.` : `Switched off: ${esc(first)} doesn’t get equipment checks.`}</div></div>
+      ${canManage() ? `<input type="checkbox" class="switch" id="winsp" aria-label="Site inspections" ${w.inspections ? 'checked' : ''}>` : pill(w.inspections ? 'ok' : 'none', w.inspections ? 'On' : 'Off')}</div>
+    ${w.inspections ? `<div class="label" style="margin-top:14px">Equipment checks</div>
+      <ul class="reqs">${w.checks.map((c) => `<li><span class="dot ${c.done ? (c.done.flags ? 'bad' : 'ok') : 'warn'}"></span><span class="grow">${esc(c.name)}</span><span class="meta">${c.done ? `${c.done.flags ? 'problem reported' : 'checked'} by ${esc(c.done.by === 'You' ? first : c.done.by)}` : esc(c.due)}</span></li>`).join('') || '<li class="muted small">None assigned to them.</li>'}</ul>` : ''}
+    <div class="label" style="margin-top:14px">Policies and documents</div>
+    <ul class="reqs">${[...toRead, ...read].map((d) => `<li><span class="dot ${d.readAt ? 'ok' : 'warn'}"></span><span class="grow">${esc(d.title)}</span><span class="meta">${d.readAt ? `read ${dmy(d.readAt)}` : 'not read yet'}</span></li>`).join('') || '<li class="muted small">Nothing they need to read.</li>'}</ul>
+    ${due.length || toRead.length ? `<div class="work-sum">${[due.length ? `${due.length} check${due.length === 1 ? '' : 's'} due` : '', toRead.length ? `${toRead.length} document${toRead.length === 1 ? '' : 's'} to read` : ''].filter(Boolean).join(' · ')}</div>` : ''}`;
+  const sw = document.getElementById('winsp');
+  if (sw) sw.onchange = async () => {
+    sw.disabled = true;
+    try { await api(`/org/${encodeURIComponent(orgId)}/members/inspections`, { method: 'POST', body: JSON.stringify({ ids: [m.membershipId], enabled: sw.checked }) }); }
+    catch (e) { sw.checked = !sw.checked; sw.disabled = false; return flash(e.message, 'bad'); }
+    m.inspections = sw.checked; delete cache.members;
+    flash(sw.checked ? 'Site inspections switched on' : 'Site inspections switched off', sw.checked ? 'ok' : 'none');
+    drawPersonWork(m);
+  };
+}
+
 // ------------------------------------------------------------ Compliance (phones): inspections, documents, reports
 function drawComplianceHub() {
   const probs = cache.equipment?.problems.length || 0;
@@ -1181,13 +1207,13 @@ function drawMembers(members) {
       ${cache.units?.units.length ? `<select id="mplace" aria-label="Place"><option value="">All places</option>${(cache.units.units).filter((u) => !u.archived).sort((a, b) => a.path.localeCompare(b.path)).map((u) => `<option value="${esc(u.id)}" ${mfilter.place === u.id ? 'selected' : ''}>${esc(u.path)}</option>`).join('')}</select>` : ''}
     </div>
     ${canManage() ? `<div class="bulkbar glass mbulk" id="mbulk" hidden><span class="bn"></span><span class="grow"></span>
-      <button class="btn ghost sm" id="bclear">Clear</button><button class="btn sm" id="bremind">Send reminder</button><button class="btn sm" id="brole">Add a role</button><button class="btn sm" id="bend">End a role</button>
+      <button class="btn ghost sm" id="bclear">Clear</button><button class="btn sm" id="bremind">Send reminder</button><button class="btn sm" id="brole">Add a role</button><button class="btn sm" id="bend">End a role</button><button class="btn sm ghost" id="binsp">Site inspections…</button>
       ${isOrgAdmin() ? '<button class="btn sm danger" id="bremove">Remove</button>' : ''}</div>` : ''}
     <section class="glass panel" style="padding:6px 8px">
       <table class="otable mtable"><thead><tr>${canManage() ? `<th class="msel-cell"><input type="checkbox" id="mselall" aria-label="Select everyone shown"></th>` : ''}<th>Name</th><th>Roles</th><th>Compliance</th><th class="hide-sm">Contact</th></tr></thead><tbody>
       ${list.map((m) => {
         const [tone, label] = memberPill(m);
-        return `<tr data-m="${esc(m.membershipId)}" tabindex="0">${canManage() ? `<td class="msel-cell"><input type="checkbox" class="msel" value="${esc(m.membershipId)}" ${msel.has(m.membershipId) ? 'checked' : ''} aria-label="Select ${esc(m.name || m.email)}"></td>` : ''}<td class="c-name"><div class="title">${esc(m.name || m.email)}</div>${m.publicId ? `<div class="meta">${esc(m.publicId)}</div>` : ''}</td>
+        return `<tr data-m="${esc(m.membershipId)}" tabindex="0">${canManage() ? `<td class="msel-cell"><input type="checkbox" class="msel" value="${esc(m.membershipId)}" ${msel.has(m.membershipId) ? 'checked' : ''} aria-label="Select ${esc(m.name || m.email)}"></td>` : ''}<td class="c-name"><div class="title">${esc(m.name || m.email)}</div>${m.publicId || (m.status === 'active' && m.inspections === false) ? `<div class="meta">${esc(m.publicId || '')}${m.status === 'active' && m.inspections === false ? ' · <span class="insp-off">inspections off</span>' : ''}</div>` : ''}</td>
           <td class="c-roles">${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl">${orb(roleTone(r)[0], 14)}<span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
           <td class="c-comp">${orbLabel(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
       }).join('') || `<tr><td colspan="5" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
@@ -1474,6 +1500,7 @@ function drawPerson(m, ap) {
         const has = ['met', 'expiring', 'grace', 'provisional'].includes(q.result);
         return `<li><span class="dot ${has ? 'ok' : ''}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${has ? 'has it' : q.result === 'pending' ? 'being checked' : 'not held'}</span></li>`;
       }).join('')}</ul>` : ''}</section>`).join('') || '<section class="glass panel"><p class="muted small" style="margin:0">No role assigned.</p></section>'}
+    ${m.status === 'active' ? `<h2 class="sect">Compliance work</h2><section class="glass panel" id="pwork"><p class="muted small" style="margin:0">Loading…</p></section>` : ''}
     <h2 class="sect">Qualifications shared with you</h2>
     <section class="glass panel"><ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? (r.source === 'organisation' ? 'completed ' : 'obtained ') + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span></span>
       <span class="stack">${r.source === 'organisation' ? pill('ok', 'Staff training · recorded by you') : `${pill(r.sportsviaStatus === 'verified' ? 'ok' : r.sportsviaStatus === 'provisional' ? 'warn' : r.sportsviaStatus === 'rejected' ? 'bad' : 'info', 'SportsVIA: ' + ({ submitted: 'checking', verified: 'verified', provisional: 'provisional', rejected: 'not accepted', withdrawn: 'withdrawn' }[r.sportsviaStatus] || r.sportsviaStatus))}
@@ -1492,6 +1519,7 @@ function drawPerson(m, ap) {
     loadHistory(m.membershipId, document.getElementById('remhist'));
   });
   document.getElementById('paddrole')?.addEventListener('click', () => addRoleForm([m]));
+  if (m.status === 'active') drawPersonWork(m);
   document.getElementById('pend')?.addEventListener('click', async () => {
     const linked = m.roles.some((r) => r.requirements.some((q) => q.blueCard?.linkedOn));
     if (!(await confirmBox(`Remove ${m.name}?`, 'Their roles end today and you won’t see anything new. You keep what you’ve already reviewed for 7 years, for your records.'
@@ -1553,6 +1581,18 @@ function bindBulk(members) {
       try { await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/remind`, { method: 'POST', body: '{}' }); ok++; } catch {}
     }
     flash(`${ok} reminder${ok === 1 ? '' : 's'} sent`); b.disabled = false; b.textContent = 'Send reminder';
+  };
+  bar.querySelector('#binsp').onclick = async () => {
+    const ps = people().filter((m) => m.status === 'active');
+    if (!ps.length) return flash('Choose people who’ve accepted their invitation', 'bad');
+    const d = modal(`<div class="meta">${ps.length} ${ps.length === 1 ? 'person' : 'people'}</div><h2>Site inspections</h2>
+      <p class="small muted">Switched on, people get the equipment checks they’re responsible for in their passport. Switched off, they don’t.</p>
+      <div class="row-btns" style="justify-content:flex-start"><button class="btn" data-on="1">Switch on</button><button class="btn ghost" data-on="0">Switch off</button></div>`);
+    for (const b of d.querySelectorAll('[data-on]')) b.onclick = async () => {
+      try { await api(`/org/${encodeURIComponent(orgId)}/members/inspections`, { method: 'POST', body: JSON.stringify({ ids: ps.map((m) => m.membershipId), enabled: b.dataset.on === '1' }) }); }
+      catch (e) { return flash(e.message, 'bad'); }
+      flash(`Site inspections switched ${b.dataset.on === '1' ? 'on' : 'off'} for ${ps.length} ${ps.length === 1 ? 'person' : 'people'}`); msel.clear(); fresh(); render();
+    };
   };
   bar.querySelector('#brole').onclick = () => {
     const ps = people().filter((m) => m.status === 'active');

@@ -1264,7 +1264,7 @@ async function orgApi(request, env, person, orgId, p) {
     const bulk = await loadPeopleBulk(db, mems.filter((x) => x.status === 'active').map((x) => x.person_id), today);
     const out = [];
     for (const mem of mems) {
-      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: (mem.person_id ? `${mem.given_name || ''} ${mem.family_name || ''}`.trim() : '') || mem.invited_name || null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null, since: mem.responded_at || null, invitedAt: mem.invited_at || null };
+      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: (mem.person_id ? `${mem.given_name || ''} ${mem.family_name || ''}`.trim() : '') || mem.invited_name || null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null, since: mem.responded_at || null, invitedAt: mem.invited_at || null, inspections: mem.inspections_enabled !== 0 };
       if (mem.status !== 'active') {
         out.push({ ...base, invitedTo: proposals(mem).map((x) => ({ positionName: positionNames[x.positionId] || x.positionId, unitId: x.unitId, place: x.unitId ? unitPath(units, x.unitId) : null })) });
         continue;
@@ -1745,6 +1745,33 @@ async function orgApi(request, env, person, orgId, p) {
     await run(db, 'UPDATE organisations SET notify_frequency = ?, notify_weekday = ?, notify_expiring = ? WHERE id = ?', body.frequency, weekday, body.includeExpiring ? 1 : 0, orgId);
     await audit(db, person.id, 'org_notifications', 'organisation', orgId, { frequency: body.frequency, weekday, includeExpiring: !!body.includeExpiring });
     return json({ ok: true });
+  }
+  // Site inspections switched on or off for people (one or many)
+  if (p === '/members/inspections' && m === 'POST') {
+    needManage();
+    const body = await request.json().catch(() => ({}));
+    const inScope = await scopeSet();
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => !inScope || inScope.has(id)).slice(0, 500);
+    if (!ids.length) throw new HttpError(400, 'Choose people');
+    await run(db, `UPDATE memberships SET inspections_enabled = ? WHERE org_id = ? AND id IN (${ids.map(() => '?').join(',')})`, body.enabled ? 1 : 0, orgId, ...ids);
+    await audit(db, person.id, body.enabled ? 'inspections_on' : 'inspections_off', 'organisation', orgId, { count: ids.length });
+    return json({ ok: true, count: ids.length });
+  }
+  // One person's compliance work here: equipment checks due and documents to read
+  const workOne = p.match(/^\/members\/([^/]+)\/work$/);
+  if (workOne && m === 'GET') {
+    await needMember(workOne[1]);
+    const mem = await first(db, 'SELECT id, person_id, inspections_enabled FROM memberships WHERE id = ? AND org_id = ?', workOne[1], orgId);
+    if (!mem?.person_id) return json({ inspections: mem?.inspections_enabled !== 0, checks: [], documents: [], recent: [] });
+    const [checks, documents, recent] = await Promise.all([
+      checksFor(db, mem.person_id).then((l) => l.filter((c) => c.orgId === orgId)),
+      documentsFor(db, mem.person_id).then((l) => l.filter((d) => d.orgId === orgId)),
+      all(db, `SELECT i.id, i.submitted_at, i.flags, i.resolved_at, e.name FROM inspections i JOIN equipment e ON e.id = i.equipment_id WHERE i.org_id = ? AND i.person_id = ? ORDER BY i.submitted_at DESC LIMIT 10`, orgId, mem.person_id),
+    ]);
+    return json({ inspections: mem.inspections_enabled !== 0,
+      checks: checks.map((c) => ({ id: c.id, name: c.name, due: c.due, done: c.done })),
+      documents: documents.map((d) => ({ id: d.id, title: d.title, mustRead: d.mustRead, readAt: d.readAt })),
+      recent: recent.map((r) => ({ id: r.id, name: r.name, at: r.submitted_at, flags: r.flags, resolved: !!r.resolved_at })) });
   }
   // "Send reminder": one person, or everyone who isn't compliant (in this admin's part)
   const remindOne = p.match(/^\/members\/([^/]+)\/remind$/);

@@ -76,6 +76,19 @@ test('only the responsible staff see the check, and the morning job tells them',
   assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'check_due' AND title LIKE '%Defibrillator%'"));
 });
 
+test('site inspections can be switched off and on for a person', async () => {
+  const lee = row("SELECT id FROM memberships WHERE email = 'lee@pool.test'").id;
+  assert.equal((await post(`/api/org/${orgId}/members/inspections`, staff, { ids: [lee], enabled: false })).status, 403);
+  assert.equal((await post(`/api/org/${orgId}/members/inspections`, owner, { ids: [lee], enabled: false })).status, 200);
+  assert.equal((await get('/api/me', staff)).checks.length, 0);
+  assert.equal((await get(`/api/org/${orgId}/members/${lee}/work`, owner)).inspections, false);
+  assert.equal((await get(`/api/org/${orgId}/members`, owner)).find((x) => x.membershipId === lee).inspections, false);
+  await post(`/api/org/${orgId}/members/inspections`, owner, { ids: [lee], enabled: true });
+  const work = await get(`/api/org/${orgId}/members/${lee}/work`, owner);
+  assert.equal(work.inspections, true);
+  assert.equal(work.checks.length, 1);
+});
+
 test('a wrong answer needs a note, flags the inspection and tells the admins', async () => {
   const form = (answers, note) => { const f = new FormData(); f.set('answers', JSON.stringify(answers)); if (note) f.set('note', note); return f; };
   const check = await get(`/api/me/checks/${eqId}`, staff);

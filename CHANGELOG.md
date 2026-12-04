@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.28.0 — 2026-12-05
+- Passport Home has an **Organisation** tab (between Status and Digital ID, with a count): for each organisation, what's pending there (equipment checks to do, documents to read and confirm), your roles, and links to all checks, documents and your link.
+- Organisation portal: each person's page has **Compliance work**: a **Site inspections** on/off switch, their equipment checks (due or done) and which documents they have or haven't read.
+- Members: select people → **Site inspections…** → switch on or off for all of them. People with it off show "inspections off". Switched off, a person gets no equipment checks (on by default).
+
 ## 0.27.1 — 2026-12-05
 - Passport Home: the shield button for SportsVIA staff is gone (the Control Centre is on Me); your name is bigger and the photo larger; the bell is smaller (still easy to tap).
 

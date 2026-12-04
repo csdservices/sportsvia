@@ -62,8 +62,9 @@ export function isAssigned(e, units, membershipId, appts) {
 // ---------------------------------------------------------------- staff side (the passport)
 // Every check this person is responsible for, with whether it's been done this period
 export async function checksFor(db, personId, day = todayBrisbane()) {
+  // Only links where the organisation has site inspections switched on for this person
   const mems = await all(db, `SELECT ms.id, ms.org_id, o.name AS org_name FROM memberships ms JOIN organisations o ON o.id = ms.org_id
-    WHERE ms.person_id = ? AND ms.status = 'active' AND (o.account_status IS NULL OR o.account_status != 'closed')`, personId);
+    WHERE ms.person_id = ? AND ms.status = 'active' AND ms.inspections_enabled = 1 AND (o.account_status IS NULL OR o.account_status != 'closed')`, personId);
   if (!mems.length) return [];
   const orgIds = [...new Set(mems.map((m) => m.org_id))];
   const marks = orgIds.map(() => '?').join(',');
