@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.27.1 — 2026-12-05
+- Passport Home: the shield button for SportsVIA staff is gone (the Control Centre is on Me); your name is bigger and the photo larger; the bell is smaller (still easy to tap).
+
 ## 0.27.0 — 2026-12-05
 **Policies and documents** (for the pilot; later to sit in plans and access levels):
 - Organisation portal → **Compliance → Documents**: upload policies, procedures, forms and guides (PDF, Word, Excel, PowerPoint, images or text, up to 10 MB), with a title, type, short description, place, who sees it (roles, or everyone with a role there), an optional review date, and "Ask staff to confirm they've read it".

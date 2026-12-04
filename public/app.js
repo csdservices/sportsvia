@@ -500,10 +500,9 @@ function plusSheet() {
 // Top of the Home tab: greeting plus the Status / Digital ID switch
 function homeHeader(active) {
   const s = me;
-  return `<div class="topbar">
+  return `<div class="topbar home-top">
       <a class="avatar avatar-link" href="#/me" aria-label="My details">${faceHtml(s.person)}</a>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
-      ${s.person.isAdmin || s.person.adminStep ? `<a class="icon-btn" href="#/admin" aria-label="SportsVIA admin">${icon('shield')}</a>` : ''}
       <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
     </div>
     <nav class="seg" aria-label="Home views">
