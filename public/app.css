@@ -526,3 +526,13 @@ a.avatar-link:active { transform: scale(0.95); }
 .login-hero .logo-orb { width: 84px; height: 84px; display: block; margin: 0 auto 14px; filter: drop-shadow(0 12px 28px rgba(184, 242, 58, 0.35)); }
 .pass-head .brand { display: flex; align-items: center; gap: 8px; }
 .pass-head .brand-orb { width: 26px; height: 26px; flex: none; }
+
+/* Me: your details in the top card */
+.me-card { display: flex; gap: 14px; align-items: flex-start; position: relative; }
+.me-edit { position: absolute; top: 10px; right: 14px; min-height: 44px; padding: 0 6px; }
+.me-card > div { padding-right: 44px; }
+.me-contact { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 4px; min-width: 0; }
+.me-contact span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-contact svg { flex: none; opacity: 0.8; }
+.readonly-val { margin-top: 6px; padding: 12px 14px; border-radius: 14px; background: rgba(var(--tint), 0.05); border: 1.5px dashed var(--line); color: var(--muted); font-size: 15px; }
+.me-card[hidden] { display: none; }

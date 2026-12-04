@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.19.1 · 4 December 2026
+- **Me**: your email and mobile now sit in the top card with an **Edit** button. Editing swaps that card for the form in place (first name, last name, mobile; email shown as read-only, since it's how you sign in). The separate "Your details" section is gone.
+
 ## v0.19.0 · 4 December 2026
 **The SportsVIA orb is the logo** (direction 1): the lime status circle with a tick.
 - Used as the app icon on phones' home screens (iPhone and Android), the browser tab icon, on the sign-in screen, on the Digital ID card, for "Powered by SportsVIA" in organisation portals, in the Control Centre, on the public ID-check page and at the top of emails.

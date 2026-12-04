@@ -34,6 +34,8 @@ async function api(path, opts = {}) {
 const go = (hash) => { if (location.hash !== hash) location.hash = hash; else render(); };
 
 const I = {
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bang: '<path d="M12 7v6M12 17h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', dots: '<path d="M8 12h.01M12 12h.01M16 12h.01"/>',
@@ -1142,29 +1144,25 @@ function viewProfile() {
   const p = me.person;
   show(`
     <div class="topbar"><h1 style="text-align:left;font-size:24px;font-weight:800">Me</h1></div>
-    <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
-      <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
-        <div class="role-badges" id="myroles">${myRoleBadges([])}</div></div></section>
-    ${p.isAdmin || p.adminStep ? `<div class="label" style="margin:18px 4px 0">SportsVIA staff</div>
-      <a class="portal-btn god" href="#/admin"><span class="portal-ic god-ic">SV</span>
-        <div class="grow"><div class="t">Control Centre</div><div class="s">${p.adminStep ? 'Enter your two-step code to open it' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 20)}</a>` : ''}
-    <div id="portalbtn"></div>
-    <section class="glass card" id="details">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Your details</h2><button class="link-btn" id="editname">Edit</button></div>
-      <ul class="list">
-        <li class="row"><div class="grow"><div class="meta">Name</div><div class="title">${esc(p.givenName)} ${esc(p.familyName)}</div></div></li>
-        <li class="row"><div class="grow"><div class="meta">Mobile</div><div class="title">${p.phone ? esc(p.phone) : '<span class="muted">Not added</span>'}</div></div></li>
-        <li class="row"><div class="grow"><div class="meta">Email (used to sign in)</div><div class="title">${esc(p.email)}</div></div></li>
-      </ul>
-    </section>
+    <section class="glass card me-card" id="details"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
+      <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
+        <div class="me-contact">${icon('mail', 14, 2.2)}<span>${esc(p.email)}</span></div>
+        <div class="me-contact">${icon('phone', 14, 2.2)}${p.phone ? `<span>${esc(p.phone)}</span>` : '<span class="muted">No mobile added</span>'}</div>
+        <div class="role-badges" id="myroles">${myRoleBadges([])}</div></div>
+      <button class="link-btn me-edit" id="editname" aria-label="Edit your details">Edit</button></section>
     <form class="glass card" id="namef" hidden>
       <h2>Edit your details</h2>
       <div class="two"><label class="field">First name<input name="g" required autocomplete="given-name" value="${esc(p.givenName)}"></label>
       <label class="field">Last name<input name="f" required autocomplete="family-name" value="${esc(p.familyName)}"></label></div>
       <label class="field">Mobile <span class="hint">optional</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0412 345 678" value="${esc(p.phone || '')}"></label>
+      <div class="field"><span>Email <span class="hint">used to sign in</span></span><div class="readonly-val">${esc(p.email)}</div></div>
       <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your mobile number so they can contact you.</p>
       <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
     </form>
+    ${p.isAdmin || p.adminStep ? `<div class="label" style="margin:18px 4px 0">SportsVIA staff</div>
+      <a class="portal-btn god" href="#/admin"><span class="portal-ic god-ic">SV</span>
+        <div class="grow"><div class="t">Control Centre</div><div class="s">${p.adminStep ? 'Enter your two-step code to open it' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 20)}</a>` : ''}
+    <div id="portalbtn"></div>
     <section class="glass card"><h2>Appearance</h2>
       <label class="switch-row"><div class="grow"><div class="title">Dark mode</div><div class="meta">Turn off for a light background. Saved on this device.</div></div>
         <input type="checkbox" class="switch" id="darksw" ${document.documentElement.dataset.theme === 'light' ? '' : 'checked'} aria-label="Dark mode"></label>
