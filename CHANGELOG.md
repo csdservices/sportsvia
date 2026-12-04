@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.24.0 — 2026-12-05
+- Organisation portal menu in five groups: Home (Overview, Role check, Notifications, Expiring), Approvals, People (Members, Blue Cards), Reports and Setup (Structure, Roles, Training, Reminders, Branding). On phones it's a bar along the bottom, with the group's pages as tabs at the top; the approvals count shows on the bar.
+- Search (press / on a computer): finds people, roles, places and pages, with each person's orb and roles. Choosing a place opens Members filtered to that place.
+- "By place" on Overview: an orb and % compliant for each site, sport and club, worst first. Tap one to see its people.
+- Review from To do: "Review" opens the person's waiting qualifications in a side sheet, to approve or reply without leaving Overview.
+- Light mode for the organisation portal and the Control Centre (sun/moon button beside the name). It shares the setting with the passport on that device, and organisation brand colours are adjusted to stay readable.
+
 ## 0.23.0 — 2026-12-04
 - Reports page redesigned: the compliance report is up front with the organisation's orb and percentage, then cards for the evidence pack, expiry outlook and member list, a "Recent reports" list (who made what, when), and the evidence pack builder below.
 - Both PDFs (compliance report and evidence pack) now have the SportsVIA look: a dark green header with the orb and wordmark, lime accents, rounded summary cards, orbs for every status and page numbers on every page.

@@ -52,10 +52,11 @@ const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? 
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const mix = (c, w, t) => c.map((v, i) => Math.round(v + (w[i] - v) * t));
 const hex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+const isLight = () => document.documentElement.dataset.theme === 'light';
 function palette(accent) {
-  const a = rgb(accent || DEFAULT_ACCENT), bg = [14, 30, 21];
-  let text = a; // lighten until readable on the dark background
-  for (let t = 0.1; contrast(text, bg) < 4.5 && t <= 1; t += 0.1) text = mix(a, [255, 255, 255], t);
+  const a = rgb(accent || DEFAULT_ACCENT), light = isLight(), bg = light ? [238, 243, 236] : [14, 30, 21];
+  let text = a; // lighten (dark mode) or darken (light mode) until readable on the background
+  for (let t = 0.1; contrast(text, bg) < 4.5 && t <= 1; t += 0.1) text = mix(a, light ? [16, 32, 23] : [255, 255, 255], t);
   const ink = contrast(a, [11, 26, 16]) >= contrast(a, [255, 255, 255]) ? '#0b1a10' : '#ffffff';
   return { accent: hex(a), light: hex(mix(a, [255, 255, 255], 0.55)), text: hex(text), ink, glow: `rgba(${a.join(',')},0.35)`, soft: `rgba(${a.join(',')},0.16)` };
 }
@@ -63,33 +64,61 @@ function applyBrand(accent = currentOrg()?.accent) {
   const p = palette(accent), r = document.documentElement.style;
   r.setProperty('--accent', p.accent); r.setProperty('--accent-light', p.light); r.setProperty('--accent-text', p.text);
   r.setProperty('--accent-ink', p.ink); r.setProperty('--accent-glow', p.glow); r.setProperty('--accent-soft', p.soft);
-  r.setProperty('--ok', p.text);
+  r.setProperty('--ok', p.text); r.setProperty('--ok-text', p.text);
   document.title = `${currentOrg()?.name || 'SportsVIA'} · Staff compliance`;
 }
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 
+// The menu, in five groups. On phones the groups are a bar along the bottom, with the group's pages as tabs at the top.
+const NAV = [
+  { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
+  { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
+  { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['bluecard', 'Blue Cards']] },
+  { id: 'reports', label: 'Reports', icon: 'pack', pages: [['reports', 'Reports']] },
+  { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding']] },
+];
+const navPages = (g) => g.pages.filter(([id]) => id !== 'settings' || isOrgAdmin());
+const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (page === 'setup' ? NAV[4] : NAV[0]);
+function setTheme(t) {
+  try { localStorage.setItem('sv-theme', t); } catch {}
+  if (t === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+  document.querySelector('meta[name=color-scheme]')?.setAttribute('content', t === 'light' ? 'light' : 'dark');
+  applyBrand();
+}
 function shell(content, active) {
-  const nav = [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['structure', 'Structure'], ['members', 'Members'], ['expiring', 'Expiring'], ['approvals', 'Approvals'], ['bluecard', 'Blue Cards'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['reports', 'Reports'], ['settings', 'Branding']];
   const o = currentOrg();
+  const group = groupOf(active), waiting = cache.approvals?.waiting.length || 0;
+  const badge = (id) => (id === 'approvals' && waiting ? `<span class="badge-n">${waiting}</span>` : id === 'inbox' ? '<span class="badge-n inboxn" hidden></span>' : '');
   const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
-    <aside class="glass side" aria-label="Organisation menu">
+    <aside class="glass side org-side" aria-label="Organisation menu">
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
-        <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
+        <div class="grow"><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div>
+        <button type="button" class="theme-btn" id="themebtn" aria-label="${isLight() ? 'Switch to dark mode' : 'Switch to light mode'}" title="${isLight() ? 'Dark mode' : 'Light mode'}">${svg(isLight() ? 'moon' : 'sun', 18, 2.2)}</button></div>
       ${comp ? `<a href="#/overview" class="org-status t-${comp.tone}">${orb(comp.tone, 40)}<span class="grow"><b>${esc(comp.word)}</b><small>${comp.pct === null ? 'Add roles to see status' : `${comp.pct}% compliant${comp.non ? ` · ${comp.non} need${comp.non === 1 ? 's' : ''} action` : ''}`}</small></span><span class="org-status-go" aria-hidden="true">›</span></a>` : ''}
-      <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}${id === 'inbox' ? '<span class="badge-n" id="inboxn" hidden></span>' : ''}</a>`).join('')}
-</nav>
+      <div class="osearch" role="search"><span class="osearch-ic">${svg('search', 16, 2.4)}</span>
+        <input id="osq" type="search" placeholder="Search" autocomplete="off" aria-label="Search" aria-controls="osres"><kbd>/</kbd>
+        <div class="osres" id="osres" role="listbox" hidden></div></div>
+      <nav class="navlist" aria-label="Sections">${NAV.map((g) => { const ps = navPages(g); return ps.length > 1
+        ? `<div class="nav-group">${esc(g.label)}</div>${ps.map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}</a>`).join('')}`
+        : ps.map(([id, label]) => `<a class="nav solo ${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}</a>`).join(''); }).join('')}
+      </nav>
+      ${navPages(group).length > 1 ? `<nav class="subtabs" aria-label="${esc(group.label)}">${navPages(group).map(([id, label]) => `<a class="${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}</a>`).join('')}</nav>` : ''}
       ${o.support ? `<a class="exit-org" href="/admin/#/org?id=${encodeURIComponent(o.id)}"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit support view</b><small>Back to the Control Centre</small></span></a>`
         : `<a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>`}
       <div class="powered"><img src="/brand/orb.svg" alt="" width="22" height="22"> Powered by SportsVIA</div>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
-    <main class="content">${content}</main>`;
+    <main class="content">${content}</main>
+    <nav class="obar glass" aria-label="Sections">${NAV.map((g) => { const first = navPages(g)[0][0]; return `<a href="#/${first}" class="${g === group ? 'on' : ''}" ${g === group ? 'aria-current="page"' : ''}>
+      <span class="obar-ic">${svg(g.icon, 22, 2.2)}${g.id === 'approvals' && waiting ? `<span class="badge-n">${waiting}</span>` : g.id === 'home' ? '<span class="badge-n inboxn" hidden></span>' : ''}</span><span>${g.label}</span></a>`; }).join('')}</nav>`;
+  document.getElementById('themebtn').onclick = () => { setTheme(isLight() ? 'dark' : 'light'); render(); };
+  bindSearch();
   if (o.support) root.insertAdjacentHTML('afterbegin', `<div class="support-bar" role="status"><b>SportsVIA support view</b> · read-only · you see what ${esc(o.name)}’s owners see, and opening it is logged</div>`);
   // Unread notifications badge
-  api(`/org/${encodeURIComponent(orgId)}/inbox`).then((r) => r.json()).then((n) => { const b = document.getElementById('inboxn'); if (b && n.unread) { b.textContent = n.unread > 9 ? '9+' : n.unread; b.hidden = false; } }).catch(() => {});
+  api(`/org/${encodeURIComponent(orgId)}/inbox`).then((r) => r.json()).then((n) => { if (n.unread) for (const b of document.querySelectorAll('.inboxn')) { b.textContent = n.unread > 9 ? '9+' : n.unread; b.hidden = false; } }).catch(() => {});
   // On phones the menu is a sideways-scrolling bar: keep the current page's tab in view
-  root.querySelector('.navlist a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  root.querySelector('.subtabs a.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   fetch('/api/config').then((r) => r.json()).then((c) => { const v = document.getElementById('ver'); if (v) v.textContent = `v${c.version}`; }).catch(() => {});
 }
 
@@ -120,7 +149,7 @@ async function load(what) {
 const fresh = () => { cache = {}; options = null; };
 
 async function render() {
-  closeDrawer();
+  closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
   if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
@@ -148,7 +177,7 @@ async function render() {
       return;
     }
     if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
-    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null]);
+    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null]);
     shell('', page);
     if (page === 'training') {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
@@ -177,6 +206,9 @@ const ICON = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>',
+  home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>', sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', place: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   pack: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', bang: '<path d="M12 6v8M12 18h.01"/>', i: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 };
@@ -224,18 +256,22 @@ function reqText(q) {
   }[q.result] || q.result;
 }
 function modal(html, { wide = false } = {}) {
-  closeDrawer();
+  closeDrawer(true);
   const wrap = document.createElement('div');
   wrap.className = 'drawer-back'; wrap.id = 'drawer';
   wrap.innerHTML = `<aside class="drawer glass ${wide ? 'wide' : ''}" role="dialog" aria-modal="true"><button class="x" aria-label="Close">${svg('x', 20)}</button>${html}</aside>`;
   wrap.onclick = (e) => { if (e.target === wrap) closeDrawer(); };
-  wrap.querySelector('.x').onclick = closeDrawer;
+  wrap.querySelector('.x').onclick = () => closeDrawer();
   document.body.appendChild(wrap);
   document.addEventListener('keydown', escClose);
   return wrap.querySelector('.drawer');
 }
 function escClose(e) { if (e.key === 'Escape') closeDrawer(); }
-function closeDrawer() { document.getElementById('drawer')?.remove(); document.removeEventListener('keydown', escClose); }
+function closeDrawer(fromRender) {
+  const d = document.getElementById('drawer'), dirty = d?.querySelector('.review-sheet[data-dirty]');
+  d?.remove(); document.removeEventListener('keydown', escClose);
+  if (dirty && !fromRender) { fresh(); render(); }
+}
 function confirmBox(title, text, okLabel, danger) {
   return new Promise((resolve) => {
     const w = document.createElement('div');
@@ -370,15 +406,81 @@ function drawOverview(members, approvals) {
       ${tile(invited.length, 'Invitations not yet accepted', 'none', '#/members')}
     </div>
     <div style="margin-top:16px">${todoHtml(todoItems(members, approvals))}</div>
+    ${byPlaceHtml()}
       ${checking.length ? `<section class="glass panel sv-panel" style="margin-top:16px"><h2>Being checked by SportsVIA</h2>
         <p class="small muted" style="margin-top:-4px">You’ve approved these. SportsVIA is double-checking the documents, so there’s nothing for you or them to do. They’ll be compliant as soon as the check is finished.</p>
         <ul class="olist">${checking.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
           <div class="meta">${esc([...new Set(m.roles.flatMap((r) => r.blocking.map((q) => q.label)))].join(' · '))}</div></div>${pill('info', 'SportsVIA checking')}</button></li>`).join('')}</ul></section>` : ''}
 `;
   bindMemberButtons(members); bindTodo(members);
+  for (const b of document.querySelectorAll('[data-place]')) b.onclick = () => { mfilter.place = b.dataset.place; mfilter.status = 'all'; location.hash = '#/members'; };
   document.getElementById('orbinfo')?.addEventListener('click', orbInfo);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
 }
+
+// ------------------------------------------------------------ Overview: compliance by place
+function byPlaceHtml() {
+  const us = (cache.units?.units || []).filter((u) => !u.archived && u.people);
+  if (!us.length) return '';
+  const tone = (c) => (c.nonCompliant ? 'bad' : c.withSportsVIA ? 'info' : 'ok');
+  const rank = { bad: 0, info: 1, ok: 2 };
+  const list = us.map((u) => ({ u, t: tone(u) }))
+    .sort((a, b) => rank[a.t] - rank[b.t] || (b.u.nonCompliant / b.u.people) - (a.u.nonCompliant / a.u.people) || a.u.path.localeCompare(b.u.path));
+  return `<section class="glass panel" style="margin-top:16px"><div class="todo-head"><h2>By place</h2><span class="small muted">Tap a place to see its people</span></div>
+    <div class="place-grid">${list.map(({ u, t }) => `<button type="button" class="place-card t-${t}" data-place="${esc(u.id)}">${orb(t, 34)}
+      <span class="grow"><b>${esc(u.name)}</b><small>${esc(u.path.includes(' › ') ? u.path.split(' › ').slice(0, -1).join(' › ') + ' · ' : '')}${esc(KIND[u.kind])}</small>
+      <span class="pc-line">${t === 'ok' ? `All ${u.people} compliant` : t === 'info' ? `${u.withSportsVIA} with SportsVIA · ${u.compliant} of ${u.people} compliant` : `${u.nonCompliant} non-compliant · ${u.compliant} of ${u.people} compliant`}</span></span>
+      <span class="pc-pct">${Math.round((u.compliant / u.people) * 100)}%</span></button>`).join('')}</div></section>`;
+}
+
+// ------------------------------------------------------------ search (people, roles, places, pages)
+const PAGE_WORDS = { overview: 'home dashboard summary', check: 'role check who can work', inbox: 'notifications messages alerts', expiring: 'expiry expiring renewals due', approvals: 'approve review waiting', members: 'people staff members invite', bluecard: 'blue card wwcc working with children', reports: 'reports pdf audit evidence export spreadsheet', structure: 'structure sites places clubs sports address', roles: 'roles requirements qualifications', training: 'training induction', reminders: 'reminders emails', settings: 'branding logo colour color' };
+let searchSel = 0;
+function bindSearch() {
+  const q = document.getElementById('osq'), box = document.getElementById('osres');
+  if (!q) return;
+  const prime = () => Promise.all([load('members'), load('roles'), load('units')]).catch(() => {});
+  q.onfocus = prime;
+  const close = () => { box.hidden = true; box.innerHTML = ''; };
+  const draw = async () => {
+    const term = q.value.trim().toLowerCase();
+    if (!term) return close();
+    await prime();
+    if (q.value.trim().toLowerCase() !== term) return;
+    const has = (...xs) => xs.some((x) => String(x || '').toLowerCase().includes(term));
+    const res = [];
+    for (const g of NAV) for (const [id, label] of navPages(g)) if (has(label, PAGE_WORDS[id])) res.push({ kind: 'Page', icon: g.icon, title: label, sub: g.label, go: () => { location.hash = '#/' + id; } });
+    for (const m of cache.members || []) if (has(m.name, m.email, m.publicId, m.phone)) {
+      const [tone, word] = memberPill(m);
+      res.push({ kind: 'Person', tone, title: m.name || m.email, sub: [word, ...new Set((m.roles || []).filter((r) => !r.ended).map((r) => r.positionName || r.name))].filter(Boolean).join(' · '), go: () => openMember(cache.members, m.membershipId) });
+    }
+    for (const r of cache.roles || []) if (r.active !== false && has(r.name)) res.push({ kind: 'Role', icon: 'pack', title: r.name, sub: 'Role', go: () => { location.hash = '#/roles'; } });
+    const toPlace = (u) => { mfilter.place = u.id; mfilter.status = 'all'; if (location.hash === '#/members') render(); else location.hash = '#/members'; };
+    for (const u of cache.units?.units || []) if (!u.archived && has(u.path)) res.push({ kind: 'Place', icon: 'place', title: u.name, sub: u.path, go: () => toPlace(u) });
+    const order = { Person: 0, Page: 1, Role: 2, Place: 3 };
+    const shown = res.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 9);
+    searchSel = 0;
+    box.hidden = false;
+    box.innerHTML = shown.length ? shown.map((r, i) => `<button type="button" role="option" class="osr ${i === 0 ? 'sel' : ''}" data-i="${i}">${r.tone ? orb(r.tone, 26) : `<span class="osr-ic">${svg(r.icon, 15, 2.2)}</span>`}
+      <span class="grow"><b>${esc(r.title)}</b><small>${esc(r.sub)}</small></span><span class="osr-kind">${r.kind}</span></button>`).join('')
+      : `<div class="osr-none">Nothing matches “${esc(q.value.trim())}”</div>`;
+    for (const b of box.querySelectorAll('[data-i]')) b.onmousedown = (e) => { e.preventDefault(); close(); q.value = ''; q.blur(); shown[+b.dataset.i].go(); };
+    box._shown = shown;
+  };
+  q.oninput = draw;
+  q.onkeydown = (e) => {
+    const items = [...box.querySelectorAll('.osr')];
+    if (e.key === 'Escape') { q.value = ''; close(); q.blur(); return; }
+    if (!items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); searchSel = (searchSel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((x, i) => x.classList.toggle('sel', i === searchSel)); items[searchSel].scrollIntoView({ block: 'nearest' }); }
+    if (e.key === 'Enter') { e.preventDefault(); const r = box._shown?.[searchSel]; close(); q.value = ''; q.blur(); r?.go(); }
+  };
+  q.onblur = () => setTimeout(close, 150);
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || e.metaKey || e.ctrlKey || /^(input|textarea|select)$/i.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable) return;
+  const q = document.getElementById('osq'); if (q) { e.preventDefault(); q.focus(); }
+});
 
 // ------------------------------------------------------------ Overview: one to-do list
 // Everything that needs someone in the organisation to act, most urgent first.
@@ -399,7 +501,7 @@ function todoItems(members, approvals) {
   for (const a of approvals.waiting) { if (!byPerson.has(a.membershipId)) byPerson.set(a.membershipId, []); byPerson.get(a.membershipId).push(a); }
   for (const [id, list] of byPerson) {
     const m = members.find((x) => x.membershipId === id);
-    items.push({ rank: 1, tone: 'warn', m, title: `Approve ${list[0].person.name}’s ${list.length === 1 ? list[0].name : `${list.length} qualifications`}`, sub: list.length === 1 ? (list[0].sportsviaStatus === 'submitted' ? 'SportsVIA is also checking it' : 'Verified by SportsVIA') : list.map((a) => a.name).join(', '), go: m ? '#/person?m=' + encodeURIComponent(id) : '#/approvals', goLabel: 'Review' });
+    items.push({ rank: 1, tone: 'warn', m, title: `Approve ${list[0].person.name}’s ${list.length === 1 ? list[0].name : `${list.length} qualifications`}`, sub: list.length === 1 ? (list[0].sportsviaStatus === 'submitted' ? 'SportsVIA is also checking it' : 'Verified by SportsVIA') : list.map((a) => a.name).join(', '), review: id });
   }
   // People who aren't compliant because of something they need to do
   for (const m of active.filter(needsAction)) {
@@ -427,7 +529,7 @@ function todoHtml(items) {
     ${items.length ? `<ul class="olist">${shown.map((it, i) => `<li class="todo-row">${orb(it.tone === 'none' ? 'none' : it.tone, 20)}
       <div class="grow todo-open" ${it.m ? `data-m="${esc(it.m.membershipId)}"` : ''} role="button" tabindex="0"><div class="title">${esc(it.title)}</div>${it.sub ? `<div class="meta">${esc(it.sub)}</div>` : ''}</div>
       <div class="todo-acts">${it.remind && canManage() ? `<button class="btn ghost sm" data-remind="${esc(it.m.membershipId)}">Remind</button>` : ''}
-        ${it.go ? `<a class="btn sm" href="${esc(it.go)}">${esc(it.goLabel)}</a>` : it.m ? `<button class="btn sm" data-open="${esc(it.m.membershipId)}">Open</button>` : ''}</div></li>`).join('')}</ul>
+        ${it.review ? `<button class="btn sm" data-review="${esc(it.review)}">Review</button>` : it.go ? `<a class="btn sm" href="${esc(it.go)}">${esc(it.goLabel)}</a>` : it.m ? `<button class="btn sm" data-open="${esc(it.m.membershipId)}">Open</button>` : ''}</div></li>`).join('')}</ul>
       ${items.length > shown.length ? `<button class="link" id="todomore" style="margin-top:8px">Show all ${items.length}</button>` : ''}`
       : `<div class="todo-done">${svg('ok', 22, 3)}<div><b>All done.</b><div class="small muted">Nothing needs you right now. We’ll show anything new here.</div></div></div>`}
   </section>`;
@@ -437,6 +539,12 @@ function bindTodo(members) {
     const id = el.dataset.open || el.dataset.m;
     el.onclick = () => openMember(members, id);
     el.onkeydown = (e) => { if (e.key === 'Enter') openMember(members, id); };
+  }
+  for (const el of document.querySelectorAll('.todo-row')) {
+    const r = el.querySelector('[data-review]'), o = el.querySelector('.todo-open');
+    if (!r) continue;
+    r.onclick = () => reviewSheet(r.dataset.review);
+    if (o) { o.onclick = () => reviewSheet(r.dataset.review); o.onkeydown = (e) => { if (e.key === 'Enter') reviewSheet(r.dataset.review); }; }
   }
   for (const b of document.querySelectorAll('.todo [data-remind]')) b.onclick = () => remindMember(members.find((m) => m.membershipId === b.dataset.remind), b);
   document.getElementById('todomore')?.addEventListener('click', () => { todoAll = true; drawOverview(members, cache.approvals); });
@@ -1118,6 +1226,19 @@ function bindBulk(members) {
 }
 
 // ------------------------------------------------------------ approvals
+// Review and approve someone's qualifications without leaving the page you're on
+function reviewSheet(membershipId, dirty) {
+  const ap = cache.approvals, list = (ap?.waiting || []).filter((a) => a.membershipId === membershipId);
+  if (!list.length) return;
+  const p = list[0].person;
+  const d = modal(`<div class="meta">Waiting for your approval</div><h2>${esc(p.name)}</h2>
+    <p class="small muted" style="margin:0 0 14px">${list.length === 1 ? 'Check the document, then approve it or say what’s wrong.' : `${list.length} qualifications. Check each document, then approve it or say what’s wrong.`}</p>
+    ${list.map(approvalCard).join('')}
+    <a class="link small" href="#/person?m=${encodeURIComponent(membershipId)}">Open ${esc(p.name.split(' ')[0])}’s page</a>`, { wide: true });
+  d.classList.add('review-sheet'); d.dataset.m = membershipId; if (dirty) d.dataset.dirty = '1';
+  for (const card of d.querySelectorAll('.acard')) bindApproval(card, ap);
+}
+
 let atab = 'waiting';
 function drawApprovals(ap) {
   const list = atab === 'waiting' ? ap.waiting : ap.decided;
@@ -1217,6 +1338,13 @@ function bindApproval(card, ap) {
     catch (e) { btns.querySelectorAll('button').forEach((b) => { b.disabled = false; }); return flash(e.message, 'bad'); }
     card.classList.add('gone');
     flash(decision === 'approved' ? 'Approved' : 'Marked as not approved. They’ll see your note.', decision === 'approved' ? 'ok' : 'none');
+    const sheet = card.closest('.review-sheet');
+    if (sheet) {
+      // Reviewing from the To do list: stay in the sheet until every one is done
+      ap.waiting = ap.waiting.filter((x) => x.recordId !== id); sheet.dataset.dirty = '1';
+      setTimeout(() => { card.remove(); if (!sheet.querySelector('.acard')) { fresh(); render(); } }, 250);
+      return;
+    }
     fresh(); setTimeout(render, 250);
   };
   for (const b of card.querySelectorAll('[data-d]')) b.onclick = () => {
@@ -1231,7 +1359,7 @@ function bindApproval(card, ap) {
   function showNote() {
     nb.hidden = false; const input = nb.querySelector('.note'); input.focus();
     btns.innerHTML = `<button class="btn ghost" data-c="1">Cancel</button><button class="btn danger" data-c="2">Confirm not approved</button>`;
-    btns.querySelector('[data-c="1"]').onclick = () => { render(); };
+    btns.querySelector('[data-c="1"]').onclick = () => { if (card.closest('.review-sheet')) { const sheet = card.closest('.review-sheet'); reviewSheet(sheet.dataset.m, sheet.dataset.dirty); } else render(); };
     btns.querySelector('[data-c="2"]').onclick = () => {
       if (!input.value.trim()) { input.focus(); return flash('Please add a short note so they can fix it', 'bad'); }
       decide('rejected', input.value.trim());
