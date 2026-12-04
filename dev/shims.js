@@ -34,7 +34,12 @@ export function d1(file = ':memory:', { migrations } = {}) {
   const batch = async (list) => {
     counter.n++;
     db.exec('BEGIN');
-    try { const out = []; for (const s of list) out.push(runRaw(s._sql, s._args)); db.exec('COMMIT'); return out; }
+    try {
+      const out = [];
+      // Reads in a batch return their rows, like D1
+      for (const s of list) out.push(/^\s*(SELECT|WITH)\b/i.test(s._sql) ? { results: db.prepare(s._sql).all(...s._args).map((r) => ({ ...r })), meta: {} } : runRaw(s._sql, s._args));
+      db.exec('COMMIT'); return out;
+    }
     catch (e) { db.exec('ROLLBACK'); throw e; }
   };
   return { prepare: (sql) => stmt(sql), batch, exec: async (sql) => db.exec(sql), _raw: db, _queries: counter };

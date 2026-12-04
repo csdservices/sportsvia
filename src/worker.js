@@ -516,11 +516,31 @@ async function api(request, env, url) {
         person: { name: `${r.given_name} ${r.family_name}`.trim(), email: r.email }, card: cards.find((c) => c.person_id === r.person_id) || null })));
     }
     if (p === '/admin/queue' && m === 'GET') {
-      const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, t.name AS qual_name, t.evidence, t.allows_provisional, t.wwcc_state
+      const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, p.public_id, t.name AS qual_name, t.evidence, t.evidence_documents, t.allows_provisional, t.wwcc_state,
+          t.approved_providers, t.expiry_rule
         FROM qualification_records r JOIN people p ON p.id = r.person_id JOIN qualification_types t ON t.id = r.qual_type_id
         WHERE r.status = 'submitted' ORDER BY r.created_at`);
-      const docs = rows.length ? await all(db, `SELECT id, record_id, filename, content_type, size_bytes FROM documents WHERE record_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id)) : [];
-      return json(rows.map((r) => ({ ...r, autoRead: parseJSON(r.auto_read, null), documents: docs.filter((d) => d.record_id === r.id) })));
+      const ids = rows.map((r) => r.id);
+      const ph = (xs) => xs.map(() => '?').join(',');
+      const people = [...new Set(rows.map((r) => r.person_id))];
+      const olds = [...new Set(rows.map((r) => r.replaces_id).filter(Boolean))];
+      const [docs, orgsOf, prev, earlier] = rows.length ? await db.batch([
+        db.prepare(`SELECT id, record_id, filename, content_type, size_bytes FROM documents WHERE record_id IN (${ph(ids)})`).bind(...ids),
+        // Which organisations each person belongs to (helps judge who's waiting on this)
+        db.prepare(`SELECT m.person_id, o.name FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.status = 'active' AND m.person_id IN (${ph(people)})`).bind(...people),
+        // The certificate an update replaces
+        olds.length ? db.prepare(`SELECT id, licence_number, provider, issue_date, expiry_date, status, reviewed_at FROM qualification_records WHERE id IN (${ph(olds)})`).bind(...olds)
+          : db.prepare('SELECT NULL AS id WHERE 0'),
+        // Earlier attempts at the same qualification that weren't accepted
+        db.prepare(`SELECT person_id, qual_type_id, review_note, reviewed_at FROM qualification_records WHERE status = 'rejected' AND person_id IN (${ph(people)}) ORDER BY reviewed_at DESC`).bind(...people),
+      ]).then((rs) => rs.map((x) => x.results)) : [[], [], [], []];
+      return json(rows.map((r) => ({
+        ...r, autoRead: parseJSON(r.auto_read, null), approvedProviders: parseJSON(r.approved_providers, null),
+        documents: docs.filter((d) => d.record_id === r.id),
+        orgs: [...new Set(orgsOf.filter((o) => o.person_id === r.person_id).map((o) => o.name))],
+        replaces: prev.find((x) => x.id === r.replaces_id) || null,
+        earlierRejections: earlier.filter((x) => x.person_id === r.person_id && x.qual_type_id === r.qual_type_id).slice(0, 3).map((x) => ({ note: x.review_note, at: x.reviewed_at })),
+      })));
     }
     if ((match = p.match(/^\/admin\/records\/([^/]+)\/review$/)) && m === 'POST') {
       const body = await request.json();

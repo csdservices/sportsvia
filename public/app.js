@@ -370,7 +370,7 @@ function homeHeader(active) {
   return `<div class="topbar">
       <span class="avatar">${initials(s.person)}</span>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
-      ${s.person.isAdmin || s.person.adminStep ? `<a class="icon-btn" href="#/admin" aria-label="Verification queue">${icon('shield')}</a>` : ''}
+      ${s.person.isAdmin || s.person.adminStep ? `<a class="icon-btn" href="#/admin" aria-label="SportsVIA admin">${icon('shield')}</a>` : ''}
       <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
     </div>
     <nav class="seg" aria-label="Home views">
@@ -715,31 +715,6 @@ function viewQuals() {
   };
 }
 
-// Standard replies for a reviewer's note. Tap one to add it; tap again to take it out.
-const REVIEW_REPLIES = [
-  'No file is attached. Please upload a photo or PDF of your certificate.',
-  'The photo is blurry or hard to read. Please upload a clearer photo.',
-  'Part of the certificate is cut off. Please upload a photo showing the whole certificate.',
-  'Please upload both the front and back of the card.',
-  'The name doesn’t match your profile. Please check your name or upload the right certificate.',
-  'This is a different qualification from the one selected. Please upload the right certificate.',
-  'This certificate has expired. Please upload your current one.',
-  'The dates entered don’t match the certificate. Please check them.',
-  'The card number is missing or doesn’t match the card.',
-  'The provider isn’t on the approved list for this qualification.',
-  'We couldn’t confirm this card on the official checker. Please check it’s current.',
-];
-const replyChips = (list) => `<div class="replies" role="group" aria-label="Standard replies"><span class="small muted">Standard replies:</span>${list.map((t) => `<button type="button" class="reply" data-reply="${esc(t)}">${esc(t.split('.')[0])}</button>`).join('')}</div>`;
-function bindReplyChips(root, input) {
-  for (const c of root.querySelectorAll('[data-reply]')) c.onclick = () => {
-    const t = c.dataset.reply;
-    const v = input.value.trim();
-    input.value = v.includes(t) ? v.replace(t, '').replace(/\s{2,}/g, ' ').trim() : (v ? v + ' ' : '') + t;
-    c.classList.toggle('on', input.value.includes(t));
-    input.dispatchEvent(new Event('input'));
-  };
-}
-
 // ------------------------------------------------------------ record detail
 async function viewRecord(id) {
   const r = me.records.find((x) => x.id === id);
@@ -820,16 +795,6 @@ function bindDocs(root, docs, { canCrop = false } = {}) {
         } : null });
     };
   }
-}
-
-// What the automated assistant read from the photo (a suggestion only; the reviewer decides)
-function autoReadBox(a) {
-  if (!a?.fields) return '';
-  const f = a.fields, d = (x) => (x ? x.split('-').reverse().join('/') : '—');
-  const issues = [...(a.flags || []).map((x) => x.text), ...(a.differences || [])];
-  return `<div class="readnote ${issues.length ? 'warn' : ''}"><p><b>Automated read of the photo</b></p>
-    <p class="small">${esc([f.holderName, f.qualification, f.number, f.provider].filter(Boolean).join(' · ') || 'Nothing read')}${f.issued || f.expires ? ` · issued ${d(f.issued)} · expires ${d(f.expires)}` : ''}</p>
-    ${issues.length ? `<ul>${issues.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small">Matches what was entered.</p>'}</div>`;
 }
 
 // ------------------------------------------------------------ add a qualification
@@ -1152,7 +1117,7 @@ function viewProfile() {
     </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
-      ${p.isAdmin || p.adminStep ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">Verification queue</div><div class="meta">${p.adminStep ? 'Needs your two-step code' : 'SportsVIA verifier'}</div></div>${icon('chev', 18)}</a></li>` : ''}
+      ${p.isAdmin || p.adminStep ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">SportsVIA admin</div><div class="meta">${p.adminStep ? 'Needs your two-step code' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
@@ -1216,7 +1181,7 @@ async function viewCatalogue(params) {
   if (editId || isNew) return catalogueEditor(list, editId ? list.find((t) => t.id === editId) : null, requests.find((q) => q.id === params.get('req')));
   const cats = [...new Set(list.map((t) => t.category))].sort();
   show(`
-    ${topbar('Qualification list', '#/admin')}
+    ${topbar('Qualification list', '/admin/')}
     <a class="btn block" href="#/catalogue?new=1" style="margin-bottom:12px">Add a qualification</a>
     <label class="field"><span class="sr">Search</span><input class="search" id="cq" type="search" placeholder="Search ${list.length} qualifications"></label>
     <label class="check" style="margin:0 0 10px"><input type="checkbox" id="cret"> Show retired</label>
@@ -1238,7 +1203,7 @@ function catalogueEditor(list, t, req) {
   const simple = !t || ['none', 'years_from_issue', 'annual_update'].includes(t.expiry.type);
   const type = t ? (simple ? t.expiry.type : 'keep') : 'years_from_issue';
   show(`
-    ${topbar(t ? 'Edit qualification' : 'Add a qualification', req ? '#/admin' : '#/catalogue')}
+    ${topbar(t ? 'Edit qualification' : 'Add a qualification', req ? '/admin/#/requests' : '#/catalogue')}
     ${req ? `<div class="glass card"><div class="label">Request from ${esc(req.org_name)}</div><div class="title" style="font-weight:800;margin-top:4px">${esc(req.name)}</div>${req.details ? `<div class="small muted">${esc(req.details)}</div>` : ''}
       <p class="small muted" style="margin:6px 0 0">Saving adds it to the list, marks the request as added and tells ${esc(req.requested_by_name || 'them')}.</p></div>` : ''}
     <form class="glass card" id="cf">
@@ -1286,7 +1251,7 @@ function catalogueEditor(list, t, req) {
       familyLabel: f.family.value === '__new' ? f.familyLabel.value : families.find(([x]) => x === f.family.value)?.[1] || null };
     try {
       await api(t ? `/admin/qual-types/${encodeURIComponent(t.id)}` : '/admin/qual-types', { method: t ? 'PUT' : 'POST', body: JSON.stringify(body) });
-      types = null; toast(t ? 'Saved' : req ? 'Added, and the organisation has been told' : 'Added to the list'); go(req ? '#/admin' : '#/catalogue');
+      types = null; toast(t ? 'Saved' : req ? 'Added, and the organisation has been told' : 'Added to the list'); if (req) location.href = '/admin/#/requests'; else go('#/catalogue');
     } catch (x) { document.getElementById('cout').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
   };
   document.getElementById('cretire')?.addEventListener('click', async () => {
@@ -1366,166 +1331,9 @@ function bindCode(root, path, done) {
   };
 }
 
+// SportsVIA staff: two-step code here, then the admin portal
 async function viewAdmin() {
   if (me.person.adminStep) return viewTwoStep();
   if (!me.person.isAdmin) return go('#/');
-  const [queue, requests, notices] = await Promise.all([api('/admin/queue'), api('/admin/qualification-requests'), api('/admin/bluecard-notices')]);
-  const openReqs = requests.filter((q) => q.status === 'open');
-  const openNotices = notices.filter((n) => n.open);
-  show(`
-    ${topbar('Verification queue', '#/me')}
-    ${me.person.twoStepProblem ? `<div class="error"><strong>Two-step sign-in can’t start yet.</strong> The ID_SECRET setting in Cloudflare is missing or shorter than 20 characters, so admin access isn’t protected by a code. Set ID_SECRET (Workers → sportsvia → Settings → Variables and secrets, type Secret) to a long random value, then come back here to set up your authenticator. The Digital ID QR code needs it too.</div>` : ''}
-    ${openNotices.length ? `<section class="glass card bc-notices"><h2>Blue Card notices (${openNotices.length})</h2>
-      <p class="small muted" style="margin:0 0 8px">Recorded by organisations from Blue Card Services. Check the card on the <a href="${BC_CHECKER}" target="_blank" rel="noopener">validity checker</a>; if it’s cancelled, mark the record as not accepted.</p>
-      ${openNotices.map((n) => `<div class="bc-n"><div class="grow"><div class="title">${esc(n.person.name)} · ${n.kind === 'suspended' ? 'Suspended' : 'Cancelled'}</div>
-        <div class="meta">${esc(n.orgName)} · notice ${fmt(n.noticeDate)}${n.card ? ` · card ${esc(n.card.licence_number || '')} (${esc(n.card.status)})` : ''}${n.note ? ` · ${esc(n.note)}` : ''}</div></div>
-        ${n.card && n.kind === 'cancelled' && n.card.status !== 'rejected' ? `<button class="btn ghost sm" data-cancelrec="${esc(n.card.id)}">Mark card not accepted</button>` : ''}</div>`).join('')}</section>` : ''}
-    <p class="muted small">${queue.length} submission${queue.length === 1 ? '' : 's'} waiting. Check the document matches the person and the dates before verifying.</p>
-    ${queue.map((r) => `
-      <form class="glass card" data-id="${esc(r.id)}">
-        <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="title" style="font-weight:800">${esc(r.given_name)} ${esc(r.family_name)}</div><div class="small muted">${esc(r.email)}</div></div>
-          <span class="small muted">${esc(new Date(r.created_at.replace(' ', 'T') + 'Z').toLocaleDateString('en-AU'))}</span></div>
-        <div style="margin-top:10px;font-weight:700">${esc(r.qual_name)}</div>
-        <div class="small muted">${esc([r.provider, r.licence_number].filter(Boolean).join(' · '))}</div>
-        ${r.review_note ? `<div class="notice">${esc(r.review_note)}</div>` : ''}
-        ${autoReadBox(r.autoRead)}
-        <div class="small muted" style="margin-top:8px">Required evidence: ${esc(r.evidence)}</div>
-        <div class="qdocs">${r.documents.map((d) => d.content_type.startsWith('image/') && !/hei[cf]/.test(d.content_type)
-          ? `<a class="qthumb" href="/api/documents/${d.id}" target="_blank" rel="noopener" data-doc="${esc(d.id)}" aria-label="Open ${esc(d.filename)}"><img src="/api/documents/${d.id}" alt="" loading="lazy"><span>${esc(d.filename)}${d.size_bytes ? ` · ${d.size_bytes > 1048576 ? (d.size_bytes / 1048576).toFixed(1) + ' MB' : Math.round(d.size_bytes / 1024) + ' KB'}` : ''}</span></a>`
-          : `<a class="doc-link" href="/api/documents/${d.id}" target="_blank" rel="noopener" data-doc="${esc(d.id)}">${icon('doc', 16)} ${esc(d.filename)}</a>`).join('')}</div>
-        <div class="two">
-          <label class="field">Issued<input type="date" name="issue_date" value="${esc(r.issue_date || '')}"></label>
-          <label class="field">Expiry printed<input type="date" name="expiry_date" value="${esc(r.expiry_date || '')}"></label>
-        </div>
-        ${r.wwcc_state === 'QLD' ? `<label class="check vc"><input type="checkbox" name="vc"><span>I checked this card on the <a href="${BC_CHECKER}" target="_blank" rel="noopener">Blue Card Services validity checker</a> and it’s valid</span></label>` : ''}
-        <label class="field">Note to the person <span class="hint">required if not accepted</span><textarea name="note" rows="3" maxlength="500"></textarea></label>
-        ${replyChips(REVIEW_REPLIES)}
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-          <button class="btn" value="verified">Verify</button>
-          ${r.allows_provisional ? '<button class="btn ghost" value="provisional">Accept provisionally</button>' : ''}
-          <button class="btn danger" value="rejected">Not accepted</button>
-        </div><div class="out"></div>
-      </form>`).join('') || '<div class="glass card center muted">All caught up.</div>'}
-    <section class="glass card"><ul class="list">
-      <li><a class="row" href="#/catalogue"><div class="grow"><div class="title">Qualification list</div><div class="meta">Add, edit or retire the qualifications everyone can use</div></div>${icon('chev', 18)}</a></li>
-      <li><div class="row" style="display:block"><div class="title">Demo organisation</div><div class="meta">Sunny Days Swim School: 15 made-up people in every situation. Never emailed.</div>
-        <div class="two" style="margin-top:10px"><button class="btn ghost" id="demoreset">Reset demo</button><a class="btn" href="/org/?org=demo#/overview" id="demoopen">Open</a></div></div></li>
-    </ul></section>
-    <section class="glass card"><h2>Qualification requests${openReqs.length ? ` (${openReqs.length} open)` : ''}</h2>
-      <p class="small muted">Organisations can only use qualifications on the SportsVIA list. “Add to the list” creates it and tells them.</p>
-      <ul class="list">${requests.slice(0, 30).map((q) => `<li class="row" style="display:block" data-req="${esc(q.id)}">
-        <div style="display:flex;gap:10px;align-items:flex-start"><div class="grow"><div class="title">${esc(q.name)}</div>
-          <div class="meta">${esc(q.org_name)} · ${esc(q.requested_by_name)} (${esc(q.requested_by_email)}) · ${esc(fmt(q.created_at.slice(0, 10)))}</div>
-          ${q.details ? `<div class="small" style="margin-top:4px">${esc(q.details)}</div>` : ''}
-          ${q.response ? `<div class="small muted" style="margin-top:4px">Reply: ${esc(q.response)}</div>` : ''}</div>
-          ${pill({ open: 'info', added: 'ok', declined: 'bad' }[q.status], { open: 'Open', added: 'Added', declined: 'Declined' }[q.status])}</div>
-        ${q.status === 'open' ? `<label class="field" style="margin-top:8px">Reply to the organisation <span class="hint">required to decline</span><input class="reqreply" maxlength="300"></label>
-          <div class="two" style="margin-top:8px"><button class="btn ghost" data-rs="declined">Decline</button><a class="btn" href="#/catalogue?new=1&req=${encodeURIComponent(q.id)}">Add to the list</a></div>
-          <button class="link small" data-rs="added" style="margin-top:6px">It’s already on the list: mark as added</button>` : ''}
-      </li>`).join('') || '<li class="row muted small">No requests yet.</li>'}</ul>
-    </section>
-    <section class="glass card" id="orgs"><h2>Organisations</h2>
-      <ul class="list" id="orglist"><li class="row muted small">Loading…</li></ul>
-      <form id="neworg" style="margin-top:10px"><h2 style="margin-top:10px">New organisation</h2>
-        <p class="small muted" style="margin:0">Any customer signing up is an organisation, from a large centre to a single club. It starts with no roles; the owner can start from a template in the Roles page.</p>
-        <label class="field">Organisation name<input name="name" required maxlength="100" placeholder="e.g. Splash Swim School"></label>
-        <label class="field">Owner’s email address<input type="email" name="email" required placeholder="owner@example.com"></label>
-        <p class="small muted">They sign in with this address. It’s added to the pilot list automatically.</p>
-        <button class="btn block" style="margin-top:8px">Create organisation</button><div class="out"></div>
-      </form>
-    </section>
-    <section class="glass card" id="emails"><h2>Emails</h2>
-      <p class="small muted" id="emailstate" style="margin:0">Loading…</p>
-      <button class="btn ghost block" id="runrem" style="margin-top:10px">Run today’s reminders now</button>
-      <ul class="list" id="emaillist"></ul>
-    </section>
-    <section class="glass card" id="pilot"><h2>Pilot testers</h2>
-      <p class="small muted" style="margin:0">While sign-in links are shown on screen, only these email addresses can sign in.</p>
-      <ul class="list" id="pilotlist"><li class="row muted small">Loading…</li></ul>
-      <form id="pilotadd" style="display:flex;gap:8px;align-items:flex-end;margin-top:8px"><label class="field" style="flex:1;margin:0">Add an email address<input type="email" name="email" required placeholder="tester@example.com"></label><button class="btn">Add</button></form>
-    </section>
-    <form class="glass card" id="orguser"><h2>Give someone access to an organisation account</h2>
-      <p class="small muted">Until organisations can manage their own team, add their owners, admins and approvers here.</p>
-      <label class="field">Organisation<select name="org" required></select></label>
-      <label class="field">Email<input type="email" name="email" required></label>
-      <label class="field">Access<select name="role"><option value="owner">Owner (everything)</option><option value="admin">Admin (members, roles, approvals, reports)</option><option value="approver">Approver (approvals and reports)</option></select></label>
-      <button class="btn block" style="margin-top:14px">Give access</button><div class="out"></div>
-    </form>`);
-  for (const li of document.querySelectorAll('[data-req]')) for (const b of li.querySelectorAll('[data-rs]')) b.onclick = async () => {
-    try { await api(`/admin/qualification-requests/${li.dataset.req}`, { method: 'POST', body: JSON.stringify({ status: b.dataset.rs, response: li.querySelector('.reqreply').value }) }); toast(b.dataset.rs === 'added' ? 'Marked as added' : 'Request declined'); render(); }
-    catch (e) { toast(e.message, 'bad'); }
-  };
-  const ou = document.getElementById('orguser');
-  const orgList = await api('/admin/organisations');
-  ou.org.innerHTML = orgList.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
-  document.getElementById('orglist').innerHTML = orgList.map((o) => `<li class="row"><div class="grow"><div class="title">${esc(o.name)}</div>
-    <div class="meta">${esc([`${o.members} member${o.members === 1 ? '' : 's'}`, `${o.roles} role${o.roles === 1 ? '' : 's'}`, o.owners ? `owner: ${o.owners}` : 'no owner yet'].join(' · '))}</div></div></li>`).join('') || '<li class="row muted small">None yet.</li>';
-  const drawPilot = async () => {
-    const pl = await api('/admin/pilot');
-    document.getElementById('pilotlist').innerHTML = [...pl.fixed.map((e) => `<li class="row"><div class="grow"><div class="title">${esc(e)}</div><div class="meta">Set in the app’s settings</div></div></li>`),
-      ...pl.added.filter((e) => !pl.fixed.includes(e)).map((e) => `<li class="row"><div class="grow"><div class="title">${esc(e)}</div></div><button class="act none" data-unpilot="${esc(e)}">Remove</button></li>`)].join('');
-    for (const b of document.querySelectorAll('[data-unpilot]')) b.onclick = async () => { await api('/admin/pilot/' + encodeURIComponent(b.dataset.unpilot), { method: 'DELETE' }); toast('Removed', 'none'); drawPilot(); };
-  };
-  drawPilot();
-  const drawEmails = async () => {
-    const e = await api('/admin/emails');
-    document.getElementById('emailstate').textContent = e.ready
-      ? 'Email is switched on. Reminders go out every day at 7am.'
-      : 'Email isn’t switched on yet, so nothing is actually sent. Everything that would be sent is listed here as “Not sent yet”. It needs a domain and a Resend key.';
-    const tone = { sent: 'ok', not_sent: 'none', failed: 'bad' }, word = { sent: 'Sent', not_sent: 'Not sent yet', failed: 'Failed' };
-    const kind = { expiry: 'Expiry reminder', manual: 'Organisation reminder', org_digest: 'Admin summary' };
-    document.getElementById('emaillist').innerHTML = e.emails.slice(0, 30).map((x) => `<li class="row"><div class="grow"><div class="title">${esc(x.subject)}</div>
-      <div class="meta">${esc([kind[x.kind] || x.kind, x.toEmail, x.orgName, new Date(x.createdAt.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · '))}</div></div>${pill(tone[x.status], word[x.status])}</li>`).join('') || '<li class="row muted small">No emails yet.</li>';
-  };
-  drawEmails();
-  document.getElementById('runrem').onclick = async (ev) => {
-    const btn = ev.currentTarget; btn.disabled = true;
-    try { const r = await api('/admin/reminders/run', { method: 'POST', body: '{}' }); toast(`${r.staff} staff and ${r.organisations} admin email${r.organisations === 1 ? '' : 's'}`); drawEmails(); }
-    catch (e) { toast(e.message, 'bad'); }
-    btn.disabled = false;
-  };
-  const pa = document.getElementById('pilotadd');
-  pa.onsubmit = async (ev) => { ev.preventDefault(); try { await api('/admin/pilot', { method: 'POST', body: JSON.stringify({ email: pa.email.value }) }); pa.reset(); toast('Added to the pilot'); drawPilot(); } catch (e) { toast(e.message, 'bad'); } };
-  const no = document.getElementById('neworg');
-  no.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const out = no.querySelector('.out');
-    try {
-      await api('/admin/organisations', { method: 'POST', body: JSON.stringify({ name: no.name.value, ownerEmail: no.email.value }) });
-      toast(`${no.name.value.trim()} created`); render();
-    } catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
-  };
-  ou.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const out = ou.querySelector('.out');
-    try { await api('/admin/org-users', { method: 'POST', body: JSON.stringify({ orgId: ou.org.value, email: ou.email.value, role: ou.role.value }) });
-      out.innerHTML = `<div class="notice">Done. They can now open the organisation app at <a href="/org/">/org</a>.</div>`; ou.email.value = ''; }
-    catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
-  };
-  document.getElementById('demoreset').onclick = async (e) => {
-    const b = e.currentTarget;
-    if (!(await confirmSheet({ title: 'Reset the demo?', text: 'This wipes Sunny Days Swim School and rebuilds it with the same 15 made-up people. You become its owner. Real organisations aren’t touched.', ok: 'Reset demo' }))) return;
-    b.disabled = true; b.textContent = 'Resetting…';
-    try { const r = await api('/admin/demo/reset', { method: 'POST', body: '{}' }); toast(`Demo reset: ${r.people} people, ${r.invited} invited`); } catch (x) { toast(x.message, 'bad'); }
-    b.disabled = false; b.textContent = 'Reset demo';
-  };
-  for (const b of document.querySelectorAll('[data-cancelrec]')) b.onclick = async () => {
-    if (!(await confirmSheet({ title: 'Mark this Blue Card not accepted?', text: 'Do this once you’ve confirmed on the validity checker that it’s cancelled. Every organisation using it will see it as not valid.', ok: 'Mark not accepted', danger: true }))) return;
-    try { await api(`/admin/records/${b.dataset.cancelrec}/review`, { method: 'POST', body: JSON.stringify({ decision: 'rejected', note: 'Blue Card cancelled by Blue Card Services' }) }); toast('Marked not accepted', 'none'); render(); }
-    catch (e) { toast(e.message, 'bad'); }
-  };
-  for (const f of document.querySelectorAll('form[data-id]')) {
-    bindReplyChips(f, f.note);
-    bindDocs(f, queue.find((x) => x.id === f.dataset.id)?.documents || [], { canCrop: true });
-    f.onsubmit = async (ev) => {
-      ev.preventDefault();
-      const decision = ev.submitter?.value;
-      try {
-        await api(`/admin/records/${f.dataset.id}/review`, { method: 'POST', body: JSON.stringify({
-          decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value, validityChecked: !!f.vc?.checked,
-        }) });
-        await refresh(); toast({ verified: 'Verified', provisional: 'Accepted provisionally', rejected: 'Marked as not accepted' }[decision], decision === 'rejected' ? 'none' : 'ok'); render();
-      } catch (e) { f.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
-    };
-  }
+  location.href = '/admin/';
 }

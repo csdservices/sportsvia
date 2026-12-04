@@ -4,6 +4,18 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.16.0 · 4 December 2026
+**SportsVIA admin portal** at /admin/, replacing the single long admin page in the passport app. It has the same desktop layout as the organisation portal and works on phones.
+- **Verification queue**: the list of submissions on the left and the one you're reviewing on the right. On a phone, the list opens one at a time.
+  - Filters: All, Blue Cards, Updates, Read differs, Over 2 days.
+  - Tags on each submission: Blue Card, Update, Read differs, Tried before, No file.
+  - The review shows the document large (tap to open larger, crop or rotate), and what they entered beside what was read from the photo, with matches ticked and differences crossed. You can correct dates in place.
+  - It also shows the person's organisations, the certificate an update replaces, and earlier attempts that weren't accepted with the reasons given.
+  - Standard replies, then Not accepted, Provisional and Verify buttons that stay on screen. After a decision it moves straight to the next one.
+  - Keyboard: J and K for next and previous, V to verify.
+- **Other pages**: Blue Card notices, Qualification requests, Organisations (list, new organisation, give access) and System (demo, pilot testers, emails). Links to the qualification list editor and the demo.
+- Two-step sign-in still happens in the passport app first. The admin button there now opens the portal.
+
 ## v0.15.1 · 4 December 2026
 - **The compliance report now downloads as a PDF.** It used to open as a printable page in a new tab, which phones and the installed app often blocked. SportsVIA now builds the PDF itself: a summary, compliance by role, each person's required qualifications and the Blue Card register, with page numbers. It's recorded with who made it.
 
