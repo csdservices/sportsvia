@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.16.1 · 4 December 2026
+- **God portal button** on Me, above the organisation portals, under "SportsVIA staff". It's gold so it stands apart, and only SportsVIA admins see it. The admin portal is now called the God portal ("SportsVIA staff only").
+
 ## v0.16.0 · 4 December 2026
 **SportsVIA admin portal** at /admin/, replacing the single long admin page in the passport app. It has the same desktop layout as the organisation portal and works on phones.
 - **Verification queue**: the list of submissions on the left and the one you're reviewing on the right. On a phone, the list opens one at a time.

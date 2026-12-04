@@ -347,6 +347,9 @@ nav.tabbar[hidden] { display: none; }
 .portal-btn .s { font-size: 13px; font-weight: 600; opacity: 0.8; margin-top: 2px; }
 .portal-ic { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: var(--ok-ink); color: var(--ok); flex: none; }
 .portal-btn:active { transform: scale(0.98); }
+/* SportsVIA staff only: the god portal (admin) */
+.portal-btn.god { background: radial-gradient(circle at 20% 20%, #fff3c4, #f2b632); color: #2a1c00; box-shadow: 0 10px 26px rgba(242, 182, 50, 0.35); }
+.portal-ic.god-ic { background: #2a1c00; color: #ffd66b; font-weight: 900; font-size: 15px; letter-spacing: 0.02em; }
 
 /* On/off switch rows */
 .switch-row { display: flex; gap: 14px; align-items: center; cursor: pointer; }

@@ -1086,6 +1086,9 @@ function viewProfile() {
     <section class="glass card" style="display:flex;gap:14px;align-items:center"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
       <div style="flex:1"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
         <div class="role-badges" id="myroles">${myRoleBadges([])}</div></div></section>
+    ${p.isAdmin || p.adminStep ? `<div class="label" style="margin:18px 4px 0">SportsVIA staff</div>
+      <a class="portal-btn god" href="#/admin"><span class="portal-ic god-ic">SV</span>
+        <div class="grow"><div class="t">God portal</div><div class="s">${p.adminStep ? 'Enter your two-step code to open it' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 20)}</a>` : ''}
     <div id="portalbtn"></div>
     <section class="glass card" id="details">
       <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Your details</h2><button class="link-btn" id="editname">Edit</button></div>
@@ -1117,7 +1120,6 @@ function viewProfile() {
     </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
-      ${p.isAdmin || p.adminStep ? `<li><a class="row" href="#/admin"><div class="grow"><div class="title">SportsVIA admin</div><div class="meta">${p.adminStep ? 'Needs your two-step code' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 18)}</a></li>` : ''}
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
@@ -1160,7 +1162,7 @@ function viewProfile() {
     if (o.length && pb) {
       const ROLE = { owner: 'Owner', admin: 'Admin', approver: 'Approver' };
       const ini = (n) => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-      pb.innerHTML = `${o.length > 1 ? '<div class="label" style="margin:18px 4px 0">Organisation portals</div>' : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
+      pb.innerHTML = `${o.length > 1 || me.person.isAdmin || me.person.adminStep ? `<div class="label" style="margin:18px 4px 0">Organisation portal${o.length > 1 ? 's' : ''}</div>` : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
         ${x.logoUrl ? `<img src="${esc(x.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic org-ini" style="${x.accent ? `background:${esc(x.accent)};color:#0b1a10` : ''}">${esc(ini(x.name))}</span>`}
         <div class="grow"><div class="t">${o.length > 1 ? esc(x.name) : 'Open organisation portal'}</div><div class="s">${o.length > 1 ? `${esc(ROLE[x.role] || '')}${x.scopeName ? ` · ${esc(x.scopeName)}` : ''} · open the portal` : `${esc(x.scopeName ? `${x.name} › ${x.scopeName}` : x.name)} · members, approvals and reports`}</div></div>${icon('chev', 20)}</a>`).join('');
     }
