@@ -115,7 +115,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'check', 'inbox', 'expiring', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
   shell('<div class="spinner"></div>', page);
   try {
     if (page === 'reports') {
@@ -131,7 +131,7 @@ async function render() {
       return;
     }
     if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
-    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null]);
+    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null]);
     shell('', page);
     if (page === 'training') {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
@@ -142,6 +142,7 @@ async function render() {
       const [settings, history] = await Promise.all([api(`/org/${encodeURIComponent(orgId)}/notifications`).then((r) => r.json()), api(`/org/${encodeURIComponent(orgId)}/reminders`).then((r) => r.json())]);
       return drawReminders(settings, history, members);
     }
+    if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
     if (page === 'expiring') drawOutlook(members);
@@ -178,6 +179,8 @@ const memberPill = (m) => (m.status === 'invited' ? ['info', 'Invited'] : withSp
 function reqText(q) {
   if (q.blueCard?.notice) return `Blue Card ${q.blueCard.notice.kind} · notice ${dmy(q.blueCard.notice.noticeDate)}`;
   if (q.pendingWith === 'link') return 'approved · not linked in the Blue Card portal yet';
+  if (q.result === 'wrong_state') return `only valid in ${(q.validIn || []).join(', ')}; this role is in ${q.placeState}`;
+  if (q.result === 'unavailable') return `no ${q.placeState || ''} version on SportsVIA yet: ask SportsVIA to add it`;
   const w = q.pendingWith === 'organisation' ? 'waiting for your approval' : q.pendingWith === 'sportsvia' ? 'you approved · SportsVIA is double-checking' : q.pendingWith === 'both' ? 'waiting for you and SportsVIA' : 'being checked';
   return {
     missing: 'not provided', expired: 'expired', incomplete: 'details missing', pending: w, expiring: 'expires soon', grace: 'in grace period',
@@ -233,6 +236,68 @@ function orgCompliance(members) {
   return { tone: 'ok', word: 'Compliant', sub: due.length ? `Everyone is compliant · ${due.length} due for renewal soon` : `All ${withRoles.length} ${withRoles.length === 1 ? 'person is' : 'people are'} compliant for their roles`, total: withRoles.length, non: 0, pct };
 }
 
+// ------------------------------------------------------------ setup guide
+let setupStep = 0;
+function drawSetup(tree, roles, members) {
+  const activeRoles = roles.filter((r) => r.active), units = tree.units.filter((u) => !u.archived);
+  const steps = [
+    { title: 'Your address', done: !!tree.orgState },
+    { title: 'Sites, sports and clubs', done: units.length > 0, optional: true },
+    { title: 'Roles', done: activeRoles.length > 0 },
+    { title: 'Invite your people', done: members.length > 0 },
+  ];
+  const reload = (msg) => { fresh(); if (msg) flash(msg); render(); };
+  const go = (i) => { setupStep = Math.max(0, Math.min(steps.length, i)); render(); };
+  const nav = (next = 'Next') => `<div class="row-btns" style="margin-top:18px">${setupStep ? '<button class="btn ghost" data-step="-1">Back</button>' : ''}<button class="btn" data-step="1">${next}</button></div>`;
+  let body;
+  if (setupStep === 0) body = `<h2>Where is ${esc(currentOrg().name)}?</h2>
+    <p class="muted">Your main address. Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Sites, sports and clubs in other places can have their own address next.</p>
+    <form id="sw0">${addressFields(tree.orgAddress)}<div class="row-btns" style="margin-top:18px"><button class="btn">${tree.orgState ? 'Save and continue' : 'Continue'}</button></div><div id="swout"></div></form>`;
+  else if (setupStep === 1) body = `<h2>Your sites, sports and clubs</h2>
+    <p class="muted">Add the places you run things, each with its address. A role at a Queensland pool needs a Queensland Blue Card; a role at a NSW club needs the NSW check. If everything happens at one place, you can skip this.</p>
+    <ul class="olist">${units.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow"><div class="title">${esc(u.path)}</div>
+      <div class="meta">${u.address ? esc(fmtAddress(u.address)) : 'No address'}${u.state ? ` · <span class="st">${esc(u.state)}</span>` : ''}</div></div><button class="link" data-editu="${esc(u.id)}">Edit</button></li>`).join('') || '<li class="muted small" style="padding:8px 4px">None yet.</li>'}</ul>
+    <div class="row-btns" style="margin-top:10px">${['site', 'sport', 'club'].map((k) => `<button class="btn ghost" data-addu="${k}">+ ${KIND[k]}</button>`).join('')}</div>
+    <p class="small muted">Sports and clubs can go inside a site later on the Structure page.</p>
+    ${nav(units.length ? 'Next' : 'Skip: we run everything in one place')}`;
+  else if (setupStep === 2) body = `<h2>Your roles</h2>
+    <p class="muted">Each role lists the qualifications people need. Roles that ask for a Working with Children Check get the right state’s check for where the person works, automatically.</p>
+    <ul class="olist">${activeRoles.map((r) => `<li class="orow" style="cursor:default"><div class="grow"><div class="title">${esc(r.name)}</div><div class="meta">${esc(r.department)} · ${r.requirements.length} qualification${r.requirements.length === 1 ? '' : 's'}</div></div></li>`).join('') || '<li class="muted small" style="padding:8px 4px">No roles yet.</li>'}</ul>
+    <div class="row-btns" style="margin-top:10px"><button class="btn ghost" id="swtpl">Start from a template</button><a class="btn ghost" href="#/roles">Build or edit roles</a></div>
+    ${nav(activeRoles.length ? 'Next' : 'Skip for now')}`;
+  else if (setupStep === 3) body = `<h2>Invite your people</h2>
+    <p class="muted">They get an invitation, accept on their phone, and upload their qualifications. You’ll see straight away who’s compliant for their role.</p>
+    <div class="row-btns" style="margin-top:10px"><button class="btn ghost" id="swone">Invite someone</button><button class="btn ghost" id="swbulk">Invite from a spreadsheet</button></div>
+    <p class="small muted">${members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'} invited or linked so far.` : ''}</p>
+    ${tree.orgState === 'QLD' || units.some((u) => u.state === 'QLD') ? '<p class="small muted">In Queensland, remember to link each Blue Card holder in the Blue Card Organisation Portal, then mark them as linked on the Blue Cards page.</p>' : ''}
+    ${nav('Finish')}`;
+  else body = `<h2>You’re set up</h2><p class="muted">You can change any of this later: addresses on Structure, roles on Roles, people on Members.</p>
+    <div class="row-btns" style="margin-top:14px"><a class="btn" href="#/overview">Go to the overview</a><button class="btn ghost" data-step="-1">Back</button></div>`;
+  document.querySelector('main').innerHTML = `
+    <div class="page-head"><h1>Setup guide</h1><span class="muted small">${steps.filter((s) => s.done).length} of ${steps.length} done</span></div>
+    <ol class="stepper">${steps.map((s, i) => `<li class="${i === setupStep ? 'on' : ''} ${s.done ? 'done' : ''}"><button data-goto="${i}"><span class="sn">${s.done ? '✓' : i + 1}</span>${esc(s.title)}${s.optional ? ' <span class="meta">(optional)</span>' : ''}</button></li>`).join('')}</ol>
+    <section class="glass panel setup-body">${body}</section>`;
+  const main = document.querySelector('main');
+  for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => go(setupStep + Number(b.dataset.step));
+  for (const b of main.querySelectorAll('[data-goto]')) b.onclick = () => go(Number(b.dataset.goto));
+  const f0 = document.getElementById('sw0');
+  if (f0) {
+    bindAddress(f0); f0.street.focus();
+    f0.onsubmit = async (e) => {
+      e.preventDefault();
+      const a = readAddress(f0);
+      if (!a.state && tree.orgState) return go(1);
+      try { await api(`/org/${encodeURIComponent(orgId)}/address`, { method: 'POST', body: JSON.stringify({ address: a }) }); setupStep = 1; reload('Address saved'); }
+      catch (err) { document.getElementById('swout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    };
+  }
+  for (const b of main.querySelectorAll('[data-addu]')) b.onclick = () => unitForm(b.dataset.addu, null, tree, reload);
+  for (const b of main.querySelectorAll('[data-editu]')) b.onclick = () => { const u = tree.units.find((x) => x.id === b.dataset.editu); unitForm(u.kind, u.parentId, tree, reload, u); };
+  document.getElementById('swtpl')?.addEventListener('click', templatePicker);
+  document.getElementById('swone')?.addEventListener('click', inviteForm);
+  document.getElementById('swbulk')?.addEventListener('click', bulkInviteForm);
+}
+
 // ------------------------------------------------------------ overview
 function drawOverview(members, approvals) {
   // A brand-new organisation: show the steps to get going
@@ -241,12 +306,12 @@ function drawOverview(members, approvals) {
       <div class="page-head"><h1>Welcome to SportsVIA</h1><span class="muted small">${esc(currentOrg().name)}</span></div>
       <section class="glass panel getting-started"><h2>Get set up in four steps</h2>
         <ol>
-          <li><a href="#/roles"><b>Add your roles.</b></a> Start from a template, like a learn to swim school, or build your own. Each role lists the qualifications people need.</li>
-          <li><a href="#/settings"><b>Add your logo and colour</b></a> so the portal feels like yours.</li>
-          <li><a href="#/structure"><b>Set up your structure</b></a> if you have more than one site, sport or club. Skip this if everything happens in one place.</li>
-          <li><a href="#/members"><b>Invite your people.</b></a> They accept on their phone, upload their qualifications, and you’ll see who’s compliant.</li>
+          <li><b>Your address.</b> Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications apply.</li>
+          <li><b>Your sites, sports and clubs</b>, each with its address, if you have more than one place. Skip this if everything happens in one place.</li>
+          <li><b>Your roles.</b> Start from a template, like a learn to swim school, or build your own. Each role lists the qualifications people need.</li>
+          <li><b>Invite your people.</b> They accept on their phone, upload their qualifications, and you’ll see who’s compliant.</li>
         </ol>
-        <a class="btn" href="#/roles">Start with roles</a>
+        <a class="btn" href="#/setup">Start the setup guide</a> <a class="btn ghost" href="#/roles">Go straight to roles</a>
       </section>`;
     return;
   }
@@ -257,6 +322,8 @@ function drawOverview(members, approvals) {
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
+    ${isOrgAdmin() && cache.settings && !cache.settings.address?.state ? `<a class="glass summary" href="#/setup" style="color:inherit;margin-bottom:14px"><div class="grow"><div class="big">Finish setting up: add your address</div>
+      <div class="small muted">Its state decides which state’s Working with Children Check and other state-based qualifications your roles need.</div></div><span class="btn">Setup guide</span></a>` : ''}
     ${(() => { const c = orgCompliance(members); return `<section class="comp-banner ${c.tone}" role="status">
       <span class="comp-badge">${c.tone === 'ok' ? svg('ok', 40, 3) : c.tone === 'bad' ? svg('x', 38, 3) : c.tone === 'info' ? svg('clock', 36, 2.4) : svg('info', 38, 2.4)}</span>
       <div class="grow"><div class="comp-word">${esc(c.word.toUpperCase())}</div><div class="comp-sub">${esc(c.sub)}</div></div>
@@ -307,7 +374,7 @@ function downloadCsv(name, rows) {
   a.download = `${name} ${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 const REQ_STATUS = (q) => ({ met: 'Current', expiring: 'Expiring soon', grace: 'Renew now', provisional: 'Provisional', pending: 'Being checked', missing: 'Missing', expired: 'Expired',
-  incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by you' }[q.result] || q.result);
+  incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by you', wrong_state: 'Not valid in this state', unavailable: 'Not on SportsVIA yet' }[q.result] || q.result);
 function exportMembers(members) {
   const rows = [['Name', 'SportsVIA ID', 'Email', 'Phone', 'Compliance', 'Role', 'Place', 'Role status', 'Requirement', 'Required or desirable', 'Status', 'Detail', 'Expires']];
   for (const m of members) {
@@ -1103,9 +1170,15 @@ async function shrinkLogo(file) {
 }
 
 // ------------------------------------------------------------ roles
+// Which states a family has versions for so far, e.g. "QLD Blue Card; other states coming"
+function familyStates(family, catalogue) {
+  const st = [...new Set(catalogue.filter((q) => [].concat(family).includes(q.family)).flatMap((q) => q.states || []))].sort();
+  return st.length ? `available for ${st.join(', ')}` : 'all states';
+}
 function ruleLabel(rule, catalogue) {
   const n = (id) => catalogue.find((q) => q.id === id)?.name || id;
   if (typeof rule === 'string') return n(rule);
+  if (rule.family) return [].concat(rule.family).map((f) => catalogue.find((q) => q.family === f)?.familyLabel || f).join(' or ');
   if (rule.any_of) return 'Any one of: ' + rule.any_of.map(n).join(' / ');
   if (rule.when === 'once_employed') return n(rule.qual);
   if (rule.free_text) return rule.free_text;
@@ -1194,6 +1267,7 @@ function roleEditor(role, roles, catalogue) {
       return `<div class="reqrow">
         <div class="grow"><div class="title">${esc(ruleLabel(r.rule, catalogue))}</div>
           ${r.rule.free_text ? '<div class="meta">Checked by your team (set up by SportsVIA)</div>' : ''}
+          ${r.rule.family ? `<div class="meta">The right state’s version for where the role is (${esc(familyStates(r.rule.family, catalogue))})</div>` : ''}
           ${single && manage ? `<label class="mini-check"><input type="checkbox" data-grace="${i}" ${r.rule.when === 'once_employed' ? 'checked' : ''}> Can start first, must have it within 30 days</label>` : single && r.rule.when === 'once_employed' ? '<div class="meta">Within 30 days of starting</div>' : ''}
           ${qid && catalogue.find((q) => q.id === qid)?.kind === 'training' ? '<div class="meta">Your staff training · you record completions</div>' : qid && catalogue.find((q) => q.id === qid)?.ownOrg ? '<div class="meta">Added by SportsVIA for your organisation</div>' : ''}</div>
         <div class="lvl" role="group" aria-label="Required or desirable">
@@ -1209,24 +1283,31 @@ function roleEditor(role, roles, catalogue) {
       r.rule = c.checked ? { qual: id, when: 'once_employed' } : id;
     };
   };
-  const used = () => new Set(reqs.flatMap((r) => typeof r.rule === 'string' ? [r.rule] : r.rule.qual ? [r.rule.qual] : r.rule.any_of || []));
+  const used = () => new Set(reqs.flatMap((r) => typeof r.rule === 'string' ? [r.rule] : r.rule.qual ? [r.rule.qual] : r.rule.family ? [].concat(r.rule.family).map((f) => 'fam:' + f) : r.rule.any_of || []));
+  // Families (state versions) are offered as one choice; their individual versions aren't listed
+  const fams = [...new Map(catalogue.filter((q) => q.family).map((q) => [q.family, { id: 'fam:' + q.family, name: q.familyLabel || q.family, category: q.category,
+    unitCode: `Right state for where the role is · ${familyStates(q.family, catalogue)}`, family: q.family }])).values()];
+  const choices = [...fams, ...catalogue.filter((q) => !q.family)];
   const anyPick = new Set();
   const drawResults = () => {
     const box = d.querySelector('#qresults'); if (!box) return;
     const t = d.querySelector('#qsearch').value.trim().toLowerCase();
     const u = used();
-    const hits = catalogue.filter((q) => !u.has(q.id) && (!t || q.name.toLowerCase().includes(t) || (q.unitCode || '').toLowerCase().includes(t) || q.category.toLowerCase().includes(t)));
+    const hits = choices.filter((q) => !u.has(q.id) && (!t || q.name.toLowerCase().includes(t) || (q.unitCode || '').toLowerCase().includes(t) || q.category.toLowerCase().includes(t)));
     const groups = {};
     for (const q of hits.slice(0, t ? 40 : 200)) (groups[q.category] ||= []).push(q);
     box.innerHTML = `${anyPick.size ? `<div class="anybar"><span class="small"><b>${anyPick.size}</b> selected for “any one of”</span>
         <button type="button" class="btn ghost sm" id="anyclear">Clear</button><button type="button" class="btn sm" id="anyadd" ${anyPick.size < 2 ? 'disabled' : ''}>Add as “any one of”</button></div>` : ''}
       ${Object.entries(groups).map(([c, qs]) => `<div class="label" style="margin:10px 4px 4px">${esc(c)}</div>${qs.map((q) => `<div class="qhit">
         <div class="grow"><div class="title">${esc(q.name)}</div>${q.unitCode ? `<div class="meta">${esc(q.unitCode)}</div>` : ''}</div>
-        <label class="mini-check" title="Pick several, then add them as alternatives"><input type="checkbox" data-any="${esc(q.id)}" ${anyPick.has(q.id) ? 'checked' : ''}> Either/or</label>
+        ${q.family ? '' : `<label class="mini-check" title="Pick several, then add them as alternatives"><input type="checkbox" data-any="${esc(q.id)}" ${anyPick.has(q.id) ? 'checked' : ''}> Either/or</label>`}
         <button type="button" class="btn sm" data-add="${esc(q.id)}">Add</button></div>`).join('')}`).join('') || (t && catalogue.some((q) => u.has(q.id) && q.name.toLowerCase().includes(t))
           ? '<p class="small muted" style="padding:6px 4px">Already in this role.</p>'
           : `<p class="small muted" style="padding:6px 4px">No match on the SportsVIA list or your staff training. <button type="button" class="link" data-askname="${esc(t)}">Request “${esc(t)}” from SportsVIA</button> or create it on the Training page if your organisation delivers it.</p>`)}`;
-    for (const b of box.querySelectorAll('[data-add]')) b.onclick = () => { reqs.push({ level: 'mandatory', rule: b.dataset.add }); anyPick.delete(b.dataset.add); drawReqs(); drawResults(); };
+    for (const b of box.querySelectorAll('[data-add]')) b.onclick = () => {
+      const id = b.dataset.add;
+      reqs.push({ level: 'mandatory', rule: id.startsWith('fam:') ? { family: id.slice(4) } : id }); anyPick.delete(id); drawReqs(); drawResults();
+    };
     for (const c of box.querySelectorAll('[data-any]')) c.onchange = () => { c.checked ? anyPick.add(c.dataset.any) : anyPick.delete(c.dataset.any); drawResults(); };
     box.querySelector('#anyclear')?.addEventListener('click', () => { anyPick.clear(); drawResults(); });
     box.querySelector('#anyadd')?.addEventListener('click', () => { reqs.push({ level: 'mandatory', rule: { any_of: [...anyPick] } }); anyPick.clear(); drawReqs(); drawResults(); });
@@ -1408,12 +1489,13 @@ function drawStructure(tree) {
     const canAddHere = manage && CHILD_KINDS[u.kind].length;
     return `<div class="unit" style="--depth:${depth}">
       <div class="glass unit-card">
-        <div class="unit-top"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow"><div class="title" style="font-size:16px">${esc(u.name)}</div></div>${compChip(u)}</div>
+        <div class="unit-top"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow"><div class="title" style="font-size:16px">${esc(u.name)}</div>
+          <div class="meta">${u.address ? esc(fmtAddress(u.address)) : ''}${u.state ? `${u.address ? ' · ' : ''}<span class="st">${esc(u.state)}</span>${u.stateFrom === 'above' ? ' (from the part above)' : u.stateFrom === 'organisation' ? ' (from your organisation’s address)' : ''}` : '<span class="st warn">No state yet: add an address</span>'}</div></div>${compChip(u)}</div>
         <div class="unit-team">${teamList(u.team, manage)}</div>
         ${manage ? `<div class="unit-actions">
           ${canAddHere ? CHILD_KINDS[u.kind].map((k) => `<button class="chip" data-add="${k}" data-parent="${esc(u.id)}">+ ${KIND[k]}</button>`).join('') : ''}
           <button class="chip" data-addteam="${esc(u.id)}">+ Admin or approver</button>
-          <button class="chip" data-rename="${esc(u.id)}">Rename</button>
+          <button class="chip" data-rename="${esc(u.id)}">Edit name and address</button>
           ${u.id !== tree.myUnitId ? `<button class="chip" data-archive="${esc(u.id)}" data-name="${esc(u.name)}">Archive</button>` : ''}
         </div>` : ''}
       </div>
@@ -1422,14 +1504,17 @@ function drawStructure(tree) {
   };
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head"><h1>Structure</h1>${isOrgAdmin() ? `<div class="row-btns" style="margin:0">${['site', 'sport', 'club'].map((k) => `<button class="btn ${k === 'site' ? '' : 'ghost'}" data-add="${k}" data-parent="">+ ${KIND[k]}</button>`).join('')}</div>` : ''}</div>
+    <div class="page-head"><h1>Structure</h1>${isOrgAdmin() ? `<div class="row-btns" style="margin:0"><a class="btn ghost" href="#/setup">Setup guide</a>${['site', 'sport', 'club'].map((k) => `<button class="btn ${k === 'site' ? '' : 'ghost'}" data-add="${k}" data-parent="">+ ${KIND[k]}</button>`).join('')}</div>` : ''}</div>
     <p class="small muted" style="margin:-6px 0 14px">${tree.orgLevel
       ? 'Set up your sites, sports and clubs, and choose who looks after each one. Admins only see the people with roles in their part, and can invite, approve and report for them. Roles and staff training are set for the whole organisation.'
       : `You look after ${esc(currentOrg().scopeName)}. You can add sports or clubs inside it and choose who helps you run it.`}</p>
+    ${tree.orgLevel && !tree.orgState ? `<div class="glass summary" style="margin-bottom:14px"><div class="grow"><div class="big">Add your organisation’s address</div>
+      <div class="small muted">Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Sites, sports and clubs can have their own.</div></div>${isOrgAdmin() ? '<button class="btn" id="orgaddr2">Add address</button>' : ''}</div>` : ''}
     ${tree.whole ? `<div class="glass unit-card whole">
-      <div class="unit-top"><span class="kind org">ORGANISATION</span><div class="grow"><div class="title" style="font-size:16px">${esc(currentOrg().name)}</div><div class="meta">Organisation admins see everything</div></div>${compChip(tree.whole)}</div>
+      <div class="unit-top"><span class="kind org">ORGANISATION</span><div class="grow"><div class="title" style="font-size:16px">${esc(currentOrg().name)}</div>
+        <div class="meta">${tree.orgAddress ? `${esc(fmtAddress(tree.orgAddress))} · <span class="st">${esc(tree.orgState || '')}</span>` : '<span class="st warn">No address yet</span>'} · Organisation admins see everything</div></div>${compChip(tree.whole)}</div>
       <div class="unit-team">${teamList(tree.whole.team, isOrgAdmin())}</div>
-      ${isOrgAdmin() ? '<div class="unit-actions"><button class="chip" data-addteam="">+ Organisation admin or approver</button></div>' : ''}
+      ${isOrgAdmin() ? `<div class="unit-actions"><button class="chip" data-addteam="">+ Organisation admin or approver</button><button class="chip" id="orgaddr">${tree.orgAddress ? 'Edit address' : '+ Address'}</button></div>` : ''}
     </div>` : ''}
     <div class="tree">${roots.sort(byKind).map((u) => card(u, tree.orgLevel ? 0 : 0)).join('') || (tree.orgLevel ? `<div class="glass soon-card"><h2 style="margin-top:0">No sites, sports or clubs yet</h2><p class="muted">If your organisation runs everything in one place, you don’t need any. Add them when you want different people to look after different parts.</p></div>` : '')}</div>
     ${archived.length ? `<details class="glass panel" style="margin-top:14px"><summary class="title" style="cursor:pointer">Archived (${archived.length})</summary>
@@ -1437,12 +1522,8 @@ function drawStructure(tree) {
   const reload = (msg) => { fresh(); flash(msg); render(); };
   for (const b of main.querySelectorAll('[data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
   for (const b of main.querySelectorAll('[data-addteam]')) b.onclick = () => teamForm(b.dataset.addteam || null, tree, reload);
-  for (const b of main.querySelectorAll('[data-rename]')) b.onclick = async () => {
-    const u = tree.units.find((x) => x.id === b.dataset.rename);
-    const d = modal(`<h2>Rename ${esc(KIND[u.kind].toLowerCase())}</h2><form id="rn"><label class="field">Name<input name="name" required maxlength="80" value="${esc(u.name)}"></label><button class="btn block" style="margin-top:14px">Save</button><div id="rnout"></div></form>`);
-    const f = d.querySelector('#rn'); f.name.select();
-    f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(u.id)}`, { method: 'PUT', body: JSON.stringify({ name: f.name.value }) }); closeDrawer(); reload('Renamed'); } catch (err) { d.querySelector('#rnout').innerHTML = `<div class="error">${esc(err.message)}</div>`; } };
-  };
+  for (const b of main.querySelectorAll('[data-rename]')) b.onclick = () => { const u = tree.units.find((x) => x.id === b.dataset.rename); unitForm(u.kind, u.parentId, tree, reload, u); };
+  for (const id of ['orgaddr', 'orgaddr2']) document.getElementById(id)?.addEventListener('click', () => orgAddressForm(tree.orgAddress, reload));
   for (const b of main.querySelectorAll('[data-archive]')) b.onclick = async () => {
     if (!(await confirmBox(`Archive ${b.dataset.name}?`, 'It won’t be offered as a place for new roles. You can restore it later. Anything inside it must be archived first, and no one can hold a role there.', 'Archive', true))) return;
     try { await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(b.dataset.archive)}/archive`, { method: 'POST', body: '{}' }); reload('Archived'); } catch (err) { flash(err.message, 'bad'); }
@@ -1455,17 +1536,64 @@ function drawStructure(tree) {
     try { await api(`/org/${encodeURIComponent(orgId)}/team/${encodeURIComponent(b.dataset.rmteam)}`, { method: 'DELETE' }); reload('Removed'); } catch (err) { flash(err.message, 'bad'); }
   };
 }
-function unitForm(kind, parentId, tree, reload) {
-  const parent = parentId ? tree.units.find((u) => u.id === parentId) : null;
-  const d = modal(`<h2>New ${esc(KIND[kind].toLowerCase())}</h2>
-    <p class="muted small">${esc(KIND_HELP[kind])}${parent ? `. It will sit inside ${esc(parent.path)}.` : ''}</p>
-    <form id="uf"><label class="field">Name<input name="name" required maxlength="80" placeholder="${kind === 'site' ? 'e.g. Kallangur Aquatic Centre' : kind === 'sport' ? 'e.g. Swimming' : 'e.g. Riverside Tennis Club'}"></label>
-      <button class="btn block" style="margin-top:14px">Add ${esc(KIND[kind].toLowerCase())}</button><div id="ufout"></div></form>`);
-  const f = d.querySelector('#uf'); f.name.focus();
+// ---- addresses (the state decides which state's checks apply)
+const AU_STATES = [['QLD', 'Queensland'], ['NSW', 'New South Wales'], ['VIC', 'Victoria'], ['SA', 'South Australia'], ['WA', 'Western Australia'], ['TAS', 'Tasmania'], ['ACT', 'Australian Capital Territory'], ['NT', 'Northern Territory']];
+function stateFromPostcode(pc) {
+  const n = Number(pc); if (!/^\d{4}$/.test(pc)) return null;
+  if ((n >= 200 && n <= 299) || (n >= 2600 && n <= 2618) || (n >= 2900 && n <= 2920)) return 'ACT';
+  if (n >= 800 && n <= 999) return 'NT';
+  if (n >= 1000 && n <= 2999) return 'NSW';
+  if ((n >= 3000 && n <= 3999) || (n >= 8000 && n <= 8999)) return 'VIC';
+  if ((n >= 4000 && n <= 4999) || (n >= 9000 && n <= 9999)) return 'QLD';
+  if (n >= 5000 && n <= 5999) return 'SA';
+  if (n >= 6000 && n <= 6999) return 'WA';
+  if (n >= 7000 && n <= 7999) return 'TAS';
+  return null;
+}
+function addressFields(a = {}, { optional = false } = {}) {
+  return `<div class="addr">
+    <label class="field">Street address${optional ? ' <span class="hint">optional</span>' : ''}<input name="street" maxlength="120" autocomplete="street-address" value="${esc(a?.street || '')}" placeholder="e.g. 12 Beach Road"></label>
+    <div class="addr3">
+      <label class="field">Suburb<input name="suburb" maxlength="60" value="${esc(a?.suburb || '')}"></label>
+      <label class="field">Postcode<input name="postcode" inputmode="numeric" maxlength="4" value="${esc(a?.postcode || '')}"></label>
+      <label class="field">State<select name="state">${optional ? '<option value="">—</option>' : '<option value="">Choose</option>'}${AU_STATES.map(([c, n]) => `<option value="${c}" ${a?.state === c ? 'selected' : ''} title="${esc(n)}">${c}</option>`).join('')}</select></label>
+    </div></div>`;
+}
+function bindAddress(f) {
+  f.postcode.addEventListener('input', () => { const s = stateFromPostcode(f.postcode.value.trim()); if (s && !f.state.value) f.state.value = s; });
+}
+const readAddress = (f) => ({ street: f.street.value, suburb: f.suburb.value, state: f.state.value || null, postcode: f.postcode.value });
+const fmtAddress = (a) => a ? [a.street, [a.suburb, a.state, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
+function orgAddressForm(current, reload) {
+  const d = modal(`<h2>${esc(currentOrg().name)} address</h2>
+    <p class="muted small">Your main address. Its state applies to roles at any site, sport or club that doesn’t have its own address, so SportsVIA asks for the right state’s Working with Children Check and other state-based qualifications.</p>
+    <form id="oaf">${addressFields(current)}<button class="btn block" style="margin-top:14px">Save address</button><div id="oaout"></div></form>`);
+  const f = d.querySelector('#oaf'); bindAddress(f); f.street.focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    try { await api(`/org/${encodeURIComponent(orgId)}/units`, { method: 'POST', body: JSON.stringify({ kind, name: f.name.value, parentId }) }); closeDrawer(); reload(`${KIND[kind]} added`); }
-    catch (err) { d.querySelector('#ufout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    try { await api(`/org/${encodeURIComponent(orgId)}/address`, { method: 'POST', body: JSON.stringify({ address: readAddress(f) }) }); closeDrawer(); reload('Address saved'); }
+    catch (err) { d.querySelector('#oaout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  };
+}
+function unitForm(kind, parentId, tree, reload, existing = null) {
+  const parent = existing ? tree.units.find((u) => u.id === existing.parentId) : parentId ? tree.units.find((u) => u.id === parentId) : null;
+  const inherit = parent?.state || tree.orgState;
+  const d = modal(`<h2>${existing ? `Edit ${esc(existing.name)}` : `New ${esc(KIND[kind].toLowerCase())}`}</h2>
+    <p class="muted small">${esc(KIND_HELP[kind])}${parent && !existing ? `. It will sit inside ${esc(parent.path)}.` : ''}</p>
+    <form id="uf"><label class="field">Name<input name="name" required maxlength="80" value="${esc(existing?.name || '')}" placeholder="${kind === 'site' ? 'e.g. Kallangur Aquatic Centre' : kind === 'sport' ? 'e.g. Swimming' : 'e.g. Riverside Tennis Club'}"></label>
+      <h3 style="margin:16px 0 4px">Address</h3>
+      <p class="small muted" style="margin:0 0 6px">The state decides which state’s checks roles here need.${inherit ? ` Leave it blank to use ${esc(inherit)} from ${parent?.state ? esc(parent.name) : 'your organisation’s address'}.` : ''}</p>
+      ${addressFields(existing?.address, { optional: true })}
+      <button class="btn block" style="margin-top:14px">${existing ? 'Save' : `Add ${esc(KIND[kind].toLowerCase())}`}</button><div id="ufout"></div></form>`);
+  const f = d.querySelector('#uf'); bindAddress(f); f.name.focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { name: f.name.value, address: readAddress(f) };
+    try {
+      if (existing) await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(existing.id)}`, { method: 'PUT', body: JSON.stringify(body) });
+      else await api(`/org/${encodeURIComponent(orgId)}/units`, { method: 'POST', body: JSON.stringify({ kind, parentId, ...body }) });
+      closeDrawer(); reload(existing ? 'Saved' : `${KIND[kind]} added`);
+    } catch (err) { d.querySelector('#ufout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };
 }
 function teamForm(unitId, tree, reload) {
@@ -1510,7 +1638,7 @@ async function templatePicker() {
     try {
       const r = await (await api(`/org/${encodeURIComponent(orgId)}/role-templates/${encodeURIComponent(b.dataset.apply)}/apply`, { method: 'POST', body: JSON.stringify({ roles }) })).json();
       fresh(); closeDrawer(); flash(`${r.created.length} role${r.created.length === 1 ? '' : 's'} added. Check their qualifications fit how you work.`);
-      if (location.hash.startsWith('#/roles')) render(); else location.hash = '#/roles';
+      if (location.hash.startsWith('#/roles') || location.hash.startsWith('#/setup')) render(); else location.hash = '#/roles';
     } catch (e) { b.disabled = false; flash(e.message, 'bad'); }
   };
 }

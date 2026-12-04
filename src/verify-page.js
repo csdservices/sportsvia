@@ -13,7 +13,7 @@ const OVERALL = {
 };
 const ROLE = { cleared: ['Compliant', 'ok'], cleared_due_soon: ['Compliant', 'ok'], not_cleared: ['Non-compliant', 'bad'] };
 const fmtDate = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No expiry');
-const REASON = { missing: 'missing', expired: 'expired', pending: 'awaiting verification', incomplete: 'details needed' };
+const REASON = { missing: 'missing', expired: 'expired', pending: 'awaiting verification', incomplete: 'details needed', wrong_state: 'not valid in this state', unavailable: 'not on SportsVIA yet' };
 const ICON = {
   ok: '<path d="m5 12 5 5 9-10"/>',
   bad: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -26,6 +26,8 @@ function checkReason(q, admin) {
   if (q.blueCard?.notice) return admin ? `Blue Card ${q.blueCard.notice.kind}` : 'Blue Card not valid';
   if (q.result === 'pending') return { organisation: 'waiting for your approval', sportsvia: 'SportsVIA is checking', link: 'not linked in the Blue Card portal', both: 'waiting for your approval and SportsVIA' }[q.pendingWith] || 'being checked';
   if (q.result === 'missing') return q.notApproved ? 'you didn’t approve it' : 'not provided';
+  if (q.result === 'wrong_state') return `only valid in ${(q.validIn || []).join(', ')}; this role is in ${q.placeState}`;
+  if (q.result === 'unavailable') return `no ${q.placeState || ''} version on SportsVIA yet`;
   if (q.result === 'expired') return q.expires ? `expired ${fmtDate(q.expires)}` : 'expired';
   return REASON[q.result] || q.result;
 }

@@ -151,18 +151,35 @@ function evaluateRole(appt, best, catalogue, today) {
 }
 
 // result: met | expiring | grace | provisional | pending | missing | expired | incomplete | due_after_start | manual_check
+// appt.state: the state where the role is (from the site/sport/club or organisation address), or null.
+// result can also be: wrong_state (held, but not valid where the role is) | unavailable (no version for that state yet)
 function evaluateRule(rule, best, catalogue, appt, today) {
-  if (typeof rule === 'string') return fromQual(rule, best, catalogue);
+  if (typeof rule === 'string') return qual(rule, best, catalogue, appt);
+
+  // A family of state versions, e.g. "Working with Children Check (paid)": the role's state picks the version
+  if (rule.family) {
+    const fams = [].concat(rule.family);
+    const members = Object.values(catalogue).filter((t) => fams.includes(t.family));
+    const st = appt.state || null;
+    const fits = st ? members.filter((t) => !Array.isArray(t.states) || !t.states.length || t.states.includes(st)) : members;
+    const famLabel = fams.map((f) => members.find((t) => t.family === f)?.family_label || f).join(' or ');
+    if (!fits.length) return { kind: 'family', family: fams, label: `${famLabel}${st ? ` (${st})` : ''}`, result: 'unavailable', blocks: true, placeState: st };
+    const options = fits.map((t) => qual(t.id, best, catalogue, appt));
+    options.sort((a, b) => scoreResult(b.result) - scoreResult(a.result));
+    const top = options[0];
+    return { ...top, kind: 'family', family: fams, placeState: st, familyLabel: famLabel,
+      label: fits.length === 1 ? fits[0].name : `${famLabel}${st ? ` (${st})` : ''}`, ...(fits.length > 1 ? { options } : {}) };
+  }
 
   if (rule.any_of) {
-    const options = rule.any_of.map((id) => fromQual(id, best, catalogue));
+    const options = rule.any_of.map((id) => qual(id, best, catalogue, appt));
     options.sort((a, b) => scoreResult(b.result) - scoreResult(a.result));
     const top = options[0];
     return { ...top, kind: 'any_of', label: 'One of: ' + rule.any_of.map((id) => catalogue[id]?.name || id).join(' / '), options };
   }
 
   if (rule.qual && rule.when === 'once_employed') {
-    const r = fromQual(rule.qual, best, catalogue);
+    const r = qual(rule.qual, best, catalogue, appt);
     if (r.blocks) {
       const dueBy = addDays(appt.start_date, ONCE_EMPLOYED_GRACE_DAYS);
       if (today <= dueBy) return r.result === 'pending' ? { ...r, blocks: false, dueBy } : { ...r, result: 'due_after_start', blocks: false, dueBy };
@@ -173,6 +190,16 @@ function evaluateRule(rule, best, catalogue, appt, today) {
   if (rule.free_text) return { kind: 'free_text', label: rule.free_text, result: 'manual_check', blocks: false };
 
   return { kind: 'unknown', label: JSON.stringify(rule), result: 'missing', blocks: true };
+}
+
+// A held qualification that's only valid in some states doesn't count for a role in another state
+function qual(id, best, catalogue, appt) {
+  const r = fromQual(id, best, catalogue);
+  const states = catalogue[id]?.states;
+  if (appt?.state && Array.isArray(states) && states.length && !states.includes(appt.state) && !r.blocks) {
+    return { ...r, result: 'wrong_state', blocks: true, validIn: states, placeState: appt.state };
+  }
+  return r;
 }
 
 function fromQual(id, best, catalogue) {
@@ -188,4 +215,4 @@ function fromQual(id, best, catalogue) {
     expires: e.expires, daysLeft: e.daysLeft, recordId: e.record.id,
   };
 }
-const scoreResult = (r) => ({ met: 6, expiring: 5, grace: 4, provisional: 3, pending: 2, incomplete: 1, expired: 0, missing: -1 }[r] ?? -2);
+const scoreResult = (r) => ({ met: 6, expiring: 5, grace: 4, provisional: 3, pending: 2, incomplete: 1, expired: 0, wrong_state: -0.5, missing: -1 }[r] ?? -2);

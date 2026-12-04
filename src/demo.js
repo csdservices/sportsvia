@@ -37,10 +37,10 @@ const QUAL = {
   induct: { training: true },
 };
 const ROLES = [
-  { key: 'lts', name: 'Learn to Swim Instructor', dept: 'Swim school', req: [['mandatory', 'wwcc_paid'], ['mandatory', 'cpr'], ['mandatory', 'swim_teacher'], ['mandatory', 'TRAINING'], ['desired', 'first_aid']] },
-  { key: 'guard', name: 'Lifeguard', dept: 'Aquatics', req: [['mandatory', 'wwcc_paid'], ['mandatory', 'cpr'], ['mandatory', 'first_aid'], ['mandatory', 'pool_lifeguard']] },
-  { key: 'admin', name: 'Swim School Administration', dept: 'Administration', req: [['mandatory', 'wwcc_paid'], ['desired', 'first_aid']] },
-  { key: 'vol', name: 'Volunteer Helper', dept: 'Volunteers', req: [['mandatory', 'wwcc_volunteer']] },
+  { key: 'lts', name: 'Learn to Swim Instructor', dept: 'Swim school', req: [['mandatory', { family: 'wwcc_paid' }], ['mandatory', 'cpr'], ['mandatory', 'swim_teacher'], ['mandatory', 'TRAINING'], ['desired', 'first_aid']] },
+  { key: 'guard', name: 'Lifeguard', dept: 'Aquatics', req: [['mandatory', { family: 'wwcc_paid' }], ['mandatory', 'cpr'], ['mandatory', 'first_aid'], ['mandatory', 'pool_lifeguard']] },
+  { key: 'admin', name: 'Swim School Administration', dept: 'Administration', req: [['mandatory', { family: 'wwcc_paid' }], ['desired', 'first_aid']] },
+  { key: 'vol', name: 'Volunteer Helper', dept: 'Volunteers', req: [['mandatory', { family: 'wwcc_volunteer' }]] },
 ];
 
 // SportsVIA IDs for the demo people, checked against existing ones in one query
@@ -84,12 +84,14 @@ export async function resetDemo(db, { ownerId, today }) {
   // 2. Rebuild
   const st = [];
   const q = (sql, ...args) => st.push(db.prepare(sql).bind(...args));
-  q(`INSERT INTO organisations (id, name, accent_color, is_demo, notify_frequency) VALUES (?, 'Sunny Days Swim School (demo)', '#14a39a', 1, 'off')
-     ON CONFLICT (id) DO UPDATE SET name = excluded.name, accent_color = excluded.accent_color, is_demo = 1, notify_frequency = 'off'`, D);
+  q(`INSERT INTO organisations (id, name, accent_color, is_demo, notify_frequency, address_street, address_suburb, address_state, address_postcode)
+     VALUES (?, 'Sunny Days Swim School (demo)', '#14a39a', 1, 'off', '1 Example Street', 'Brisbane City', 'QLD', '4000')
+     ON CONFLICT (id) DO UPDATE SET name = excluded.name, accent_color = excluded.accent_color, is_demo = 1, notify_frequency = 'off',
+       address_street = excluded.address_street, address_suburb = excluded.address_suburb, address_state = excluded.address_state, address_postcode = excluded.address_postcode`, D);
   q("INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, 'owner')", D, ownerId);
   const sites = { north: newId(), south: newId() };
-  q("INSERT INTO org_units (id, org_id, kind, name, created_by) VALUES (?, ?, 'site', 'Northside pool', ?)", sites.north, D, ownerId);
-  q("INSERT INTO org_units (id, org_id, kind, name, created_by) VALUES (?, ?, 'site', 'Southside pool', ?)", sites.south, D, ownerId);
+  q("INSERT INTO org_units (id, org_id, kind, name, created_by, address_suburb, address_state, address_postcode, effective_state) VALUES (?, ?, 'site', 'Northside pool', ?, 'Chermside', 'QLD', '4032', 'QLD')", sites.north, D, ownerId);
+  q("INSERT INTO org_units (id, org_id, kind, name, created_by, address_suburb, address_state, address_postcode, effective_state) VALUES (?, ?, 'site', 'Southside pool', ?, 'Sunnybank', 'QLD', '4109', 'QLD')", sites.south, D, ownerId);
   const trainingId = 'demo_induction';
   q(`INSERT INTO qualification_types (id, org_id, name, category, expiry_rule, evidence, kind, created_by) VALUES (?, ?, 'Sunny Days Induction', 'Staff training', ?, 'Recorded by Sunny Days Swim School', 'training', ?)`,
     trainingId, D, JSON.stringify({ type: 'years_from_issue', years: 1 }), ownerId);

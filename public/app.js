@@ -73,6 +73,8 @@ function reqLabel(q) {
     case 'provisional': return ['warn', 'Provisional'];
     case 'pending': return ['info', q.pendingWith === 'organisation' ? `Awaiting ${q.orgName || 'organisation'} approval` : q.pendingWith === 'sportsvia' ? 'Awaiting SportsVIA check'
       : q.pendingWith === 'link' ? `Waiting for ${q.orgName || 'your organisation'} to link your Blue Card` : 'Awaiting checks'];
+    case 'wrong_state': return ['bad', `Only valid in ${(q.validIn || []).join(', ')}. This role is in ${q.placeState}`];
+    case 'unavailable': return ['bad', `${q.placeState || 'This state'}’s version isn’t on SportsVIA yet`];
     case 'missing': if (q.blueCard?.notice) return ['bad', `Blue Card ${q.blueCard.notice.kind} (notice ${fmt(q.blueCard.notice.noticeDate)})`];
       return q.notApproved ? ['bad', `Not approved by ${q.orgName || 'your organisation'}${q.notApproved.note ? ': ' + q.notApproved.note : ''}`] : ['bad', 'Missing'];
     case 'expired': return ['bad', 'Expired'];
@@ -128,6 +130,12 @@ function onceText(items) {
   const parts = [...new Set(items.map((q) => q.pendingWith))].map((w) => ({ link: `${org} has linked your Blue Card in the Blue Card portal`,
     sportsvia: 'SportsVIA has checked your documents', organisation: `${org} has approved your qualifications`, both: `SportsVIA and ${org} have checked your qualifications` }[w] || 'the checks are done'));
   return parts.join(' and ');
+}
+// Where "Add" goes for a requirement: one qualification, a choice, or the state picker for a family
+function addLink(q) {
+  if (q.kind === 'any_of') return '#/add';
+  if (q.kind === 'family' && (q.options?.length || q.result === 'wrong_state' || !q.qualTypeId)) return (q.family || []).some((f) => /^wwcc/.test(f)) ? '#/add?wwcc=1' : '#/add';
+  return `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
 }
 const roleWaiting = (r) => r.status === 'not_cleared' && r.blocking.length > 0 && r.blocking.every((b) => b.result === 'pending');
 const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>${r.place ? ` at ${esc(r.place)}` : ''}`).join(' and ');
@@ -462,8 +470,8 @@ function attentionRow(q) {
     return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
       <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${q.recordId ? `<a class="act none" href="#/qual/${q.recordId}">View</a>` : ''}</li>`;
   }
-  const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start'].includes(q.result);
-  const target = q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
+  const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start', 'wrong_state'].includes(q.result);
+  const target = addLink(q);
   const action = needsAction ? `<a class="act ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a>`
     : q.recordId ? `<a class="act none" href="#/qual/${q.recordId}">View</a>` : '';
   return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
@@ -694,7 +702,7 @@ function viewQuals() {
       <p class="small muted" style="margin:0 0 4px">Not required, and they won’t stop you working. If you add them, the organisation can see them.</p>
       <ul class="list">${[...desirable.values()].map((q) => `<li class="row">${dot('none')}<div class="grow"><div class="title">${esc(q.label)}</div>
         <div class="meta">Desirable for ${esc(q.roles.join(', '))} at ${esc(q.orgName)}</div></div>
-        ${q.qualKind === 'training' ? '' : `<a class="act none" href="${q.kind === 'any_of' ? '#/add' : `#/add?type=${encodeURIComponent(q.qualTypeId)}`}">Add</a>`}</li>`).join('')}</ul></section>` : ''}
+        ${q.qualKind === 'training' || q.result === 'unavailable' ? '' : `<a class="act none" href="${addLink(q)}">Add</a>`}</li>`).join('')}</ul></section>` : ''}
     ${s.records.length ? '' : `<div class="glass card center"><p>You haven’t added any qualifications yet.</p><a class="btn" href="#/add">Add your first</a></div>`}
   `);
   const qs = document.getElementById('qs');
@@ -931,7 +939,7 @@ async function toJpeg(file, max = 2000) {
 
 function viewPicker() {
   const needed = attentionItems(me).filter((q) => q.result !== 'pending');
-  const neededIds = new Set(needed.flatMap((q) => q.kind === 'any_of' ? q.options.map((o) => o.qualTypeId) : [q.qualTypeId]));
+  const neededIds = new Set(needed.flatMap((q) => q.options ? q.options.map((o) => o.qualTypeId) : [q.qualTypeId]).filter(Boolean));
   const byCat = {};
   const WWCC = { id: '__wwcc', name: 'Working with Children Check', category: 'Child safety', search: 'working with children check wwcc blue card' };
   for (const t of types) if (!t.wwccState) (byCat[t.category] ||= []).push(t);
@@ -1142,6 +1150,7 @@ async function viewCatalogue(params) {
 }
 function catalogueEditor(list, t, req) {
   const cats = [...new Set(list.map((x) => x.category))].sort();
+  const families = [...new Map(list.filter((x) => x.family).map((x) => [x.family, x.familyLabel || x.family])).entries()];
   const simple = !t || ['none', 'years_from_issue', 'annual_update'].includes(t.expiry.type);
   const type = t ? (simple ? t.expiry.type : 'keep') : 'years_from_issue';
   show(`
@@ -1162,6 +1171,13 @@ function catalogueEditor(list, t, req) {
       <label class="field">What people need to upload<textarea name="evidence" rows="3" required maxlength="500">${esc(t?.evidence || '')}</textarea></label>
       <div class="two"><label class="field">Documents needed<select name="evidenceDocuments">${[1, 2, 3].map((n) => `<option ${(t?.evidenceDocuments || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="field">Working with Children Check?<select name="wwccState"><option value="">No</option>${STATES.map(([c, n]) => `<option value="${c}" ${t?.wwccState === c ? 'selected' : ''}>Yes: ${esc(n)}</option>`).join('')}</select></label></div>
+      <fieldset class="field states"><legend>Valid in <span class="hint">leave all unticked if it’s national</span></legend>
+        <div class="stbox">${STATES.map(([c]) => `<label class="mini-check"><input type="checkbox" name="st" value="${c}" ${(t?.states || []).includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div></fieldset>
+      <label class="field">State version of <span class="hint">roles can ask for the group, and the place picks the state</span><select name="family">
+        <option value="">Not a state version</option>
+        ${families.map(([f, l]) => `<option value="${esc(f)}" ${t?.family === f ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+        <option value="__new">A new group…</option></select></label>
+      <label class="field" id="famnew" hidden>Group name<input name="familyLabel" maxlength="80" placeholder="e.g. Working with Children Check (paid)"></label>
       <label class="field">Approved providers <span class="hint">optional, one per line: people choose from these</span><textarea name="approvedProviders" rows="3">${esc((t?.approvedProviders || []).join('\n'))}</textarea></label>
       <label class="check"><input type="checkbox" name="allowsProvisional" ${t?.allowsProvisional ? 'checked' : ''}> Can be accepted provisionally (e.g. an approval email before the card arrives)</label>
       <label class="field">Note for reviewers <span class="hint">optional</span><input name="note" maxlength="300" value="${esc(t?.note || req?.details || '')}"></label>
@@ -1173,11 +1189,17 @@ function catalogueEditor(list, t, req) {
   const f = document.getElementById('cf');
   const yrs = () => { document.getElementById('yrs').hidden = f.expiryType.value !== 'years_from_issue'; };
   f.expiryType.onchange = yrs; yrs();
+  f.family.onchange = () => { document.getElementById('famnew').hidden = f.family.value !== '__new'; };
+  // Choosing a WWCC state ticks that state
+  f.wwccState.onchange = () => { const v = f.wwccState.value; if (v) for (const c of f.querySelectorAll('[name=st]')) c.checked = c.value === v; };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = { name: f.name.value, category: f.category.value, unitCode: f.unitCode.value, expiryType: f.expiryType.value, expiryYears: Number(f.expiryYears.value),
       evidence: f.evidence.value, evidenceDocuments: Number(f.evidenceDocuments.value), wwccState: f.wwccState.value || null,
-      approvedProviders: f.approvedProviders.value.split('\n').map((x) => x.trim()).filter(Boolean), allowsProvisional: f.allowsProvisional.checked, note: f.note.value, requestId: req?.id };
+      approvedProviders: f.approvedProviders.value.split('\n').map((x) => x.trim()).filter(Boolean), allowsProvisional: f.allowsProvisional.checked, note: f.note.value, requestId: req?.id,
+      states: [...f.querySelectorAll('[name=st]:checked')].map((x) => x.value),
+      family: f.family.value === '__new' ? f.familyLabel.value : f.family.value || null,
+      familyLabel: f.family.value === '__new' ? f.familyLabel.value : families.find(([x]) => x === f.family.value)?.[1] || null };
     try {
       await api(t ? `/admin/qual-types/${encodeURIComponent(t.id)}` : '/admin/qual-types', { method: t ? 'PUT' : 'POST', body: JSON.stringify(body) });
       types = null; toast(t ? 'Saved' : req ? 'Added, and the organisation has been told' : 'Added to the list'); go(req ? '#/admin' : '#/catalogue');

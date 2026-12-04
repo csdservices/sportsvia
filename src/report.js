@@ -1,7 +1,7 @@
 // Organisation qualification reports: a summary table plus copies of the
 // evidence (e.g. every Blue Card for the selected staff), as one PDF.
 import { PDFDoc, A4, fit, wrap, textWidth } from './pdf.js';
-import { all, loadCatalogue, orgAccessibleRecordsBulk, retained } from './data.js';
+import { all, loadCatalogue, orgAccessibleRecordsBulk, retained, ruleQualIds } from './data.js';
 import { recordState } from './engine.js';
 import { todayBrisbane, parseJSON } from './util.js';
 
@@ -57,7 +57,7 @@ export async function reportOptions(db, orgId) {
   const ids = new Set(Object.keys(counts));
   for (const { rule } of reqRows) {
     const r = parseJSON(rule);
-    if (typeof r === 'string') ids.add(r); else if (r?.any_of) r.any_of.forEach((x) => ids.add(x)); else if (r?.qual) ids.add(r.qual);
+    ruleQualIds(r, catalogue).forEach((x) => ids.add(x));
   }
   const qualTypes = [...ids].filter((id) => catalogue[id]).map((id) => ({ id, name: catalogue[id].name, category: catalogue[id].category, held: counts[id] || 0 }))
     .sort((a, b) => b.held - a.held || a.name.localeCompare(b.name));

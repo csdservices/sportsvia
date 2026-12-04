@@ -415,3 +415,9 @@ nav.tabbar[hidden] { display: none; }
 .install-card .title { font-weight: 800; font-size: 16px; } .install-card .meta { color: var(--muted); font-size: 13px; }
 .install-card > svg { flex: none; width: 48px; height: 48px; padding: 12px; border-radius: 16px; background: rgba(200, 245, 90, 0.14); color: var(--ok, #c8f55a); box-sizing: border-box; }
 .in-other .link { background: none; border: 0; color: var(--ok, #c8f55a); text-decoration: underline; cursor: pointer; font: inherit; }
+
+fieldset.states { border: 0; padding: 0; margin: 12px 0 0; } fieldset.states legend { padding: 0; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.stbox { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.field[hidden] { display: none !important; }
+.stbox .mini-check { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 14px; }
+.stbox .mini-check input { width: 18px; height: 18px; margin: 0; }

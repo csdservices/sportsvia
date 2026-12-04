@@ -20,6 +20,7 @@ export async function loadCatalogue(db) {
     ...t,
     expiry_rule: parseJSON(t.expiry_rule, { type: 'none' }),
     approved_providers: parseJSON(t.approved_providers, null),
+    states: parseJSON(t.states, null),
   }]));
 }
 
@@ -36,8 +37,10 @@ export async function loadPositions(db, positionIds) {
 
 // Active roles inside active memberships
 export async function loadAppointments(db, personId, today = todayBrisbane()) {
-  const rows = await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
+  const rows = await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id,
+      COALESCE(u.effective_state, o.address_state) AS state
     FROM appointments a JOIN memberships m ON m.id = a.membership_id
+    JOIN organisations o ON o.id = a.org_id LEFT JOIN org_units u ON u.id = a.unit_id
     WHERE a.person_id = ? AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)
     ORDER BY a.created_at`, personId, today);
   const positions = await loadPositions(db, rows.map((r) => r.position_id));
@@ -61,8 +64,10 @@ export async function loadPeopleBulk(db, personIds, today = todayBrisbane(), { a
   for (const c of chunks(ids)) {
     records.push(...await all(db, `SELECT r.*, (SELECT count(*) FROM documents d WHERE d.record_id = r.id) AS document_count
       FROM qualification_records r WHERE r.person_id IN (${inList(c)}) AND r.status != 'withdrawn' ORDER BY r.created_at DESC`, ...c));
-    appts.push(...await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id
+    appts.push(...await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id,
+        COALESCE(u.effective_state, o.address_state) AS state
       FROM appointments a JOIN memberships m ON m.id = a.membership_id
+      JOIN organisations o ON o.id = a.org_id LEFT JOIN org_units u ON u.id = a.unit_id
       WHERE a.person_id IN (${inList(c)}) AND m.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?) ORDER BY a.created_at`, ...c, today));
   }
   const positions = {};
@@ -86,13 +91,26 @@ export async function loadLatestApprovals(db, recordIds) {
 
 // Which qualification types an organisation may see for a member: only what
 // the member's roles there require or desire (plus parents of endorsements).
+// Every qualification a requirement could be met by (a family = every state's version)
+export function ruleQualIds(rule, catalogue) {
+  if (typeof rule === 'string') return [rule];
+  if (rule?.family) { const f = [].concat(rule.family); return Object.values(catalogue).filter((t) => f.includes(t.family)).map((t) => t.id); }
+  if (rule?.any_of) return rule.any_of;
+  if (rule?.qual) return [rule.qual];
+  return [];
+}
+// Readable name for a requirement
+export function ruleLabel(rule, catalogue) {
+  if (rule?.family) { const f = [].concat(rule.family); return f.map((x) => Object.values(catalogue).find((t) => t.family === x)?.family_label || x).join(' or '); }
+  if (rule?.any_of) return rule.any_of.map((x) => catalogue[x]?.name || x).join(' or ');
+  if (rule?.free_text) return rule.free_text;
+  const id = typeof rule === 'string' ? rule : rule?.qual;
+  return catalogue[id]?.name || id;
+}
+
 export function visibleQualTypes(positions, catalogue) {
   const ids = new Set();
-  for (const p of positions) for (const { rule } of p.requirements) {
-    if (typeof rule === 'string') ids.add(rule);
-    else if (rule.any_of) rule.any_of.forEach((x) => ids.add(x));
-    else if (rule.qual) ids.add(rule.qual);
-  }
+  for (const p of positions) for (const { rule } of p.requirements) ruleQualIds(rule, catalogue).forEach((x) => ids.add(x));
   for (const id of [...ids]) {
     const parent = catalogue[id]?.expiry_rule?.type === 'while_parent_current' ? catalogue[id].expiry_rule.parent : null;
     if (parent) ids.add(parent);

@@ -4,6 +4,32 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.13 – 4 December 2026
+Places and states.
+- **Addresses** for the organisation and every site, sport and club (street,
+  suburb, postcode, state; the state fills in from the postcode). A part's
+  state is its own address, or the nearest part above it, or the
+  organisation's address. The Structure page shows each part's state and where
+  it comes from, and asks for the organisation's address if it's missing.
+- **State versions of qualifications ("families").** A role can ask for
+  "Working with Children Check (paid)" and the place picks the version: a
+  Queensland Blue Card at a QLD pool, the NSW check at a NSW club. People with
+  roles in two states need each state's check. If SportsVIA doesn't have that
+  state's version yet, the requirement says so ("not on SportsVIA yet").
+  Existing roles that asked for the QLD Blue Card now ask for the family, so
+  nothing changes for Queensland places. Templates and the demo use families.
+- **Valid in:** any qualification can be limited to certain states. A card
+  that isn't valid where the role is doesn't count ("only valid in QLD; this
+  role is in NSW").
+- **Qualification editor:** "Valid in" (ticks per state; none = national) and
+  "State version of" (pick a group or start a new one).
+- **Role editor:** families appear as one choice: "Working with Children
+  Check (paid) · right state for where the role is".
+- **Setup guide** (organisation portal, from Overview or Structure): 1. your
+  address, 2. sites, sports and clubs with addresses, 3. roles from templates,
+  4. invite people. Shows what's done. New organisations start here, and
+  Overview reminds admins to add an address if it's missing.
+
 ## v0.12.3 – 4 December 2026
 - **"Get the app" instructions:** a card on Home (dismissible) and an item on
   Me open step-by-step instructions for adding SportsVIA to the home screen,

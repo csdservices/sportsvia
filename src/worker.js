@@ -2,14 +2,14 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard, ruleQualIds, ruleLabel } from './data.js';
 import { reportOptions, buildReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder } from './reminders.js';
 import { sendEmails, emailReady, invitationEmail, emailLayout } from './email.js';
 import { readCertificate, flagsFor, compareWithEntered, READS_PER_DAY } from './reader.js';
-import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS } from './structure.js';
+import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS, cleanAddress, addrOut, recomputeStates, STATES } from './structure.js';
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
@@ -442,6 +442,7 @@ async function api(request, env, url) {
         id: t.id, name: t.name, category: t.category, unitCode: t.unit_code, expiry: parseJSON(t.expiry_rule, { type: 'none' }), evidence: t.evidence,
         evidenceDocuments: t.evidence_documents, approvedProviders: parseJSON(t.approved_providers, null), needsMembership: t.needs_membership,
         allowsProvisional: !!t.allows_provisional, note: t.note, wwccState: t.wwcc_state || null, active: !!t.active,
+        states: parseJSON(t.states, null), family: t.family || null, familyLabel: t.family_label || null,
         usedBy: reqs.filter((r) => r.rule.includes(`"${t.id}"`)).map((r) => `${r.name} (${r.org_name})`), records: recs[t.id] || 0,
       })));
     }
@@ -450,9 +451,9 @@ async function api(request, env, url) {
       const t = cleanQualType(body, null);
       let id = (t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'qual').slice(0, 40), n = 1;
       while (await first(db, 'SELECT 1 AS x FROM qualification_types WHERE id = ?', id)) id = `${id.replace(/_\d+$/, '')}_${++n}`;
-      await run(db, `INSERT INTO qualification_types (id, org_id, name, category, unit_code, expiry_rule, evidence, evidence_documents, approved_providers, allows_provisional, note, wwcc_state, kind, created_by)
-        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'qualification', ?)`, id, t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments,
-        t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState, person.id);
+      await run(db, `INSERT INTO qualification_types (id, org_id, name, category, unit_code, expiry_rule, evidence, evidence_documents, approved_providers, allows_provisional, note, wwcc_state, states, family, family_label, kind, created_by)
+        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'qualification', ?)`, id, t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments,
+        t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState, t.states ? JSON.stringify(t.states) : null, t.family, t.familyLabel, person.id);
       await audit(db, person.id, 'qual_type_created', 'qualification_type', id, { name: t.name });
       // Answering an organisation's request at the same time
       if (body.requestId) await resolveRequest(body.requestId, 'added', body.response || `Added to the SportsVIA list as “${t.name}”. You can now add it to your roles.`, id);
@@ -462,8 +463,9 @@ async function api(request, env, url) {
       const old = await first(db, 'SELECT * FROM qualification_types WHERE id = ? AND org_id IS NULL', match[1]);
       if (!old) throw new HttpError(404, 'Not found');
       const t = cleanQualType(await request.json(), parseJSON(old.expiry_rule, { type: 'none' }));
-      await run(db, `UPDATE qualification_types SET name = ?, category = ?, unit_code = ?, expiry_rule = ?, evidence = ?, evidence_documents = ?, approved_providers = ?, allows_provisional = ?, note = ?, wwcc_state = ? WHERE id = ?`,
-        t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments, t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState, old.id);
+      await run(db, `UPDATE qualification_types SET name = ?, category = ?, unit_code = ?, expiry_rule = ?, evidence = ?, evidence_documents = ?, approved_providers = ?, allows_provisional = ?, note = ?, wwcc_state = ?, states = ?, family = ?, family_label = ? WHERE id = ?`,
+        t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments, t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState,
+        t.states ? JSON.stringify(t.states) : null, t.family, t.familyLabel, old.id);
       await audit(db, person.id, 'qual_type_updated', 'qualification_type', old.id, { before: { name: old.name, expiry: old.expiry_rule }, after: { name: t.name, expiry: t.expiry } });
       return json({ ok: true });
     }
@@ -1066,7 +1068,9 @@ async function orgApi(request, env, person, orgId, p) {
       orgLevel, myUnitId: link.unit_id || null, canManage,
       me: person.id,
       whole: orgLevel ? { ...stats(null), team: team.filter((t) => !t.unit_id).map(teamOut) } : null,
+      orgAddress: addrOut(org), orgState: org.address_state || null,
       units: visible.map((u) => ({ id: u.id, parentId: u.parent_id, kind: u.kind, name: u.name, archived: !!u.archived_at, path: unitPath(units, u.id),
+        address: addrOut(u), state: u.effective_state || org.address_state || null, stateFrom: u.address_state ? 'own' : u.effective_state ? 'above' : org.address_state ? 'organisation' : null,
         ...stats(subtree(units, u.id)), team: team.filter((t) => t.unit_id === u.id).map(teamOut) })),
     });
   }
@@ -1082,8 +1086,12 @@ async function orgApi(request, env, person, orgId, p) {
     // Admins of a part can add things inside their part only
     if (!orgLevel && !(parentId && scope.has(parentId))) throw new HttpError(403, 'You can only add inside the part you look after');
     if (units.some((u) => (u.parent_id || null) === parentId && u.name.toLowerCase() === name.toLowerCase() && !u.archived_at)) throw new HttpError(409, 'There’s already one with that name here');
+    const addr = cleanAddress(body.address) || {};
+    if (addr.error) throw new HttpError(400, addr.error);
     const id = newId();
-    await run(db, 'INSERT INTO org_units (id, org_id, parent_id, kind, name, created_by) VALUES (?, ?, ?, ?, ?, ?)', id, orgId, parentId, kind, name, person.id);
+    await run(db, 'INSERT INTO org_units (id, org_id, parent_id, kind, name, created_by, address_street, address_suburb, address_state, address_postcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, orgId, parentId, kind, name, person.id, addr.street || null, addr.suburb || null, addr.state || null, addr.postcode || null);
+    await recomputeStates(db, orgId);
     await audit(db, person.id, 'unit_created', 'org_unit', id, { orgId, kind, name, parentId });
     return json({ id }, 201);
   }
@@ -1091,10 +1099,15 @@ async function orgApi(request, env, person, orgId, p) {
     needManage();
     const u = units.find((x) => x.id === match[1]);
     if (!u || !unitInScope(scope, u.id)) throw new HttpError(404, 'Not found');
-    const name = String((await request.json()).name || '').trim().slice(0, 80);
+    const body = await request.json();
+    const name = body.name === undefined ? u.name : String(body.name || '').trim().slice(0, 80);
     if (!name) throw new HttpError(400, 'Please give it a name');
-    await run(db, 'UPDATE org_units SET name = ? WHERE id = ?', name, u.id);
-    await audit(db, person.id, 'unit_renamed', 'org_unit', u.id, { orgId, name });
+    const addr = body.address === undefined ? null : cleanAddress(body.address);
+    if (addr?.error) throw new HttpError(400, addr.error);
+    if (addr) await run(db, 'UPDATE org_units SET name = ?, address_street = ?, address_suburb = ?, address_state = ?, address_postcode = ? WHERE id = ?', name, addr.street, addr.suburb, addr.state, addr.postcode, u.id);
+    else await run(db, 'UPDATE org_units SET name = ? WHERE id = ?', name, u.id);
+    if (addr) await recomputeStates(db, orgId);
+    await audit(db, person.id, 'unit_updated', 'org_unit', u.id, { orgId, name, ...(addr ? { state: addr.state } : {}) });
     return json({ ok: true });
   }
   if ((match = p.match(/^\/units\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
@@ -1156,7 +1169,16 @@ async function orgApi(request, env, person, orgId, p) {
   }
 
   // ---- branding ----
-  if (p === '/settings' && m === 'GET') return json({ name: org.name, ...brand(org), canManage, orgLevel });
+  if (p === '/settings' && m === 'GET') return json({ name: org.name, ...brand(org), canManage, orgLevel, address: addrOut(org) });
+  // The organisation's main address (its state applies wherever a site, sport or club has no address)
+  if (p === '/address' && m === 'POST') {
+    needOrgAdmin();
+    const addr = cleanAddress((await request.json()).address);
+    if (!addr || addr.error) throw new HttpError(400, addr?.error || 'Enter the address');
+    await run(db, 'UPDATE organisations SET address_street = ?, address_suburb = ?, address_state = ?, address_postcode = ? WHERE id = ?', addr.street, addr.suburb, addr.state, addr.postcode, orgId);
+    await audit(db, person.id, 'org_address', 'organisation', orgId, { state: addr.state });
+    return json({ ok: true });
+  }
   if (p === '/settings' && m === 'POST') {
     needOrgAdmin();
     const body = await request.json();
@@ -1194,7 +1216,8 @@ async function orgApi(request, env, person, orgId, p) {
   if (p === '/catalogue' && m === 'GET') {
     const cat = await loadCatalogue(db);
     return json(Object.values(cat).filter((t) => (!t.org_id || t.org_id === orgId) && !t.archived_at)
-      .map((t) => ({ id: t.id, name: t.name, category: t.kind === 'training' ? 'Your staff training' : t.category, unitCode: t.unit_code, ownOrg: !!t.org_id, kind: t.kind }))
+      .map((t) => ({ id: t.id, name: t.name, category: t.kind === 'training' ? 'Your staff training' : t.category, unitCode: t.unit_code, ownOrg: !!t.org_id, kind: t.kind,
+        family: t.family || null, familyLabel: t.family_label || null, states: t.states || null }))
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)));
   }
   if (p === '/roles' && m === 'GET') {
@@ -1419,7 +1442,7 @@ async function orgApi(request, env, person, orgId, p) {
   if (p === '/role-templates' && m === 'GET') {
     const cat = await loadCatalogue(db);
     const have = new Set((await all(db, 'SELECT lower(name) AS n FROM positions WHERE org_id = ?', orgId)).map((r) => r.n));
-    const label = (rule) => typeof rule === 'string' ? cat[rule]?.name : rule.any_of ? rule.any_of.map((x) => cat[x]?.name).join(' or ') : cat[rule.qual]?.name;
+    const label = (rule) => ruleLabel(rule, cat);
     return json(ROLE_TEMPLATES.map((t) => ({ id: t.id, name: t.name, description: t.description,
       roles: t.roles.map((r) => ({ name: r.name, department: r.department, notes: r.notes, alreadyAdded: have.has(r.name.toLowerCase()),
         required: r.requirements.filter((q) => q.level === 'mandatory').map((q) => label(q.rule)).filter(Boolean),
@@ -1690,8 +1713,18 @@ function cleanQualType(b, oldExpiry) {
   if (wwccState && !WWCC_STATES.includes(wwccState)) throw new HttpError(400, 'Unknown state');
   const providers = Array.isArray(b.approvedProviders) ? b.approvedProviders.map((x) => str(x, 120)).filter(Boolean).slice(0, 30) : [];
   const docs = Number(b.evidenceDocuments) || 1;
+  // Which states it's valid in (none ticked = national), and whether it's one state's version of a family
+  let states = Array.isArray(b.states) ? [...new Set(b.states.map((x) => String(x).toUpperCase()))] : [];
+  if (states.some((x) => !WWCC_STATES.includes(x))) throw new HttpError(400, 'Unknown state');
+  if (wwccState && !states.length) states = [wwccState];
+  if (states.length === WWCC_STATES.length) states = [];
+  const family = b.family ? String(b.family).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) : null;
+  const familyLabel = family ? str(b.familyLabel, 80) : null;
+  if (family && !familyLabel) throw new HttpError(400, 'Give the group a name, e.g. “Working with Children Check (paid)”');
+  if (family && !states.length) throw new HttpError(400, 'A state version needs the state(s) it’s for');
   return { name, category, unitCode: str(b.unitCode, 40) || null, expiry, evidence, evidenceDocuments: Math.min(3, Math.max(1, docs)),
-    approvedProviders: providers.length ? providers : null, allowsProvisional: !!b.allowsProvisional, note: str(b.note, 300) || null, wwccState };
+    approvedProviders: providers.length ? providers : null, allowsProvisional: !!b.allowsProvisional, note: str(b.note, 300) || null, wwccState,
+    states: states.length ? states : null, family, familyLabel };
 }
 
 // Phone numbers: blank -> null; Australian mobiles tidied to "0412 345 678";
@@ -1732,6 +1765,12 @@ async function cleanRole(db, orgId, body) {
     if (!['mandatory', 'desired'].includes(r.level)) throw new HttpError(400, 'Each requirement must be required or desired');
     const rule = r.rule;
     if (typeof rule === 'string') { if (!ok(rule)) throw new HttpError(400, 'Unknown qualification. Ask SportsVIA to add it.'); return { level: r.level, rule }; }
+    // "The right state's version for where the role is", e.g. Working with Children Check (paid)
+    if (rule && rule.family) {
+      const fams = [...new Set([].concat(rule.family))];
+      if (!fams.length || fams.length > 3 || !fams.every((f) => typeof f === 'string' && Object.values(cat).some((t) => t.family === f))) throw new HttpError(400, 'Unknown qualification family');
+      return { level: r.level, rule: { family: fams.length === 1 ? fams[0] : fams } };
+    }
     if (rule && Array.isArray(rule.any_of)) {
       const ids = [...new Set(rule.any_of)];
       if (ids.length < 2 || ids.length > 8 || !ids.every(ok)) throw new HttpError(400, 'An "any one of" requirement needs 2 to 8 qualifications from the SportsVIA list');

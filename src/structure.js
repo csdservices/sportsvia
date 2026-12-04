@@ -8,7 +8,31 @@ export const UNIT_KINDS = { site: 'Site', sport: 'Sport', club: 'Club' };
 export const ALLOWED_PARENT = { site: [null], sport: [null, 'site'], club: [null, 'site', 'sport'] };
 
 export async function loadUnits(db, orgId) {
-  return (await db.prepare('SELECT id, parent_id, kind, name, archived_at FROM org_units WHERE org_id = ? ORDER BY name').bind(orgId).all()).results;
+  return (await db.prepare('SELECT id, parent_id, kind, name, archived_at, address_street, address_suburb, address_state, address_postcode, effective_state FROM org_units WHERE org_id = ? ORDER BY name').bind(orgId).all()).results;
+}
+
+// Australian states and territories
+export const STATES = ['QLD', 'NSW', 'VIC', 'SA', 'WA', 'TAS', 'ACT', 'NT'];
+export function cleanAddress(a) {
+  if (!a || typeof a !== 'object') return null;
+  const t = (v, n) => String(v ?? '').trim().slice(0, n) || null;
+  const out = { street: t(a.street, 120), suburb: t(a.suburb, 60), state: a.state ? String(a.state).toUpperCase() : null, postcode: t(a.postcode, 4) };
+  if (!out.street && !out.suburb && !out.state && !out.postcode) return { street: null, suburb: null, state: null, postcode: null };
+  if (!STATES.includes(out.state)) return { error: 'Choose the state or territory' };
+  if (out.postcode && !/^\d{4}$/.test(out.postcode)) return { error: 'Postcodes have 4 digits' };
+  return out;
+}
+const addrOut = (x) => (x.address_state || x.address_street || x.address_suburb ? { street: x.address_street, suburb: x.address_suburb, state: x.address_state, postcode: x.address_postcode } : null);
+export { addrOut };
+
+// Each part's state: its own address, or the nearest part above it that has one.
+// (If none do, the organisation's own address is used when roles are worked out.)
+export async function recomputeStates(db, orgId) {
+  const units = await loadUnits(db, orgId);
+  const byId = Object.fromEntries(units.map((u) => [u.id, u]));
+  const eff = (u, depth = 0) => (u.address_state || (u.parent_id && byId[u.parent_id] && depth < 10 ? eff(byId[u.parent_id], depth + 1) : null));
+  const changes = units.filter((u) => (eff(u) || null) !== (u.effective_state || null));
+  if (changes.length) await db.batch(changes.map((u) => db.prepare('UPDATE org_units SET effective_state = ? WHERE id = ?').bind(eff(u) || null, u.id)));
 }
 
 // The unit and everything below it

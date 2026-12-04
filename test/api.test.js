@@ -1128,3 +1128,51 @@ test('nobody can lock themselves out by changing their own organisation access',
   // SportsVIA can still restore someone's access (how a locked-out owner gets back in)
   assert.equal((await post('/api/admin/org-users', admin, { email: 'owner@gsa.example', orgId: 'gsa', role: 'owner' })).status, 200);
 });
+
+// ---------------------------------------------------------------- places and states
+test('a role’s place decides which state’s Working with Children Check it needs', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Border Swim Club', ownerEmail: 'border.owner@example.com' })).json();
+  const O = created.id;
+  const bo = await signIn('border.owner@example.com', 'Bea', 'Border');
+  // Addresses: organisation in NSW; Gold Coast site in QLD; a club inside it has no address of its own
+  assert.equal((await post(`/api/org/${O}/address`, bo, { address: { street: '1 Main St', suburb: 'Tweed Heads', state: 'XX', postcode: '2485' } })).status, 400);
+  assert.equal((await post(`/api/org/${O}/address`, bo, { address: { street: '1 Main St', suburb: 'Tweed Heads', state: 'NSW', postcode: '2485' } })).status, 200);
+  const gc = (await (await post(`/api/org/${O}/units`, bo, { kind: 'site', name: 'Gold Coast pool', address: { street: '2 Beach Rd', suburb: 'Coolangatta', state: 'QLD', postcode: '4225' } })).json()).id;
+  const club = (await (await post(`/api/org/${O}/units`, bo, { kind: 'club', name: 'Juniors', parentId: gc })).json()).id;
+  const tw = (await (await post(`/api/org/${O}/units`, bo, { kind: 'site', name: 'Tweed pool' })).json()).id;
+  const units = (await get(`/api/org/${O}/units`, bo)).units;
+  const u = (id) => units.find((x) => x.id === id);
+  assert.deepEqual([u(gc).state, u(gc).stateFrom], ['QLD', 'own']);
+  assert.deepEqual([u(club).state, u(club).stateFrom], ['QLD', 'above']);
+  assert.deepEqual([u(tw).state, u(tw).stateFrom], ['NSW', 'organisation']);
+  // One role that just asks for "Working with Children Check (paid)"
+  const role = await (await post(`/api/org/${O}/roles`, bo, { name: 'Coach', requirements: [{ level: 'mandatory', rule: { family: 'wwcc_paid' } }] })).json();
+  const qldOnly = await (await post(`/api/org/${O}/roles`, bo, { name: 'QLD-card coach', requirements: [{ level: 'mandatory', rule: 'wwcc_paid' }] })).json();
+  const coach = await signIn('two.states@example.com', 'Tess', 'Twostate');
+  await post(`/api/org/${O}/invitations`, bo, { email: 'two.states@example.com', positionIds: [role.id], unitId: club });
+  await post(`/api/memberships/${(await get('/api/me', coach)).invitations[0].id}/accept`, coach, {});
+  const m0 = (await get(`/api/org/${O}/members`, bo)).find((x) => x.email === 'two.states@example.com');
+  await post(`/api/org/${O}/members/${m0.membershipId}/roles`, bo, { positionId: role.id, unitId: tw });
+  await post(`/api/org/${O}/members/${m0.membershipId}/roles`, bo, { positionId: qldOnly.id, unitId: tw });
+  // A QLD Blue Card, verified, approved and linked
+  const rec = (await (await submit(coach, { qualTypeId: 'wwcc_paid', licenceNumber: '1111111/1', issueDate: '2025-01-01', expiryDate: '2030-01-01' })).json()).id;
+  await post(`/api/admin/records/${rec}/review`, admin, { decision: 'verified', validityChecked: true });
+  await post(`/api/org/${O}/records/${rec}/approval`, bo, { decision: 'approved', blueCardLinked: true });
+  const roles = async () => (await get(`/api/org/${O}/members`, bo)).find((x) => x.email === 'two.states@example.com').roles.filter((r) => !r.ended);
+  let rs = await roles();
+  const at = (name, place) => rs.find((r) => r.positionName === name && (r.place || '').includes(place));
+  assert.equal(at('Coach', 'Juniors').status, 'cleared', 'QLD role: Blue Card counts');
+  assert.equal(at('Coach', 'Tweed').requirements[0].result, 'unavailable', 'NSW role: no NSW version on SportsVIA yet');
+  assert.equal(at('QLD-card coach', 'Tweed').requirements[0].result, 'wrong_state', 'a QLD-only card asked for by name, at an NSW place');
+  assert.deepEqual(at('QLD-card coach', 'Tweed').requirements[0].validIn, ['QLD']);
+  // SportsVIA adds the NSW version: now the NSW role asks for that
+  assert.equal((await post('/api/admin/qual-types', admin, { name: 'Working with Children Check – NSW (paid)', category: 'Child safety', evidence: 'WWC number and clearance',
+    expiryType: 'years_from_issue', expiryYears: 5, wwccState: 'NSW', family: 'wwcc_paid', familyLabel: 'Working with Children Check (paid)' })).status, 201);
+  rs = await roles();
+  const nsw = at('Coach', 'Tweed').requirements[0];
+  assert.equal(nsw.result, 'missing');
+  assert.equal(nsw.label, 'Working with Children Check – NSW (paid)');
+  assert.equal(at('Coach', 'Juniors').status, 'cleared', 'QLD role unaffected');
+  // Without any addresses, a family accepts any state's version (as before)
+  assert.ok((await get(`/api/org/${O}/catalogue`, bo)).some((q) => q.family === 'wwcc_paid' && q.familyLabel));
+});

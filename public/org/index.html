@@ -280,6 +280,15 @@
     .xdate.bad b { color: #ff9b90; } .xdate.warn b { color: #ffd58a; }
     .head-btns select { min-height: 40px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,0.08); border: 1px solid var(--line); color: var(--text); }
     .head-btns select option { color: #000; }
+    .addr3 { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 0.9fr); gap: 10px; } .addr3 input, .addr3 select { width: 100%; min-width: 0; box-sizing: border-box; }
+    @media (max-width: 520px) { .addr3 { grid-template-columns: 1fr 1fr; } .addr3 .field:first-child { grid-column: 1 / -1; } }
+    .st { font-weight: 800; color: var(--text); } .st.warn { color: #ffd58a; font-weight: 700; }
+    .stepper { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 14px; }
+    .stepper button { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+    .stepper .sn { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.12); font-size: 12px; font-weight: 800; color: var(--text); }
+    .stepper li.done .sn { background: #b8f23a; color: #0b1a10; }
+    .stepper li.on button { border-color: var(--accent, #c8f55a); color: var(--text); background: rgba(255,255,255,.1); }
+    .setup-body h2 { margin-top: 0; } .setup-body .muted { max-width: 680px; }
   </style>
 </head>
 <body>

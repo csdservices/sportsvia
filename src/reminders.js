@@ -4,7 +4,7 @@
 // on the day it expires, then every 3 days while a role still requires it.
 // Organisation admins: a summary of expired (and, if they choose, soon-expiring)
 // qualifications for the people they look after, daily, weekly or never.
-import { all, loadCatalogue, loadPeopleBulk, evaluateForOrg, loadBlueCard } from './data.js';
+import { all, loadCatalogue, loadPeopleBulk, evaluateForOrg, loadBlueCard, ruleQualIds } from './data.js';
 import { evaluatePerson, daysBetween } from './engine.js';
 import { loadUnitsFor, subtree, unitInScope } from './structure.js';
 import { sendEmails, emailLayout } from './email.js';
@@ -47,7 +47,7 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
       // Required somewhere? (keeps overdue reminders going) Which organisations care?
       const requiredBy = {}, relevantTo = {};
       for (const a of appts) for (const q of a.position?.requirements || []) {
-        const ids = typeof q.rule === 'string' ? [q.rule] : q.rule.any_of || (q.rule.qual ? [q.rule.qual] : []);
+        const ids = ruleQualIds(q.rule, catalogue);
         for (const id of ids) {
           (relevantTo[id] ||= new Set()).add(a.org_id);
           if (q.level === 'mandatory') requiredBy[id] = true;
