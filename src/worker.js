@@ -993,7 +993,7 @@ async function orgApi(request, env, person, orgId, p) {
     const bulk = await loadPeopleBulk(db, mems.filter((x) => x.status === 'active').map((x) => x.person_id), today);
     const out = [];
     for (const mem of mems) {
-      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: (mem.person_id ? `${mem.given_name || ''} ${mem.family_name || ''}`.trim() : '') || mem.invited_name || null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null };
+      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: (mem.person_id ? `${mem.given_name || ''} ${mem.family_name || ''}`.trim() : '') || mem.invited_name || null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null, since: mem.responded_at || null, invitedAt: mem.invited_at || null };
       if (mem.status !== 'active') {
         out.push({ ...base, invitedTo: proposals(mem).map((x) => ({ positionName: positionNames[x.positionId] || x.positionId, unitId: x.unitId, place: x.unitId ? unitPath(units, x.unitId) : null })) });
         continue;
@@ -1389,7 +1389,20 @@ async function orgApi(request, env, person, orgId, p) {
   // ---- reminders ----
   // When organisation admins get a summary of expired qualifications
   if (p === '/notifications' && m === 'GET') {
-    return json({ frequency: org.notify_frequency, weekday: org.notify_weekday, includeExpiring: !!org.notify_expiring, emailReady: emailReady(env), canEdit: canManage && orgLevel });
+    return json({ frequency: org.notify_frequency, weekday: org.notify_weekday, includeExpiring: !!org.notify_expiring, monthlyReport: !!org.monthly_report, emailReady: emailReady(env), canEdit: canManage && orgLevel });
+  }
+  // Monthly compliance report email on the 1st
+  if (p === '/monthly-report' && m === 'POST') {
+    needOrgAdmin();
+    const body = await request.json();
+    await run(db, 'UPDATE organisations SET monthly_report = ? WHERE id = ?', body.on ? 1 : 0, orgId);
+    await audit(db, person.id, 'org_monthly_report', 'organisation', orgId, { on: !!body.on });
+    return json({ ok: true });
+  }
+  // A compliance (audit) report was produced: record who and when
+  if (p === '/audit-report' && m === 'POST') {
+    await audit(db, person.id, 'audit_report', 'organisation', orgId, {});
+    return json({ ok: true, by: `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email, at: new Date().toISOString() });
   }
   if (p === '/notifications' && m === 'POST') {
     needOrgAdmin();
@@ -1614,7 +1627,7 @@ async function orgApi(request, env, person, orgId, p) {
       const q = ev.roles.flatMap((r) => r.requirements).find((x) => x.blueCard);
       people.push({
         membershipId: mem.id, name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id, neededBy: [...new Set(needs)],
-        card: card ? { recordId: card.id, number: card.licence_number, expiryDate: card.expiry_date, sportsviaStatus: card.status, approved: ev.latest[card.id]?.decision || null, type: catalogue[card.qual_type_id]?.name } : null,
+        card: card ? { recordId: card.id, number: card.licence_number, expiryDate: card.expiry_date, sportsviaStatus: card.status, approved: ev.latest[card.id]?.decision || null, type: catalogue[card.qual_type_id]?.name, validityCheckedAt: card.validity_checked_at || null } : null,
         result: q?.result || null, linkedOn: links[mem.person_id]?.unlinked_on ? null : links[mem.person_id]?.linked_on || null,
         notice: notices.find((n) => n.person_id === mem.person_id && !n.cleared_at) ? (({ id, kind, notice_date }) => ({ id, kind, noticeDate: notice_date }))(notices.find((n) => n.person_id === mem.person_id && !n.cleared_at)) : null,
       });

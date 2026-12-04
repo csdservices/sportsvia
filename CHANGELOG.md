@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.15.0 · 4 December 2026
+The organisation portal is easier to run day to day.
+- **To-do list on Overview**: one list of what needs doing, most urgent first. It covers suspended or cancelled Blue Cards, approvals, Blue Cards to link, people who aren't compliant, qualifications expiring in 30 days, invitations not accepted after a week, and a missing address. Each line has its own button (Review, Remind, Open, Blue Cards).
+- **A page for each person**: tap anyone to see their contact details, when they joined, their roles with each requirement, qualifications shared with you and reminder history. You can approve their qualifications right there, send a reminder, add or end a role, or remove them.
+- **Compliance report** (Reports page): a dated report by role and by person, with the Blue Card register (card number, expiry, linked date, checked date). Print it or save it as a PDF for a council, insurer or Blue Card audit, or download the spreadsheet. Each report is recorded with who made it. Owners can have it emailed on the 1st of each month; until email is on, it arrives in Notifications.
+- **Several people at once** (Members): tick people to send reminders, add a role, end a role or remove them.
+- **Phones**: tighter Overview, requirement rows that wrap properly, and fixes to cramped headers on Structure, Approvals and the person page.
+
 ## v0.14.1 · 4 December 2026
 - **Two-step sign-in for SportsVIA admins is back on.** Admin access needs a 6-digit code from an authenticator app each sign-in.
 - If the server's ID_SECRET setting is missing or too short (the likely reason setup failed before), admins are no longer locked out: they keep access and the Verification queue shows a red warning explaining how to fix it.

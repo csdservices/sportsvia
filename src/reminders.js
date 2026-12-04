@@ -152,6 +152,53 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
     summary.organisations = sent.length;
     summary.emails.push(...sent.map((m) => ({ to: m.to, subject: m.subject, status: m.status })));
   }
+
+  // ---------------------------------------------------------------- monthly compliance report (1st of the month)
+  if ((!only || only === 'monthly') && (today.endsWith('-01') || only === 'monthly')) {
+    const orgs = await all(db, 'SELECT * FROM organisations WHERE monthly_report = 1 AND is_demo = 0');
+    const msgs = [];
+    if (orgs.length) {
+      const ids = orgs.map((o) => o.id);
+      const already = new Set((await all(db, "SELECT org_id || '|' || to_email AS k FROM email_log WHERE kind = 'org_monthly' AND for_day = ?", today)).map((r) => r.k));
+      const mems = await all(db, `SELECT m.id, m.org_id, m.person_id FROM memberships m WHERE m.status = 'active' AND m.org_id IN (${ids.map(() => '?').join(',')})`, ...ids);
+      const owners = await all(db, `SELECT u.org_id, u.person_id, pe.email, pe.given_name FROM org_users u JOIN people pe ON pe.id = u.person_id
+        WHERE u.role IN ('owner','admin') AND u.unit_id IS NULL AND pe.email != '' AND u.org_id IN (${ids.map(() => '?').join(',')})`, ...ids);
+      const bulk = await loadPeopleBulk(db, mems.map((m) => m.person_id), today);
+      const blueCard = await loadBlueCard(db, { orgIds: ids });
+      const month = new Date(`${today}T00:00:00Z`).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      for (const org of orgs) {
+        let withRoles = 0, compliant = 0, expired = 0;
+        for (const mem of mems.filter((x) => x.org_id === org.id)) {
+          const { records, appts, approvals } = bulk.get(mem.person_id);
+          const ev = evaluateForOrg({ orgId: org.id, catalogue, records, approvals, appointments: appts, today, blueCard });
+          if (ev.overall === 'no_roles') continue;
+          withRoles++;
+          if (['cleared', 'cleared_due_soon'].includes(ev.overall)) compliant++;
+          expired += ev.roles.flatMap((r) => r.requirements).filter((q) => q.level === 'mandatory' && q.result === 'expired').length;
+        }
+        const pct = withRoles ? Math.round((compliant / withRoles) * 100) : null;
+        for (const t of owners.filter((x) => x.org_id === org.id)) {
+          if (already.has(`${org.id}|${t.email}`)) continue;
+          const { html, text } = emailLayout(env, {
+            heading: `${month} compliance report`,
+            intro: `Hi ${t.given_name || 'there'}, here’s ${org.name} at the start of ${month}. Open the portal for the full report you can print or save as a PDF for audits.`,
+            items: [
+              { name: 'Compliant', tone: pct === 100 ? 'ok' : 'warn', detail: withRoles ? `${compliant} of ${withRoles} people (${pct}%)` : 'No one holds a role yet' },
+              ...(withRoles - compliant ? [{ name: 'Not compliant', tone: 'bad', detail: `${withRoles - compliant} ${withRoles - compliant === 1 ? 'person' : 'people'}` }] : []),
+              ...(expired ? [{ name: 'Expired qualifications', tone: 'bad', detail: String(expired) }] : []),
+            ],
+            button: { label: 'Open the compliance report', path: `/org/?org=${encodeURIComponent(org.id)}#/reports?audit=1` },
+            footer: `You get this because monthly reports are switched on for ${org.name} (Reports page).`,
+          });
+          msgs.push({ forDay: today, to: t.email, personId: t.person_id, orgId: org.id, kind: 'org_monthly', subject: `${org.name}: ${month} compliance report`, html, text,
+            notify: { link: `/org/?org=${encodeURIComponent(org.id)}#/reports?audit=1`, tone: pct === 100 ? null : 'warn' } });
+        }
+      }
+    }
+    const sent = await sendEmails(env, msgs);
+    summary.monthly = sent.length;
+    summary.emails.push(...sent.map((m) => ({ to: m.to, subject: m.subject, status: m.status })));
+  }
   return summary;
 }
 

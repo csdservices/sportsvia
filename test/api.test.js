@@ -1227,3 +1227,28 @@ test('without a usable ID_SECRET, admins keep access with a warning instead of b
     assert.equal(me2.person.isAdmin, false);
   } finally { env.ID_SECRET = saved; }
 });
+
+// ---------------------------------------------------------------- organisation portal: report and member details
+test('monthly compliance report: owners switch it on, it goes out on the 1st once', async () => {
+  assert.equal((await post('/api/org/gsa/monthly-report', approver, { on: true })).status, 403);
+  assert.equal((await post('/api/org/gsa/monthly-report', owner, { on: true })).status, 200);
+  assert.equal((await get('/api/org/gsa/notifications', owner)).monthlyReport, true);
+  const run = async (today) => (await (await post('/api/admin/reminders/run', admin, { today })).json()).emails.filter((e) => /compliance report/.test(e.subject));
+  assert.equal((await run('2027-05-14')).length, 0, 'not mid-month');
+  const first = await run('2027-06-01');
+  assert.ok(first.length >= 1);
+  assert.match(first[0].subject, /June 2027 compliance report/);
+  assert.equal((await run('2027-06-01')).length, 0, 'only once');
+  const inbox = await get('/api/org/gsa/inbox', owner);
+  assert.ok(inbox.items.some((n) => /compliance report/.test(n.title) && /#\/reports\?audit=1/.test(n.link)));
+  await post('/api/org/gsa/monthly-report', owner, { on: false });
+});
+
+test('producing the compliance report is recorded, and members show when they joined', async () => {
+  const r = await (await post('/api/org/gsa/audit-report', approver, {})).json();
+  assert.ok(r.by && r.at);
+  assert.ok(env.DB._raw.prepare("SELECT 1 FROM audit_log WHERE action = 'audit_report'").get());
+  const members = await get('/api/org/gsa/members', owner);
+  const active = members.find((m) => m.status === 'active');
+  assert.ok(active.since, 'join date');
+});

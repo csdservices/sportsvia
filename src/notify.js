@@ -4,8 +4,8 @@
 import { newId } from './util.js';
 import { all, first, run } from './data.js';
 
-const DEFAULT_LINK = { expiry: '/#/quals', manual: '/#/quals', invite: '/#/', org_digest: '/org/#/overview', bluecard: '/org/#/bluecard' };
-const AUDIENCE = { org_digest: 'org', bluecard: 'org' };
+const DEFAULT_LINK = { expiry: '/#/quals', manual: '/#/quals', invite: '/#/', org_digest: '/org/#/overview', bluecard: '/org/#/bluecard', org_monthly: '/org/#/reports?audit=1' };
+const AUDIENCE = { org_digest: 'org', bluecard: 'org', org_monthly: 'org' };
 
 // rows: [{ personId, audience, orgId, kind, title, body, link, tone }]
 export function notificationStatements(db, rows) {

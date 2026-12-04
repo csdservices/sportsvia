@@ -112,9 +112,19 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer();
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
-  shell('<div class="spinner"></div>', page);
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings'].includes(page)) { location.hash = '#/overview'; return; }
+  const navPage = page === 'person' ? 'members' : page;
+  shell('<div class="spinner"></div>', navPage);
   try {
+    if (page === 'person') {
+      const id = new URLSearchParams(location.hash.split('?')[1] || '').get('m');
+      const [members, approvals] = await Promise.all([load('members'), load('approvals'), load('positions'), load('units')]);
+      shell('', navPage);
+      const m = members.find((x) => x.membershipId === id);
+      if (!m) { location.hash = '#/members'; return; }
+      window.scrollTo(0, 0);
+      return drawPerson(m, approvals);
+    }
     if (page === 'reports') {
       if (!options) options = await (await api(`/org/${encodeURIComponent(orgId)}/report-options`)).json();
       Promise.all([load('approvals'), load('members')]).then(() => { shell('', page); drawReports(); }).catch(() => {});
@@ -315,12 +325,9 @@ function drawOverview(members, approvals) {
   const active = members.filter((m) => m.status === 'active'), invited = members.filter((m) => m.status === 'invited');
   const notCleared = active.filter(needsAction), checking = active.filter(withSportsVIA);
   const cleared = active.filter((m) => m.overall === 'cleared' || m.overall === 'cleared_due_soon');
-  const dueSoon = active.filter((m) => m.overall === 'cleared_due_soon');
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
-    ${isOrgAdmin() && cache.settings && !cache.settings.address?.state ? `<a class="glass summary" href="#/setup" style="color:inherit;margin-bottom:14px"><div class="grow"><div class="big">Finish setting up: add your address</div>
-      <div class="small muted">Its state decides which state’s Working with Children Check and other state-based qualifications your roles need.</div></div><span class="btn">Setup guide</span></a>` : ''}
     ${(() => { const c = orgCompliance(members); return `<section class="comp-banner ${c.tone}" role="status">
       <span class="comp-badge">${c.tone === 'ok' ? svg('ok', 40, 3) : c.tone === 'bad' ? svg('x', 38, 3) : c.tone === 'info' ? svg('clock', 36, 2.4) : svg('info', 38, 2.4)}</span>
       <div class="grow"><div class="comp-word">${esc(c.word.toUpperCase())}</div><div class="comp-sub">${esc(c.sub)}</div></div>
@@ -332,35 +339,158 @@ function drawOverview(members, approvals) {
       ${tile(approvals.waiting.length, 'Waiting for your approval', approvals.waiting.length ? 'warn' : 'none', '#/approvals')}
       ${tile(invited.length, 'Invitations not yet accepted', 'none', '#/members')}
     </div>
-    <div class="cols" style="margin-top:16px">
-      <section class="glass panel"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="flex:1;margin:0">Non-compliant</h2>${canManage() && notCleared.length ? '<button class="btn ghost sm" id="remindall">Remind them all</button>' : ''}</div>
-        ${notCleared.length ? `<ul class="olist">${notCleared.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
-          <div class="meta">${esc(m.roles.filter((r) => r.status === 'not_cleared').map((r) => `${r.positionName}: ${r.blocking.map((q) => `${q.label} ${reqText(q)}`).join('; ')}`).join(' · '))}</div></div>${pill('bad', 'Non-compliant')}</button></li>`).join('')}</ul>`
-          : `<p class="muted small">${checking.length ? 'No one needs action from you.' : 'Everyone with a role is compliant.'}</p>`}
-      </section>
-      <section class="glass panel"><h2>Due soon</h2>
-        ${dueSoon.length ? `<ul class="olist">${dueSoon.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
-          <div class="meta">${esc(m.roles.flatMap((r) => r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result)).map((q) => `${q.label} ${reqText(q)}`)).join(' · '))}</div></div>${pill('warn', 'Due soon')}</button></li>`).join('')}</ul>`
-          : `<p class="muted small">Nothing expiring in the next 30 days.</p>`}
-      </section>
-    </div>
+    <div style="margin-top:16px">${todoHtml(todoItems(members, approvals))}</div>
       ${checking.length ? `<section class="glass panel sv-panel" style="margin-top:16px"><h2>Being checked by SportsVIA</h2>
         <p class="small muted" style="margin-top:-4px">You’ve approved these. SportsVIA is double-checking the documents, so there’s nothing for you or them to do. They’ll be compliant as soon as the check is finished.</p>
         <ul class="olist">${checking.map((m) => `<li><button class="orow" data-m="${esc(m.membershipId)}"><div class="grow"><div class="title">${esc(m.name)}</div>
           <div class="meta">${esc([...new Set(m.roles.flatMap((r) => r.blocking.map((q) => q.label)))].join(' · '))}</div></div>${pill('info', 'SportsVIA checking')}</button></li>`).join('')}</ul></section>` : ''}
-    ${(() => {
-      const bcItems = (m) => m.roles.filter((r) => !r.ended).flatMap((r) => r.blocking);
-      const noticed = active.filter((m) => bcItems(m).some((q) => q.blueCard?.notice));
-      const unlinked = active.filter((m) => bcItems(m).some((q) => q.pendingWith === 'link'));
-      return `${noticed.length ? `<a class="glass summary bc-alert" href="#/bluecard" style="color:inherit"><div class="grow"><div class="big">${noticed.length} Blue Card${noticed.length === 1 ? '' : 's'} suspended or cancelled</div>
-        <div class="small muted">${esc(noticed.map((m) => m.name).join(', '))} must not do child-related work.</div></div><span class="btn danger">View</span></a>` : ''}
-        ${unlinked.length ? `<a class="glass summary" href="#/bluecard" style="color:inherit"><div class="grow"><div class="big">${unlinked.length} ${unlinked.length === 1 ? 'person needs' : 'people need'} linking in the Blue Card portal</div>
-        <div class="small muted">In Queensland: No card. No link. No start. Their Blue Card counts once you mark them as linked.</div></div><span class="btn">Blue Cards</span></a>` : ''}`;
-    })()}
-    ${approvals.waiting.length ? `<a class="glass summary" href="#/approvals" style="color:inherit"><div class="grow"><div class="big">${approvals.waiting.length} qualification${approvals.waiting.length === 1 ? '' : 's'} waiting for your approval</div>
-      <div class="small muted">A qualification only counts towards compliance once SportsVIA has verified it and you have approved it.</div></div><span class="btn">Review now</span></a>` : ''}`;
-  bindMemberButtons(members);
+`;
+  bindMemberButtons(members); bindTodo(members);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
+}
+
+// ------------------------------------------------------------ Overview: one to-do list
+// Everything that needs someone in the organisation to act, most urgent first.
+function todoItems(members, approvals) {
+  const items = [];
+  const active = members.filter((m) => m.status === 'active');
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  const blocking = (m) => m.roles.filter((r) => !r.ended).flatMap((r) => r.blocking);
+  if (isOrgAdmin() && cache.settings && !cache.settings.address?.state) items.push({ rank: 5, tone: 'warn', title: 'Add your organisation’s address', sub: 'Its state decides which Working with Children Check your roles need.', go: '#/setup', goLabel: 'Setup guide' });
+  for (const m of active) {
+    const qs = blocking(m);
+    const notice = qs.find((q) => q.blueCard?.notice);
+    if (notice) items.push({ rank: 0, tone: 'bad', m, title: `${m.name}: Blue Card ${notice.blueCard.notice.kind}`, sub: 'Must not do child-related work. Check it on the Blue Cards page.', go: '#/bluecard', goLabel: 'Blue Cards' });
+    if (qs.some((q) => q.pendingWith === 'link')) items.push({ rank: 2, tone: 'warn', m, title: `Link ${m.name} in the Blue Card portal`, sub: 'Their Blue Card only counts once you’ve linked them and marked it here.', go: '#/bluecard', goLabel: 'Blue Cards' });
+  }
+  // Approvals: one line per person
+  const byPerson = new Map();
+  for (const a of approvals.waiting) { if (!byPerson.has(a.membershipId)) byPerson.set(a.membershipId, []); byPerson.get(a.membershipId).push(a); }
+  for (const [id, list] of byPerson) {
+    const m = members.find((x) => x.membershipId === id);
+    items.push({ rank: 1, tone: 'warn', m, title: `Approve ${list[0].person.name}’s ${list.length === 1 ? list[0].name : `${list.length} qualifications`}`, sub: list.length === 1 ? (list[0].sportsviaStatus === 'submitted' ? 'SportsVIA is also checking it' : 'Verified by SportsVIA') : list.map((a) => a.name).join(', '), go: m ? '#/person?m=' + encodeURIComponent(id) : '#/approvals', goLabel: 'Review' });
+  }
+  // People who aren't compliant because of something they need to do
+  for (const m of active.filter(needsAction)) {
+    const theirs = blocking(m).filter((q) => !q.blueCard?.notice && !['organisation', 'link', 'sportsvia', 'both'].includes(q.pendingWith));
+    if (!theirs.length) continue;
+    items.push({ rank: 3, tone: 'bad', m, remind: true, title: `${m.name} isn’t compliant`, sub: [...new Set(theirs.map((q) => `${q.label} ${reqText(q)}`))].join(' · ') });
+  }
+  // Expiring in the next 30 days (for people who are otherwise fine)
+  for (const x of expiryItems(members)) {
+    if (x.days < 0 || x.days > 30 || needsAction(x.m)) continue;
+    items.push({ rank: 4, tone: 'warn', m: x.m, remind: true, title: `${x.m.name}: ${x.label} ${x.days === 0 ? 'expires today' : `expires in ${x.days} day${x.days === 1 ? '' : 's'}`}`, sub: `${dmy(x.expires)} · ${[...new Set(x.roles)].join(', ')}` });
+  }
+  // Invitations that haven't been accepted after a week
+  for (const m of members.filter((x) => x.status === 'invited' && x.invitedAt)) {
+    const days = Math.round((Date.parse(today) - Date.parse(m.invitedAt.slice(0, 10))) / 86400e3);
+    if (days >= 7) items.push({ rank: 6, tone: 'none', m, title: `${m.name || m.email} hasn’t accepted their invitation`, sub: `Sent ${days} days ago. Ask them to check their SportsVIA Passport, or cancel it.` });
+  }
+  return items.sort((a, b) => a.rank - b.rank);
+}
+let todoAll = false;
+function todoHtml(items) {
+  const shown = todoAll ? items : items.slice(0, 8);
+  return `<section class="glass panel todo"><div class="todo-head"><h2>To do${items.length ? ` <span class="badge-n">${items.length}</span>` : ''}</h2>
+      ${canManage() && items.some((i) => i.remind) ? '<button class="btn ghost sm" id="remindall">Remind everyone non-compliant</button>' : ''}</div>
+    ${items.length ? `<ul class="olist">${shown.map((it, i) => `<li class="todo-row"><span class="dot ${it.tone}"></span>
+      <div class="grow todo-open" ${it.m ? `data-m="${esc(it.m.membershipId)}"` : ''} role="button" tabindex="0"><div class="title">${esc(it.title)}</div>${it.sub ? `<div class="meta">${esc(it.sub)}</div>` : ''}</div>
+      <div class="todo-acts">${it.remind && canManage() ? `<button class="btn ghost sm" data-remind="${esc(it.m.membershipId)}">Remind</button>` : ''}
+        ${it.go ? `<a class="btn sm" href="${esc(it.go)}">${esc(it.goLabel)}</a>` : it.m ? `<button class="btn sm" data-open="${esc(it.m.membershipId)}">Open</button>` : ''}</div></li>`).join('')}</ul>
+      ${items.length > shown.length ? `<button class="link" id="todomore" style="margin-top:8px">Show all ${items.length}</button>` : ''}`
+      : `<div class="todo-done">${svg('ok', 22, 3)}<div><b>All done.</b><div class="small muted">Nothing needs you right now. We’ll show anything new here.</div></div></div>`}
+  </section>`;
+}
+function bindTodo(members) {
+  for (const el of document.querySelectorAll('.todo [data-open], .todo .todo-open[data-m]')) {
+    const id = el.dataset.open || el.dataset.m;
+    el.onclick = () => openMember(members, id);
+    el.onkeydown = (e) => { if (e.key === 'Enter') openMember(members, id); };
+  }
+  for (const b of document.querySelectorAll('.todo [data-remind]')) b.onclick = () => remindMember(members.find((m) => m.membershipId === b.dataset.remind), b);
+  document.getElementById('todomore')?.addEventListener('click', () => { todoAll = true; drawOverview(members, cache.approvals); });
+}
+
+// ------------------------------------------------------------ audit-ready compliance report
+// A dated report to print or save as a PDF (for councils, insurers, Blue Card audits), plus the spreadsheet version.
+async function auditReport() {
+  const w = window.open('', '_blank');
+  if (!w) return flash('Allow pop-ups for this site to open the report', 'bad');
+  w.document.write('<p style="font-family:sans-serif;padding:24px">Preparing your report…</p>');
+  try {
+    const [members, bc, log] = await Promise.all([load('members'), load('bluecard').catch(() => null), api(`/org/${encodeURIComponent(orgId)}/audit-report`, { method: 'POST', body: '{}' }).then((r) => r.json())]);
+    w.document.open(); w.document.write(auditHtml(members, bc, log)); w.document.close();
+  } catch (e) { w.document.body.innerHTML = `<p style="font-family:sans-serif;padding:24px;color:#b00">${esc(e.message)}</p>`; }
+}
+function auditHtml(members, bc, log) {
+  const o = currentOrg();
+  const active = members.filter((m) => m.status === 'active');
+  const withRoles = active.filter((m) => m.roles.some((r) => !r.ended));
+  const comp = orgCompliance(members);
+  const compliantN = withRoles.filter((m) => ['cleared', 'cleared_due_soon'].includes(m.overall)).length;
+  const when = new Date(log.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', dateStyle: 'long', timeStyle: 'short' });
+  const tone = { ok: '#1f7a3d', warn: '#9a6400', bad: '#b42318', info: '#4b49a8', none: '#555' };
+  const word = (q) => (q.blueCard?.notice ? `Blue Card ${q.blueCard.notice.kind}` : q.pendingWith === 'link' ? 'approved, not linked in the Blue Card portal' : REQ_STATUS(q));
+  const qTone = (q) => ['met', 'manual_check'].includes(q.result) ? 'ok' : ['expiring', 'grace', 'provisional', 'due_after_start'].includes(q.result) && !q.blocks ? 'warn' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info' : 'bad';
+  // By role and place
+  const groups = new Map();
+  for (const m of withRoles) for (const r of m.roles.filter((x) => !x.ended)) {
+    const k = `${r.positionName}${r.place ? ` · ${r.place}` : ''}`;
+    if (!groups.has(k)) groups.set(k, { n: 0, ok: 0 });
+    const g = groups.get(k); g.n++; if (r.status !== 'not_cleared') g.ok++;
+  }
+  const rows = withRoles.sort((a, b) => (a.name || '').localeCompare(b.name || '')).map((m) => {
+    const reqs = new Map();
+    for (const r of m.roles.filter((x) => !x.ended)) for (const q of r.requirements.filter((x) => x.level === 'mandatory')) if (!reqs.has(q.label)) reqs.set(q.label, q);
+    const [t, l] = memberPill(m);
+    return `<tr><td><b>${esc(m.name)}</b><br><span class="m">${esc(m.publicId || '')}</span></td>
+      <td>${esc(m.roles.filter((r) => !r.ended).map((r) => r.positionName + (r.place ? ` (${r.place})` : '')).join(', '))}</td>
+      <td><span class="p" style="color:${tone[t]}">${esc(l)}</span></td>
+      <td>${[...reqs.values()].map((q) => `<div class="rq"><span class="d" style="background:${tone[qTone(q)]}"></span>${esc(q.label)}: ${esc(word(q))}${q.expires ? `, ${q.result === 'expired' ? 'expired' : 'expires'} ${dmy(q.expires)}` : ''}</div>`).join('')}</td></tr>`;
+  }).join('');
+  const cards = (bc?.people || []).filter((x) => x.card);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(o.name)} compliance report ${new Date(log.at).toISOString().slice(0, 10)}</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { font: 12px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #111; margin: 0; padding: 24px; max-width: 1000px; }
+  h1 { font-size: 22px; margin: 0; } h2 { font-size: 15px; margin: 22px 0 8px; border-bottom: 2px solid #111; padding-bottom: 4px; }
+  .top { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
+  .m { color: #555; font-size: 11px; } .p { font-weight: 700; }
+  .sum { display: flex; gap: 10px; margin: 16px 0; flex-wrap: wrap; } .sum div { border: 1px solid #ccc; border-radius: 8px; padding: 10px 14px; min-width: 120px; }
+  .sum b { display: block; font-size: 20px; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #ddd; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #444; background: #f4f4f4; }
+  tr { page-break-inside: avoid; } .rq { white-space: nowrap; } .d { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .foot { margin-top: 24px; color: #444; font-size: 11px; border-top: 1px solid #ccc; padding-top: 10px; }
+  .bar { position: sticky; top: 0; background: #fff; padding: 8px 0 12px; display: flex; gap: 8px; } .bar button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #111; background: #111; color: #fff; cursor: pointer; }
+  .bar button.g { background: #fff; color: #111; }
+  @media print { .bar { display: none; } body { padding: 0; } }
+  @media (max-width: 640px) { body { padding: 14px; } .rq { white-space: normal; } td:nth-child(2), th:nth-child(2) { display: none; } }
+</style></head><body>
+<div class="bar"><button onclick="print()">Print or save as PDF</button><button class="g" onclick="close()">Close</button></div>
+<div class="top"><div><h1>${esc(o.name)}</h1><div>Compliance report${o.scopeName ? ` · ${esc(o.scopeName)}` : ''}</div></div>
+  <div class="m" style="text-align:right">Generated ${esc(when)} (Brisbane)<br>by ${esc(log.by)}<br>via SportsVIA</div></div>
+<div class="sum">
+  <div><b style="color:${tone[comp.tone]}">${esc(comp.word)}</b>Overall</div>
+  <div><b>${compliantN} of ${withRoles.length}</b>people compliant${comp.pct !== null ? ` (${comp.pct}%)` : ''}</div>
+  <div><b>${expiryItems(members).filter((x) => x.days < 0).length}</b>expired qualifications</div>
+  <div><b>${expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length}</b>expiring in 30 days</div>
+  <div><b>${members.filter((m) => m.status === 'invited').length}</b>invitations not accepted</div>
+</div>
+<h2>By role</h2>
+<table><thead><tr><th>Role</th><th>People</th><th>Compliant</th></tr></thead><tbody>
+${[...groups.entries()].sort().map(([k, g]) => `<tr><td>${esc(k)}</td><td>${g.n}</td><td style="color:${g.ok === g.n ? tone.ok : tone.bad}"><b>${g.ok} of ${g.n}</b></td></tr>`).join('') || '<tr><td colspan="3">No one holds a role yet.</td></tr>'}
+</tbody></table>
+<h2>People</h2>
+<table><thead><tr><th>Name</th><th>Roles</th><th>Status</th><th>Required qualifications</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No one holds a role yet.</td></tr>'}</tbody></table>
+${cards.length ? `<h2>Blue Card register (Queensland)</h2>
+<table><thead><tr><th>Name</th><th>Card number</th><th>Expires</th><th>Linked in BCS portal</th><th>Checked on BCS validity checker</th></tr></thead><tbody>
+${cards.map((x) => `<tr><td>${esc(x.name)}${x.notice ? `<br><b style="color:#b42318">${esc(x.notice.kind)} · notice ${esc(dmy(x.notice.noticeDate))}</b>` : ''}</td><td>${esc(x.card.number || '—')}</td><td>${esc(dmy(x.card.expiryDate))}</td>
+  <td>${x.linkedOn ? esc(dmy(x.linkedOn)) : '<b style="color:#b42318">Not linked</b>'}</td><td>${x.card.validityCheckedAt ? esc(dmy(x.card.validityCheckedAt)) : '—'}</td></tr>`).join('')}
+</tbody></table>` : ''}
+<div class="foot">A qualification counts once SportsVIA has verified the document and ${esc(o.name)} has approved it. Statuses are as at the time this report was generated.
+Each person is responsible for the accuracy of the information they provide. This report contains personal information: store and share it securely.</div>
+</body></html>`;
 }
 
 // ------------------------------------------------------------ spreadsheets (CSV, opens in Excel / Google Sheets)
@@ -603,14 +733,17 @@ function drawMembers(members) {
       </select>
       ${cache.units?.units.length ? `<select id="mplace" aria-label="Place"><option value="">All places</option>${(cache.units.units).filter((u) => !u.archived).sort((a, b) => a.path.localeCompare(b.path)).map((u) => `<option value="${esc(u.id)}" ${mfilter.place === u.id ? 'selected' : ''}>${esc(u.path)}</option>`).join('')}</select>` : ''}
     </div>
+    ${canManage() ? `<div class="bulkbar glass mbulk" id="mbulk" hidden><span class="bn"></span><span class="grow"></span>
+      <button class="btn ghost sm" id="bclear">Clear</button><button class="btn sm" id="bremind">Send reminder</button><button class="btn sm" id="brole">Add a role</button><button class="btn sm" id="bend">End a role</button>
+      ${isOrgAdmin() ? '<button class="btn sm danger" id="bremove">Remove</button>' : ''}</div>` : ''}
     <section class="glass panel" style="padding:6px 8px">
-      <table class="otable"><thead><tr><th>Name</th><th>Roles</th><th>Compliance</th><th class="hide-sm">Contact</th></tr></thead><tbody>
+      <table class="otable mtable"><thead><tr>${canManage() ? `<th class="msel-cell"><input type="checkbox" id="mselall" aria-label="Select everyone shown"></th>` : ''}<th>Name</th><th>Roles</th><th>Compliance</th><th class="hide-sm">Contact</th></tr></thead><tbody>
       ${list.map((m) => {
         const [tone, label] = memberPill(m);
-        return `<tr data-m="${esc(m.membershipId)}" tabindex="0"><td><div class="title">${esc(m.name || m.email)}</div>${m.publicId ? `<div class="meta">${esc(m.publicId)}</div>` : ''}</td>
-          <td>${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${roleTone(r)[0]}"></span><span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
-          <td>${pill(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
-      }).join('') || `<tr><td colspan="4" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
+        return `<tr data-m="${esc(m.membershipId)}" tabindex="0">${canManage() ? `<td class="msel-cell"><input type="checkbox" class="msel" value="${esc(m.membershipId)}" ${msel.has(m.membershipId) ? 'checked' : ''} aria-label="Select ${esc(m.name || m.email)}"></td>` : ''}<td class="c-name"><div class="title">${esc(m.name || m.email)}</div>${m.publicId ? `<div class="meta">${esc(m.publicId)}</div>` : ''}</td>
+          <td class="c-roles">${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${roleTone(r)[0]}"></span><span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
+          <td class="c-comp">${pill(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
+      }).join('') || `<tr><td colspan="5" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
       </tbody></table>
     </section>`;
   const mt = document.getElementById('mtext');
@@ -621,12 +754,21 @@ function drawMembers(members) {
   document.getElementById('bulkinv')?.addEventListener('click', bulkInviteForm);
   document.getElementById('mexport').onclick = () => exportMembers(members);
   for (const tr of main.querySelectorAll('tr[data-m]')) {
-    const open = () => memberDrawer(members.find((m) => m.membershipId === tr.dataset.m));
-    tr.onclick = open; tr.onkeydown = (e) => { if (e.key === 'Enter') open(); };
+    const open = () => openMember(members, tr.dataset.m);
+    tr.onclick = (e) => { if (e.target.closest('.msel-cell')) return; open(); };
+    tr.onkeydown = (e) => { if (e.key === 'Enter' && !e.target.closest('.msel-cell')) open(); };
   }
+  bindBulk(members);
+}
+// Opening someone: their own page (invitations open a small pop-up)
+function openMember(members, id) {
+  const m = members.find((x) => x.membershipId === id);
+  if (!m) return;
+  if (m.status === 'invited') return memberDrawer(m);
+  location.hash = '#/person?m=' + encodeURIComponent(id);
 }
 function bindMemberButtons(members) {
-  for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => memberDrawer(members.find((m) => m.membershipId === b.dataset.m));
+  for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => openMember(members, b.dataset.m);
 }
 function positionPicker(positions, taken = []) {
   const depts = {};
@@ -788,87 +930,172 @@ async function bulkInviteForm() {
   let t; d.querySelector('#bpaste').oninput = (e) => { clearTimeout(t); t = setTimeout(() => preview(e.target.value), 250); };
 }
 function memberDrawer(m) {
-  if (!m) return;
-  if (m.status === 'invited') {
-    const d = modal(`<h2>${esc(m.email)}</h2><p class="muted">Invited. Waiting for them to accept in their SportsVIA Passport.</p>
-      ${canManage() ? '<button class="btn danger block" id="cancelinv" style="margin-top:16px">Cancel invitation</button>' : ''}`);
-    d.querySelector('#cancelinv')?.addEventListener('click', async () => {
-      if (!(await confirmBox('Cancel this invitation?', 'They won’t be able to accept it. You can invite them again later.', 'Cancel invitation', true))) return;
-      await act(`/members/${m.membershipId}/end`, 'Invitation cancelled');
-    });
-    return;
-  }
+  if (!m || m.status !== 'invited') return;
+  const d = modal(`<h2>${esc(m.name || m.email)}</h2>${m.name ? `<div class="meta">${esc(m.email)}</div>` : ''}
+    <p class="muted">Invited${m.invitedAt ? ` on ${dmy(m.invitedAt)}` : ''}. Waiting for them to accept in their SportsVIA Passport.</p>
+    ${(m.invitedTo || []).length ? `<p class="small">Roles: ${esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', '))}</p>` : ''}
+    ${canManage() ? '<button class="btn danger block" id="cancelinv" style="margin-top:16px">Cancel invitation</button>' : ''}`);
+  d.querySelector('#cancelinv')?.addEventListener('click', async () => {
+    if (!(await confirmBox('Cancel this invitation?', 'They won’t be able to accept it. You can invite them again later.', 'Cancel invitation', true))) return;
+    await act(`/members/${m.membershipId}/end`, 'Invitation cancelled');
+  });
+}
+async function act(path, message, stay) {
+  try { await api(`/org/${encodeURIComponent(orgId)}${path}`, { method: 'POST', body: '{}' }); }
+  catch (e) { return flash(e.message, 'bad'); }
+  fresh(); flash(message); closeDrawer();
+  if (!stay && location.hash.startsWith('#/person')) location.hash = '#/members'; else render();
+}
+async function remindMember(m, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try {
+    const r = await (await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/remind`, { method: 'POST', body: '{}' })).json();
+    flash(r.emailReady ? `Reminder sent to ${m.name}` : `Reminder recorded for ${m.name}. It’ll send once SportsVIA switches on email.`);
+    if (btn) { btn.textContent = 'Reminded'; btn.classList.add('done'); }
+    return true;
+  } catch (e) { flash(e.message, 'bad'); if (btn) { btn.disabled = false; btn.textContent = 'Remind'; } return false; }
+}
+
+// ------------------------------------------------------------ person page
+const reqTone = (q) => ['met', 'manual_check'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info'
+  : ['expiring', 'grace', 'due_after_start', 'provisional', 'pending'].includes(q.result) && !q.blocks ? 'warn' : q.blocks ? 'bad' : 'warn';
+function drawPerson(m, ap) {
   const roles = m.roles.filter((r) => !r.ended);
-  const d = modal(`
-    <div class="dhead"><span class="oavatar">${esc((m.name || '?').split(' ').map((x) => x[0]).join('').slice(0, 2))}</span>
-      <div><h2 style="margin:0">${esc(m.name)}</h2><div class="meta">${esc([m.publicId, m.email, m.phone].filter(Boolean).join(' · '))}</div></div></div>
-    <div style="margin-top:12px">${pill(...memberPill(m))}</div>
-    ${withSportsVIA(m) ? `<div class="sv-note">${svg('clock', 18, 2.4)}<div><b>Nothing for you to do.</b> You’ve approved ${m.name ? esc(m.name.split(' ')[0]) + '’s' : 'their'} qualifications. SportsVIA is double-checking the documents, and they’ll be compliant as soon as that’s done.</div></div>` : ''}
-    <h3>Roles</h3>
-    ${roles.map((r) => `<div class="rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div></div>${pill(...roleTone(r))}
+  const waiting = ap.waiting.filter((a) => a.membershipId === m.membershipId);
+  const first = (m.name || '').split(' ')[0] || 'them';
+  const main = document.querySelector('main');
+  main.innerHTML = `
+    <a class="backlink" href="#/members" id="pback">‹ Back</a>
+    <section class="glass panel phead">
+      <span class="oavatar big">${esc(initialsOf(m.name))}</span>
+      <div class="grow"><h1>${esc(m.name || m.email)}</h1>
+        <div class="meta">${esc([m.publicId, m.since ? `member since ${dmy(m.since)}` : ''].filter(Boolean).join(' · '))}</div>
+        <div class="pcontact"><a href="mailto:${esc(m.email)}">${esc(m.email)}</a>${m.phone ? `<a href="tel:${esc(m.phone.replace(/\s/g, ''))}">${esc(m.phone)}</a>` : ''}</div></div>
+      <div class="pstatus">${pill(...memberPill(m))}</div>
+    </section>
+    ${canManage() ? `<div class="pactions">
+      <button class="btn" id="premind">Send reminder</button>
+      <button class="btn ghost" id="paddrole">Add a role</button>
+      ${isOrgAdmin() ? `<button class="btn ghost danger-text" id="pend">Remove from organisation</button>` : ''}</div>` : ''}
+    ${withSportsVIA(m) ? `<div class="sv-note">${svg('clock', 18, 2.4)}<div><b>Nothing for you to do.</b> You’ve approved ${esc(first)}’s qualifications. SportsVIA is double-checking the documents, and they’ll be compliant as soon as that’s done.</div></div>` : ''}
+    ${waiting.length ? `<h2 class="sect">Waiting for your approval <span class="badge-n">${waiting.length}</span></h2>${waiting.map(approvalCard).join('')}` : ''}
+    <h2 class="sect">Roles</h2>
+    ${roles.map((r) => `<section class="glass panel rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div></div>${pill(...roleTone(r))}
         ${canManage() ? `<button class="link" data-end="${esc(r.appointmentId)}" data-name="${esc(r.positionName)}">End role</button>` : ''}</div>
-      <ul class="reqs">${r.requirements.filter((q) => q.level === 'mandatory').map((q) => {
-        const tone = ['met', 'manual_check'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info' : ['expiring', 'grace', 'due_after_start', 'provisional', 'pending'].includes(q.result) && !q.blocks ? 'warn' : q.blocks ? 'bad' : 'warn';
-        return `<li><span class="dot ${tone}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${esc(reqText(q))}</span></li>`;
-      }).join('')}</ul>
+      <ul class="reqs">${r.requirements.filter((q) => q.level === 'mandatory').map((q) => `<li><span class="dot ${reqTone(q)}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${esc(reqText(q))}${q.expires && q.result !== 'missing' ? ` · ${q.result === 'expired' ? 'expired' : 'expires'} ${dmy(q.expires)}` : ''}</span></li>`).join('')}</ul>
       ${r.requirements.some((q) => q.level === 'desired') ? `<div class="label" style="margin:10px 0 2px">Desirable · doesn’t affect compliance</div><ul class="reqs">${r.requirements.filter((q) => q.level === 'desired').map((q) => {
         const has = ['met', 'expiring', 'grace', 'provisional'].includes(q.result);
         return `<li><span class="dot ${has ? 'ok' : ''}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${has ? 'has it' : q.result === 'pending' ? 'being checked' : 'not held'}</span></li>`;
-      }).join('')}</ul>` : ''}</div>`).join('') || '<p class="muted small">No role assigned.</p>'}
-    ${canManage() ? `<details class="addrole"><summary class="btn ghost">Add a role</summary><div id="ar">
-      ${cache.units?.units.length || !orgLevel() ? `<label class="field" style="margin-top:6px">Where<select id="arplace">${placeOptions(currentOrg().unitId)}</select></label>` : ''}${positionPicker(cache.positions)}
-      <button class="btn block" id="addroles" style="margin-top:12px">Add selected roles</button></div></details>` : ''}
-    <h3>Qualifications shared with you</h3>
-    <ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.source === 'organisation' ? 'completed ' + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span></span>
+      }).join('')}</ul>` : ''}</section>`).join('') || '<section class="glass panel"><p class="muted small" style="margin:0">No role assigned.</p></section>'}
+    <h2 class="sect">Qualifications shared with you</h2>
+    <section class="glass panel"><ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? (r.source === 'organisation' ? 'completed ' : 'obtained ') + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span></span>
       <span class="stack">${r.source === 'organisation' ? pill('ok', 'Staff training · recorded by you') : `${pill(r.sportsviaStatus === 'verified' ? 'ok' : r.sportsviaStatus === 'provisional' ? 'warn' : r.sportsviaStatus === 'rejected' ? 'bad' : 'info', 'SportsVIA: ' + ({ submitted: 'checking', verified: 'verified', provisional: 'provisional', rejected: 'not accepted', withdrawn: 'withdrawn' }[r.sportsviaStatus] || r.sportsviaStatus))}
-      ${pill(r.orgDecision === 'approved' ? 'ok' : r.orgDecision === 'rejected' ? 'bad' : 'warn', 'You: ' + ({ approved: 'approved', rejected: 'not approved', pending: 'to review' }[r.orgDecision]))}`}</span></li>`).join('') || '<li class="muted small">Nothing yet.</li>'}</ul>
-    ${m.records.some((r) => r.source !== 'organisation' && r.orgDecision === 'pending' && r.sportsviaStatus !== 'rejected') ? '<a class="btn block" href="#/approvals" style="margin-top:10px">Review in Approvals</a>' : ''}
-    ${canManage() ? `<button class="btn ghost block" id="remindone" style="margin-top:18px">Send reminder</button>` : ''}
-    <h3>Reminder history</h3><div id="remhist" class="small muted">Loading…</div>
-    ${isOrgAdmin() ? `<button class="btn danger ghost-danger block" id="endmem" style="margin-top:22px">Remove from ${esc(orgs.find((o) => o.id === orgId)?.name || 'organisation')}</button>` : ''}`, { wide: true });
-  for (const b of d.querySelectorAll('[data-end]')) b.onclick = async () => {
+      ${pill(r.orgDecision === 'approved' ? 'ok' : r.orgDecision === 'rejected' ? 'bad' : 'warn', 'You: ' + ({ approved: 'approved', rejected: 'not approved', pending: 'to review' }[r.orgDecision]))}`}</span></li>`).join('') || '<li class="muted small">Nothing yet.</li>'}</ul></section>
+    <h2 class="sect">Reminder history</h2>
+    <section class="glass panel"><div id="remhist" class="small muted">Loading…</div></section>`;
+  if (history.length > 1) document.getElementById('pback').onclick = (e) => { e.preventDefault(); history.back(); };
+  for (const card of main.querySelectorAll('.acard')) bindApproval(card, ap);
+  for (const b of main.querySelectorAll('[data-end]')) b.onclick = async () => {
     if (!(await confirmBox(`End ${b.dataset.name}?`, `${m.name} will no longer hold this role from today.`, 'End role', true))) return;
-    await act(`/appointments/${b.dataset.end}/end`, 'Role ended', m.membershipId);
+    await act(`/appointments/${b.dataset.end}/end`, 'Role ended', true);
   };
-  const ar = d.querySelector('#ar');
-  if (ar) {
-    bindPicker(ar);
-    d.querySelector('#addroles').onclick = async () => {
-      const ids = [...ar.querySelectorAll('.opt input:checked')].map((c) => c.value);
-      if (!ids.length) return flash('Tick at least one role', 'bad');
-      const unitId = d.querySelector('#arplace')?.value || null;
-      try { for (const id of ids) await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/roles`, { method: 'POST', body: JSON.stringify({ positionId: id, unitId }) }); }
-      catch (e) { return flash(e.message, 'bad'); }
-      fresh(); flash(ids.length === 1 ? 'Role added' : `${ids.length} roles added`); await reopen(m.membershipId);
-    };
-  }
-  loadHistory(m.membershipId, d.querySelector('#remhist'));
-  d.querySelector('#remindone')?.addEventListener('click', async (ev) => {
-    const b = ev.currentTarget; b.disabled = true;
-    try {
-      const r = await (await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/remind`, { method: 'POST', body: '{}' })).json();
-      flash(r.emailReady ? `Reminder sent to ${m.name}` : `Reminder recorded for ${m.name}. It’ll send once SportsVIA switches on email.`);
-      loadHistory(m.membershipId, d.querySelector('#remhist'));
-    } catch (e) { flash(e.message, 'bad'); }
-    b.disabled = false;
+  document.getElementById('premind')?.addEventListener('click', async (ev) => {
+    const b = ev.currentTarget;
+    await remindMember(m, b); b.textContent = 'Send reminder'; b.disabled = false;
+    loadHistory(m.membershipId, document.getElementById('remhist'));
   });
-  d.querySelector('#endmem')?.addEventListener('click', async () => {
+  document.getElementById('paddrole')?.addEventListener('click', () => addRoleForm([m]));
+  document.getElementById('pend')?.addEventListener('click', async () => {
     const linked = m.roles.some((r) => r.requirements.some((q) => q.blueCard?.linkedOn));
     if (!(await confirmBox(`Remove ${m.name}?`, 'Their roles end today and you won’t see anything new. You keep what you’ve already reviewed for 7 years, for your records.'
       + (linked ? ' Remember: you must also de-link them in the Blue Card Organisation Portal.' : ''), 'Remove', true))) return;
     await act(`/members/${m.membershipId}/end`, `${m.name} removed`);
   });
+  loadHistory(m.membershipId, document.getElementById('remhist'));
 }
-async function act(path, message, reopenId) {
-  try { await api(`/org/${encodeURIComponent(orgId)}${path}`, { method: 'POST', body: '{}' }); }
-  catch (e) { return flash(e.message, 'bad'); }
-  fresh(); flash(message);
-  if (reopenId) await reopen(reopenId); else { closeDrawer(); render(); }
+
+// Add a role to one or more people
+function addRoleForm(people) {
+  const d = modal(`<h2>Add a role ${people.length > 1 ? `for ${people.length} people` : `for ${esc(people[0].name)}`}</h2>
+    ${cache.units?.units.length || !orgLevel() ? `<label class="field">Where<select id="arplace">${placeOptions(currentOrg().unitId)}</select></label>` : ''}
+    <div class="label" style="margin-top:12px">Roles</div><div id="ar">${positionPicker(cache.positions)}</div>
+    <button class="btn block" id="addroles" style="margin-top:14px">Add selected roles</button>`);
+  bindPicker(d.querySelector('#ar'));
+  d.querySelector('#addroles').onclick = async (ev) => {
+    const ids = [...d.querySelectorAll('.opt input:checked')].map((c) => c.value);
+    if (!ids.length) return flash('Tick at least one role', 'bad');
+    const unitId = d.querySelector('#arplace')?.value || null;
+    const btn = ev.currentTarget; btn.disabled = true;
+    let done = 0, failed = 0, n = 0;
+    for (const m of people) for (const id of ids) {
+      btn.textContent = `Adding ${++n} of ${people.length * ids.length}…`;
+      try { await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/roles`, { method: 'POST', body: JSON.stringify({ positionId: id, unitId }) }); done++; }
+      catch { failed++; }
+    }
+    fresh(); closeDrawer(); msel.clear();
+    flash(failed ? `${done} added, ${failed} couldn’t be added (they may already have it)` : done === 1 ? 'Role added' : `${done} roles added`, failed ? 'bad' : 'ok');
+    render();
+  };
 }
-async function reopen(id) {
-  await render();
-  const members = await load('members');
-  memberDrawer(members.find((x) => x.membershipId === id));
+
+// ------------------------------------------------------------ Members: several at once
+const msel = new Set();
+function bindBulk(members) {
+  const bar = document.getElementById('mbulk');
+  if (!bar) return;
+  const people = () => members.filter((m) => msel.has(m.membershipId));
+  const sync = () => {
+    const n = msel.size;
+    bar.hidden = !n;
+    bar.querySelector('.bn').textContent = `${n} selected`;
+    const all = document.getElementById('mselall');
+    const boxes = [...document.querySelectorAll('.msel')];
+    if (all) { all.checked = boxes.length > 0 && boxes.every((c) => c.checked); all.indeterminate = !all.checked && boxes.some((c) => c.checked); }
+  };
+  for (const c of document.querySelectorAll('.msel')) c.onchange = () => { c.checked ? msel.add(c.value) : msel.delete(c.value); sync(); };
+  const all = document.getElementById('mselall');
+  if (all) all.onchange = () => { for (const c of document.querySelectorAll('.msel')) { c.checked = all.checked; all.checked ? msel.add(c.value) : msel.delete(c.value); } sync(); };
+  bar.querySelector('#bclear').onclick = () => { msel.clear(); document.querySelectorAll('.msel').forEach((c) => { c.checked = false; }); sync(); };
+  bar.querySelector('#bremind').onclick = async (ev) => {
+    const ps = people().filter((m) => m.status === 'active');
+    if (!ps.length) return flash('Reminders go to people who’ve accepted. Invitations can’t be reminded yet.', 'bad');
+    if (!(await confirmBox(`Send ${ps.length} reminder${ps.length === 1 ? '' : 's'}?`, 'Each person gets a reminder listing what they still need for their roles here.', 'Send'))) return;
+    const b = ev.currentTarget; b.disabled = true; let ok = 0;
+    for (const [i, m] of ps.entries()) {
+      b.textContent = `Sending ${i + 1} of ${ps.length}…`;
+      try { await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/remind`, { method: 'POST', body: '{}' }); ok++; } catch {}
+    }
+    flash(`${ok} reminder${ok === 1 ? '' : 's'} sent`); b.disabled = false; b.textContent = 'Send reminder';
+  };
+  bar.querySelector('#brole').onclick = () => {
+    const ps = people().filter((m) => m.status === 'active');
+    if (!ps.length) return flash('Choose people who’ve accepted their invitation', 'bad');
+    addRoleForm(ps);
+  };
+  bar.querySelector('#bend').onclick = () => {
+    const ps = people().filter((m) => m.status === 'active');
+    const names = [...new Set(ps.flatMap((m) => m.roles.filter((r) => !r.ended).map((r) => r.positionName)))].sort();
+    if (!names.length) return flash('No roles to end for the people selected', 'bad');
+    const d = modal(`<h2>End a role</h2><p class="muted small">Which role should end today for the ${ps.length} ${ps.length === 1 ? 'person' : 'people'} selected? Only those who hold it are affected.</p>
+      <div class="picklist">${names.map((n) => { const k = ps.filter((m) => m.roles.some((r) => !r.ended && r.positionName === n)).length; return `<label class="opt"><input type="radio" name="er" value="${esc(n)}"><div class="grow"><div class="title">${esc(n)}</div><div class="meta">${k} ${k === 1 ? 'person' : 'people'}</div></div></label>`; }).join('')}</div>
+      <button class="btn danger block" id="erok" style="margin-top:14px">End role</button>`);
+    d.querySelector('#erok').onclick = async (ev) => {
+      const n = d.querySelector('input[name=er]:checked')?.value;
+      if (!n) return flash('Choose a role', 'bad');
+      const appts = ps.flatMap((m) => m.roles.filter((r) => !r.ended && r.positionName === n).map((r) => r.appointmentId));
+      const b = ev.currentTarget; b.disabled = true; let ok = 0;
+      for (const [i, id] of appts.entries()) { b.textContent = `Ending ${i + 1} of ${appts.length}…`; try { await api(`/org/${encodeURIComponent(orgId)}/appointments/${id}/end`, { method: 'POST', body: '{}' }); ok++; } catch {} }
+      fresh(); closeDrawer(); msel.clear(); flash(`${n} ended for ${ok} ${ok === 1 ? 'person' : 'people'}`); render();
+    };
+  };
+  bar.querySelector('#bremove')?.addEventListener('click', async (ev) => {
+    const ps = people();
+    if (!(await confirmBox(`Remove ${ps.length} ${ps.length === 1 ? 'person' : 'people'}?`, 'Their roles end today (invitations are cancelled). You keep what you’ve already reviewed for 7 years. Remember to de-link anyone with a Blue Card in the Blue Card Organisation Portal.', 'Remove', true))) return;
+    const b = ev.currentTarget; b.disabled = true; let ok = 0;
+    for (const [i, m] of ps.entries()) { b.textContent = `Removing ${i + 1} of ${ps.length}…`; try { await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/end`, { method: 'POST', body: '{}' }); ok++; } catch {} }
+    fresh(); msel.clear(); flash(`${ok} removed`); render();
+  });
+  sync();
 }
 
 // ------------------------------------------------------------ approvals
@@ -985,7 +1212,7 @@ function bindApproval(card, ap) {
   function showNote() {
     nb.hidden = false; const input = nb.querySelector('.note'); input.focus();
     btns.innerHTML = `<button class="btn ghost" data-c="1">Cancel</button><button class="btn danger" data-c="2">Confirm not approved</button>`;
-    btns.querySelector('[data-c="1"]').onclick = () => { drawApprovals(ap); };
+    btns.querySelector('[data-c="1"]').onclick = () => { render(); };
     btns.querySelector('[data-c="2"]').onclick = () => {
       if (!input.value.trim()) { input.focus(); return flash('Please add a short note so they can fix it', 'bad'); }
       decide('rejected', input.value.trim());
@@ -1010,7 +1237,15 @@ function drawReports() {
   const held = options.qualTypes.filter((q) => q.held > 0), other = options.qualTypes.filter((q) => q.held === 0);
   const formerCount = options.people.filter((p) => p.status === 'ended').length;
   document.querySelector('main').innerHTML = `
-    <div class="page-head"><h1>Reports</h1><span class="muted small">Choose staff and qualifications, then download a PDF with a summary and copies of the evidence.</span></div>
+    <div class="page-head"><h1>Reports</h1></div>
+    <section class="glass panel audit-box ${new URLSearchParams(location.hash.split('?')[1] || '').get('audit') ? 'pulse' : ''}" id="auditbox">
+      <div class="audit-top"><div class="grow"><h2 style="margin:0">Compliance report</h2>
+        <p class="small muted" style="margin:4px 0 0">Everyone’s compliance as of right now, by role and by person, with your Blue Card register. Ready for a council, insurer or Blue Card audit. Dated and recorded with your name.</p></div>
+        <div class="audit-btns"><button class="btn" id="auditgo">Open report</button><button class="btn ghost" id="auditcsv">Spreadsheet</button></div></div>
+      ${isOrgAdmin() ? `<label class="toggle" style="margin-top:12px"><input type="checkbox" id="monthly"> Email me this report on the 1st of each month</label><div class="small muted" id="monthlynote"></div>` : ''}
+    </section>
+    <h2 class="sect">Evidence pack</h2>
+    <p class="small muted" style="margin:-4px 0 10px">Choose staff and qualifications, then download a PDF with a summary and copies of the evidence.</p>
     <div class="tools" style="margin-top:0">
       <span class="small muted" style="align-self:center">Quick start:</span>
       <button class="chip" data-preset="bluecard">All Blue Cards</button>
@@ -1050,6 +1285,19 @@ function drawReports() {
     <p class="small muted" style="margin-top:14px">Every report is recorded with who created it and when. Reports contain personal information: store and share them securely.
       Former members’ records are kept for 7 years after they leave.</p>`;
   drawPeople(); bind(); summary();
+  document.getElementById('auditgo').onclick = auditReport;
+  document.getElementById('auditcsv').onclick = async () => exportMembers(await load('members'));
+  const mo = document.getElementById('monthly');
+  if (mo) {
+    api(`/org/${encodeURIComponent(orgId)}/notifications`).then((r) => r.json()).then((n) => {
+      mo.checked = !!n.monthlyReport;
+      if (!n.emailReady) document.getElementById('monthlynote').textContent = 'Email isn’t switched on yet, so for now it arrives in Notifications.';
+    }).catch(() => {});
+    mo.onchange = async () => {
+      try { await api(`/org/${encodeURIComponent(orgId)}/monthly-report`, { method: 'POST', body: JSON.stringify({ on: mo.checked }) }); flash(mo.checked ? 'Monthly report on' : 'Monthly report off'); }
+      catch (e) { mo.checked = !mo.checked; flash(e.message, 'bad'); }
+    };
+  }
 }
 function qualRow(q) {
   return `<label class="opt"><input type="checkbox" data-q="${esc(q.id)}" ${sel.quals.has(q.id) ? 'checked' : ''}>
