@@ -1,7 +1,7 @@
 // SportsVIA Passport offline support. Always tries the network first, so updates show
 // straight away; if there's no signal, uses the last copy of the app and your passport.
 // The live Digital ID code is never cached: it needs signal to be a real check.
-const SHELL = 'sv-shell';
+const SHELL = 'sv-shell'; // v2
 const DATA = 'sv-data';
 const SHELL_FILES = ['/', '/index.html', '/app.js', '/app.css', '/qr.js', '/viewer.js', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
 
@@ -12,7 +12,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 async function networkFirst(req, cacheName, mark) {
   try {
-    const res = await fetch(req);
+    const res = await fetch(req, { cache: 'no-cache' }); // always check for a newer copy, skipping the browser's own cache
     if (res.ok) {
       const copy = res.clone();
       const headers = new Headers(copy.headers);
