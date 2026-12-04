@@ -536,3 +536,28 @@ a.avatar-link:active { transform: scale(0.95); }
 .me-contact svg { flex: none; opacity: 0.8; }
 .readonly-val { margin-top: 6px; padding: 12px 14px; border-radius: 14px; background: rgba(var(--tint), 0.05); border: 1.5px dashed var(--line); color: var(--muted); font-size: 15px; }
 .me-card[hidden] { display: none; }
+
+/* Home: (i) on the status circle, and its colour key */
+.orb-wrap { position: relative; width: 236px; margin-left: auto; margin-right: auto; }
+.orb-info { position: absolute; top: 6px; right: -2px; z-index: 2; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center;
+  background: var(--glass-strong); border: 1px solid var(--line); color: var(--text); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.orb-info:active { transform: scale(0.94); }
+.orb-key { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.orb-key li { display: flex; gap: 12px; align-items: flex-start; }
+.orb-key b { font-size: 14px; }
+.orb-key p { margin: 2px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.orb-dot { flex: none; width: 34px; height: 34px; }
+.orb-dot .orb { width: 34px; height: 34px; padding: 0; border-radius: 50%; box-shadow: inset 0 -4px 8px rgba(0,0,0,0.2), inset 0 3px 6px rgba(255,255,255,0.5); }
+
+/* Me: room to breathe */
+.me-page .card { margin-top: 16px; padding: 18px; }
+.me-page .card h2 { margin-bottom: 12px; }
+.me-page .me-label { margin: 28px 6px 0; }
+.me-page .portal-btn { margin-top: 10px; }
+.me-page .portal-btn + .portal-btn { margin-top: 12px; }
+.me-page #portalbtn:empty { display: none; }
+.me-page > .card:first-child { margin-top: 4px; }
+.me-page .role-badges { margin-top: 12px; }
+.me-page .me-contact { margin-top: 6px; }
+.switch-row .title { font-size: 15px; font-weight: 700; }
+.switch-row .meta { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }

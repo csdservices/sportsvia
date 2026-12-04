@@ -34,6 +34,7 @@ async function api(path, opts = {}) {
 const go = (hash) => { if (location.hash !== hash) location.hash = hash; else render(); };
 
 const I = {
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
@@ -265,6 +266,26 @@ function toast(text, tone = 'ok') {
   document.body.appendChild(t);
   setTimeout(() => t.classList.add('out'), 2800);
   setTimeout(() => t.remove(), 3300);
+}
+// What the status colours mean (the (i) on the Home circle)
+function orbInfoSheet() {
+  const rows = [
+    ['ok', 'check', 'Green · Compliant', 'Everything your roles need is current, checked by SportsVIA and approved by your organisation. You’re good to go.'],
+    ['warn', 'bang', 'Amber · Partly compliant or renew soon', 'You’re fine for some roles but not others, or something expires soon. Renew it before it runs out.'],
+    ['bad', 'x', 'Red · Non-compliant', 'Something is missing, expired or wasn’t accepted. Open your qualifications to see what to fix.'],
+    ['info', 'clock', 'Purple · Being checked', 'You’ve done your part. It’s waiting on SportsVIA or your organisation to check or approve it, so there’s nothing for you to do.'],
+    ['none', 'plus', 'Grey · Get started', 'You haven’t added anything yet. Tap the circle to add your first qualification.'],
+  ];
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-backdrop';
+  wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="oi-t">
+    <h2 id="oi-t">What the colours mean</h2>
+    <p class="muted" style="margin-bottom:6px">The circle on Home shows your status at a glance.</p>
+    <ul class="orb-key">${rows.map(([tone, ic, t, d]) => `<li><span class="orb-dot tone-${tone}"><span class="orb">${icon(ic, 16, 3)}</span></span><div><b>${t}</b><p>${d}</p></div></li>`).join('')}</ul>
+    <button class="btn block" data-close style="margin-top:14px">Got it</button></div>`;
+  const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
+  wrap.onclick = (e) => { if (e.target === wrap || e.target.closest('[data-close]')) close(); };
+  document.body.appendChild(wrap);
 }
 // Light or dark look, remembered on this device
 function setTheme(t) {
@@ -563,7 +584,7 @@ function viewHome() {
     ${offlineNote()}
     ${s.invitations.map(invitationCard).join('')}
     <div class="tone-${o.tone}">
-      <div class="orb-wrap"><a class="orb-ring orb-link" href="${s.records.length ? '#/quals' : '#/add'}" aria-label="${s.records.length ? 'See all my qualifications' : 'Add your first qualification'}"><div class="orb" role="status">
+      <div class="orb-wrap"><button type="button" class="orb-info" id="orbinfo" aria-label="What the colours mean">${icon('info', 18, 2.4)}</button><a class="orb-ring orb-link" href="${s.records.length ? '#/quals' : '#/add'}" aria-label="${s.records.length ? 'See all my qualifications' : 'Add your first qualification'}"><div class="orb" role="status">
         ${icon(o.icon, 50, 2.8)}<div class="word">${esc(o.word)}</div><div class="sub">${esc(o.sub)}</div>${s.records.length ? '<div class="orb-more">Tap for details</div>' : ''}</div></a></div>
     </div>
     <p class="orb-caption">${caption}</p>
@@ -580,6 +601,7 @@ function viewHome() {
   `, { tone: o.tone });
   bindInstallCard();
   bindInvitations();
+  document.getElementById('orbinfo')?.addEventListener('click', orbInfoSheet);
 }
 const ROLE_PILL = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['ok', 'Compliant'], not_cleared: ['bad', 'Non-compliant'] };
 // A role only waiting on the organisation or SportsVIA isn't shown as red: there's nothing to fix
@@ -1144,6 +1166,7 @@ function viewProfile() {
   const p = me.person;
   show(`
     <div class="topbar"><h1 style="text-align:left;font-size:24px;font-weight:800">Me</h1></div>
+    <div class="me-page">
     <section class="glass card me-card" id="details"><span class="avatar" style="width:58px;height:58px;font-size:20px">${initials(p)}</span>
       <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
         <div class="me-contact">${icon('mail', 14, 2.2)}<span>${esc(p.email)}</span></div>
@@ -1159,7 +1182,7 @@ function viewProfile() {
       <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your mobile number so they can contact you.</p>
       <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
     </form>
-    ${p.isAdmin || p.adminStep ? `<div class="label" style="margin:18px 4px 0">SportsVIA staff</div>
+    ${p.isAdmin || p.adminStep ? `<div class="label me-label">SportsVIA staff</div>
       <a class="portal-btn god" href="#/admin"><span class="portal-ic god-ic">SV</span>
         <div class="grow"><div class="t">Control Centre</div><div class="s">${p.adminStep ? 'Enter your two-step code to open it' : 'Verification queue, Blue Card notices, organisations'}</div></div>${icon('chev', 20)}</a>` : ''}
     <div id="portalbtn"></div>
@@ -1183,7 +1206,7 @@ function viewProfile() {
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
-    <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p>`);
+    <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p></div>`);
   document.getElementById('readnotice').onclick = () => dataNoticeSheet();
   document.getElementById('darksw').onchange = (e) => setTheme(e.target.checked ? 'dark' : 'light');
   document.getElementById('getapp')?.addEventListener('click', installSheet);
@@ -1224,7 +1247,7 @@ function viewProfile() {
     if (o.length && pb) {
       const ROLE = { owner: 'Owner', admin: 'Admin', approver: 'Approver' };
       const ini = (n) => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-      pb.innerHTML = `${o.length > 1 || me.person.isAdmin || me.person.adminStep ? `<div class="label" style="margin:18px 4px 0">Organisation portal${o.length > 1 ? 's' : ''}</div>` : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
+      pb.innerHTML = `${o.length > 1 || me.person.isAdmin || me.person.adminStep ? `<div class="label me-label">Organisation portal${o.length > 1 ? 's' : ''}</div>` : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
         ${x.logoUrl ? `<img src="${esc(x.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic org-ini" style="${x.accent ? `background:${esc(x.accent)};color:#0b1a10` : ''}">${esc(ini(x.name))}</span>`}
         <div class="grow"><div class="t">${o.length > 1 ? esc(x.name) : 'Open organisation portal'}</div><div class="s">${o.length > 1 ? `${esc(ROLE[x.role] || '')}${x.scopeName ? ` · ${esc(x.scopeName)}` : ''} · open the portal` : `${esc(x.scopeName ? `${x.name} › ${x.scopeName}` : x.name)} · members, approvals and reports`}</div></div>${icon('chev', 20)}</a>`).join('');
     }

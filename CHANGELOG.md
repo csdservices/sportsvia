@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.19.2 · 4 December 2026
+- **Home**: a small (i) on the top right of the status circle opens "What the colours mean": green (compliant), amber (partly compliant or renew soon), red (non-compliant), purple (being checked, nothing for you to do) and grey (get started).
+- **Me**: more breathing room. Sections are spaced further apart, cards have a little more padding, and the settings switches have a clear title with smaller grey text underneath.
+
 ## v0.19.1 · 4 December 2026
 - **Me**: your email and mobile now sit in the top card with an **Edit** button. Editing swaps that card for the form in place (first name, last name, mobile; email shown as read-only, since it's how you sign in). The separate "Your details" section is gone.
 
