@@ -3,7 +3,7 @@
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard, ruleQualIds, ruleLabel } from './data.js';
-import { reportOptions, buildReport } from './report.js';
+import { reportOptions, buildReport, buildComplianceReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder } from './reminders.js';
@@ -984,7 +984,8 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ id }, 201);
   }
 
-  if (p === '/members' && m === 'GET') {
+  // Everyone in the organisation (or the admin's part) with their compliance for each role
+  const buildMembersList = async () => {
     const inScope = await scopeSet();
     const mems = (await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id, pe.phone FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
       WHERE m.org_id = ? AND m.status IN ('invited','active') ORDER BY pe.family_name, m.email`, orgId)).filter((x) => !inScope || inScope.has(x.id));
@@ -1010,12 +1011,13 @@ async function orgApi(request, env, person, orgId, p) {
         records: records.filter((r) => ev.visible.has(r.qual_type_id)).map((r) => ({
           id: r.id, qualTypeId: r.qual_type_id, name: catalogue[r.qual_type_id]?.name, sportsviaStatus: r.status,
           orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date, source: r.source, kind: catalogue[r.qual_type_id]?.kind,
-          provider: r.provider, licenceNumber: r.licence_number,
+          provider: r.provider, licenceNumber: r.licence_number, validityCheckedAt: r.validity_checked_at || null,
         })),
       });
     }
-    return json(out);
-  }
+    return out;
+  };
+  if (p === '/members' && m === 'GET') return json(await buildMembersList());
 
   if ((match = p.match(/^\/members\/([^/]+)\/roles$/)) && m === 'POST') {
     needManage();
@@ -1399,10 +1401,18 @@ async function orgApi(request, env, person, orgId, p) {
     await audit(db, person.id, 'org_monthly_report', 'organisation', orgId, { on: !!body.on });
     return json({ ok: true });
   }
-  // A compliance (audit) report was produced: record who and when
+  // Compliance (audit) report as a PDF, recorded with who made it
   if (p === '/audit-report' && m === 'POST') {
-    await audit(db, person.id, 'audit_report', 'organisation', orgId, {});
-    return json({ ok: true, by: `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email, at: new Date().toISOString() });
+    const members = await buildMembersList();
+    const by = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;
+    const scopeName = link.unit_id ? unitPath(units, link.unit_id) : null;
+    const bytes = await buildComplianceReport({ org, scopeName, generatedBy: by, members, today });
+    await audit(db, person.id, 'audit_report', 'organisation', orgId, { people: members.length });
+    const file = `${org.name} - Compliance report - ${today}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ');
+    return new Response(bytes, { headers: {
+      'content-type': 'application/pdf', 'cache-control': 'private, no-store',
+      'content-disposition': `attachment; filename="${file.replace(/[^\x20-\x7e]/g, '-')}"; filename*=UTF-8''${encodeURIComponent(file)}`,
+    } });
   }
   if (p === '/notifications' && m === 'POST') {
     needOrgAdmin();

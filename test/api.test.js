@@ -1245,8 +1245,12 @@ test('monthly compliance report: owners switch it on, it goes out on the 1st onc
 });
 
 test('producing the compliance report is recorded, and members show when they joined', async () => {
-  const r = await (await post('/api/org/gsa/audit-report', approver, {})).json();
-  assert.ok(r.by && r.at);
+  const res = await post('/api/org/gsa/audit-report', approver, {});
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+  assert.match(res.headers.get('content-disposition'), /Compliance report/);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  assert.equal(new TextDecoder().decode(bytes.slice(0, 5)), '%PDF-');
   assert.ok(env.DB._raw.prepare("SELECT 1 FROM audit_log WHERE action = 'audit_report'").get());
   const members = await get('/api/org/gsa/members', owner);
   const active = members.find((m) => m.status === 'active');

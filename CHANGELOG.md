@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.15.1 · 4 December 2026
+- **The compliance report now downloads as a PDF.** It used to open as a printable page in a new tab, which phones and the installed app often blocked. SportsVIA now builds the PDF itself: a summary, compliance by role, each person's required qualifications and the Blue Card register, with page numbers. It's recorded with who made it.
+
 ## v0.15.0 · 4 December 2026
 The organisation portal is easier to run day to day.
 - **To-do list on Overview**: one list of what needs doing, most urgent first. It covers suspended or cancelled Blue Cards, approvals, Blue Cards to link, people who aren't compliant, qualifications expiring in 30 days, invitations not accepted after a week, and a missing address. Each line has its own button (Review, Remind, Open, Blue Cards).

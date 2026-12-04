@@ -412,85 +412,19 @@ function bindTodo(members) {
 }
 
 // ------------------------------------------------------------ audit-ready compliance report
-// A dated report to print or save as a PDF (for councils, insurers, Blue Card audits), plus the spreadsheet version.
+// A dated PDF (for councils, insurers, Blue Card audits), built by SportsVIA and recorded with who made it.
 async function auditReport() {
-  const w = window.open('', '_blank');
-  if (!w) return flash('Allow pop-ups for this site to open the report', 'bad');
-  w.document.write('<p style="font-family:sans-serif;padding:24px">Preparing your report…</p>');
+  const btn = document.getElementById('auditgo'), out = document.getElementById('auditout');
+  btn.disabled = true; btn.textContent = 'Building PDF…'; out.innerHTML = '';
   try {
-    const [members, bc, log] = await Promise.all([load('members'), load('bluecard').catch(() => null), api(`/org/${encodeURIComponent(orgId)}/audit-report`, { method: 'POST', body: '{}' }).then((r) => r.json())]);
-    w.document.open(); w.document.write(auditHtml(members, bc, log)); w.document.close();
-  } catch (e) { w.document.body.innerHTML = `<p style="font-family:sans-serif;padding:24px;color:#b00">${esc(e.message)}</p>`; }
-}
-function auditHtml(members, bc, log) {
-  const o = currentOrg();
-  const active = members.filter((m) => m.status === 'active');
-  const withRoles = active.filter((m) => m.roles.some((r) => !r.ended));
-  const comp = orgCompliance(members);
-  const compliantN = withRoles.filter((m) => ['cleared', 'cleared_due_soon'].includes(m.overall)).length;
-  const when = new Date(log.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', dateStyle: 'long', timeStyle: 'short' });
-  const tone = { ok: '#1f7a3d', warn: '#9a6400', bad: '#b42318', info: '#4b49a8', none: '#555' };
-  const word = (q) => (q.blueCard?.notice ? `Blue Card ${q.blueCard.notice.kind}` : q.pendingWith === 'link' ? 'approved, not linked in the Blue Card portal' : REQ_STATUS(q));
-  const qTone = (q) => ['met', 'manual_check'].includes(q.result) ? 'ok' : ['expiring', 'grace', 'provisional', 'due_after_start'].includes(q.result) && !q.blocks ? 'warn' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info' : 'bad';
-  // By role and place
-  const groups = new Map();
-  for (const m of withRoles) for (const r of m.roles.filter((x) => !x.ended)) {
-    const k = `${r.positionName}${r.place ? ` · ${r.place}` : ''}`;
-    if (!groups.has(k)) groups.set(k, { n: 0, ok: 0 });
-    const g = groups.get(k); g.n++; if (r.status !== 'not_cleared') g.ok++;
-  }
-  const rows = withRoles.sort((a, b) => (a.name || '').localeCompare(b.name || '')).map((m) => {
-    const reqs = new Map();
-    for (const r of m.roles.filter((x) => !x.ended)) for (const q of r.requirements.filter((x) => x.level === 'mandatory')) if (!reqs.has(q.label)) reqs.set(q.label, q);
-    const [t, l] = memberPill(m);
-    return `<tr><td><b>${esc(m.name)}</b><br><span class="m">${esc(m.publicId || '')}</span></td>
-      <td>${esc(m.roles.filter((r) => !r.ended).map((r) => r.positionName + (r.place ? ` (${r.place})` : '')).join(', '))}</td>
-      <td><span class="p" style="color:${tone[t]}">${esc(l)}</span></td>
-      <td>${[...reqs.values()].map((q) => `<div class="rq"><span class="d" style="background:${tone[qTone(q)]}"></span>${esc(q.label)}: ${esc(word(q))}${q.expires ? `, ${q.result === 'expired' ? 'expired' : 'expires'} ${dmy(q.expires)}` : ''}</div>`).join('')}</td></tr>`;
-  }).join('');
-  const cards = (bc?.people || []).filter((x) => x.card);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(o.name)} compliance report ${new Date(log.at).toISOString().slice(0, 10)}</title>
-<style>
-  @page { size: A4; margin: 14mm; }
-  body { font: 12px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #111; margin: 0; padding: 24px; max-width: 1000px; }
-  h1 { font-size: 22px; margin: 0; } h2 { font-size: 15px; margin: 22px 0 8px; border-bottom: 2px solid #111; padding-bottom: 4px; }
-  .top { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
-  .m { color: #555; font-size: 11px; } .p { font-weight: 700; }
-  .sum { display: flex; gap: 10px; margin: 16px 0; flex-wrap: wrap; } .sum div { border: 1px solid #ccc; border-radius: 8px; padding: 10px 14px; min-width: 120px; }
-  .sum b { display: block; font-size: 20px; }
-  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #ddd; }
-  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #444; background: #f4f4f4; }
-  tr { page-break-inside: avoid; } .rq { white-space: nowrap; } .d { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-  .foot { margin-top: 24px; color: #444; font-size: 11px; border-top: 1px solid #ccc; padding-top: 10px; }
-  .bar { position: sticky; top: 0; background: #fff; padding: 8px 0 12px; display: flex; gap: 8px; } .bar button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #111; background: #111; color: #fff; cursor: pointer; }
-  .bar button.g { background: #fff; color: #111; }
-  @media print { .bar { display: none; } body { padding: 0; } }
-  @media (max-width: 640px) { body { padding: 14px; } .rq { white-space: normal; } td:nth-child(2), th:nth-child(2) { display: none; } }
-</style></head><body>
-<div class="bar"><button onclick="print()">Print or save as PDF</button><button class="g" onclick="close()">Close</button></div>
-<div class="top"><div><h1>${esc(o.name)}</h1><div>Compliance report${o.scopeName ? ` · ${esc(o.scopeName)}` : ''}</div></div>
-  <div class="m" style="text-align:right">Generated ${esc(when)} (Brisbane)<br>by ${esc(log.by)}<br>via SportsVIA</div></div>
-<div class="sum">
-  <div><b style="color:${tone[comp.tone]}">${esc(comp.word)}</b>Overall</div>
-  <div><b>${compliantN} of ${withRoles.length}</b>people compliant${comp.pct !== null ? ` (${comp.pct}%)` : ''}</div>
-  <div><b>${expiryItems(members).filter((x) => x.days < 0).length}</b>expired qualifications</div>
-  <div><b>${expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length}</b>expiring in 30 days</div>
-  <div><b>${members.filter((m) => m.status === 'invited').length}</b>invitations not accepted</div>
-</div>
-<h2>By role</h2>
-<table><thead><tr><th>Role</th><th>People</th><th>Compliant</th></tr></thead><tbody>
-${[...groups.entries()].sort().map(([k, g]) => `<tr><td>${esc(k)}</td><td>${g.n}</td><td style="color:${g.ok === g.n ? tone.ok : tone.bad}"><b>${g.ok} of ${g.n}</b></td></tr>`).join('') || '<tr><td colspan="3">No one holds a role yet.</td></tr>'}
-</tbody></table>
-<h2>People</h2>
-<table><thead><tr><th>Name</th><th>Roles</th><th>Status</th><th>Required qualifications</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No one holds a role yet.</td></tr>'}</tbody></table>
-${cards.length ? `<h2>Blue Card register (Queensland)</h2>
-<table><thead><tr><th>Name</th><th>Card number</th><th>Expires</th><th>Linked in BCS portal</th><th>Checked on BCS validity checker</th></tr></thead><tbody>
-${cards.map((x) => `<tr><td>${esc(x.name)}${x.notice ? `<br><b style="color:#b42318">${esc(x.notice.kind)} · notice ${esc(dmy(x.notice.noticeDate))}</b>` : ''}</td><td>${esc(x.card.number || '—')}</td><td>${esc(dmy(x.card.expiryDate))}</td>
-  <td>${x.linkedOn ? esc(dmy(x.linkedOn)) : '<b style="color:#b42318">Not linked</b>'}</td><td>${x.card.validityCheckedAt ? esc(dmy(x.card.validityCheckedAt)) : '—'}</td></tr>`).join('')}
-</tbody></table>` : ''}
-<div class="foot">A qualification counts once SportsVIA has verified the document and ${esc(o.name)} has approved it. Statuses are as at the time this report was generated.
-Each person is responsible for the accuracy of the information they provide. This report contains personal information: store and share it securely.</div>
-</body></html>`;
+    const res = await api(`/org/${encodeURIComponent(orgId)}/audit-report`, { method: 'POST', body: '{}' });
+    const blob = await res.blob();
+    const name = decodeURIComponent((res.headers.get('content-disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || 'Compliance report.pdf');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    out.innerHTML = `<div class="notice" style="margin-top:12px">Your report has downloaded. <a href="${url}" download="${esc(name)}">Download again</a> · <a href="${url}" target="_blank" rel="noopener">Open</a></div>`;
+  } catch (e) { out.innerHTML = `<div class="error" style="margin-top:12px">${esc(e.message)}</div>`; }
+  btn.disabled = false; btn.textContent = 'Download PDF';
 }
 
 // ------------------------------------------------------------ spreadsheets (CSV, opens in Excel / Google Sheets)
@@ -1240,8 +1174,9 @@ function drawReports() {
     <div class="page-head"><h1>Reports</h1></div>
     <section class="glass panel audit-box ${new URLSearchParams(location.hash.split('?')[1] || '').get('audit') ? 'pulse' : ''}" id="auditbox">
       <div class="audit-top"><div class="grow"><h2 style="margin:0">Compliance report</h2>
-        <p class="small muted" style="margin:4px 0 0">Everyone’s compliance as of right now, by role and by person, with your Blue Card register. Ready for a council, insurer or Blue Card audit. Dated and recorded with your name.</p></div>
-        <div class="audit-btns"><button class="btn" id="auditgo">Open report</button><button class="btn ghost" id="auditcsv">Spreadsheet</button></div></div>
+        <p class="small muted" style="margin:4px 0 0">Everyone’s compliance as of right now, by role and by person, with your Blue Card register. A PDF ready for a council, insurer or Blue Card audit, dated and recorded with your name.</p></div>
+        <div class="audit-btns"><button class="btn" id="auditgo">Download PDF</button><button class="btn ghost" id="auditcsv">Spreadsheet</button></div></div>
+      <div id="auditout"></div>
       ${isOrgAdmin() ? `<label class="toggle" style="margin-top:12px"><input type="checkbox" id="monthly"> Email me this report on the 1st of each month</label><div class="small muted" id="monthlynote"></div>` : ''}
     </section>
     <h2 class="sect">Evidence pack</h2>
