@@ -838,7 +838,9 @@ function viewQuals() {
       <ul class="list">${[...desirable.values()].map((q) => `<li class="row">${dot('none')}<div class="grow"><div class="title">${esc(q.label)}</div>
         <div class="meta">Desirable for ${esc(q.roles.join(', '))} at ${esc(q.orgName)}</div></div>
         ${q.qualKind === 'training' || q.result === 'unavailable' ? '' : `<a class="act none" href="${addLink(q)}">Add</a>`}</li>`).join('')}</ul></section>` : ''}
-    ${s.records.length ? '' : `<div class="glass card center"><p>You haven’t added any qualifications yet.</p><a class="btn" href="#/add">Add your first</a></div>`}
+    ${s.records.length ? '' : `<div class="glass card center"><p style="margin-top:0">You haven’t added any qualifications yet.</p></div>`}
+    <a class="btn block add-qual" href="#/add">${icon('plus', 18, 2.8)} ${s.records.length ? 'Add a qualification' : 'Add your first qualification'}</a>
+    <p class="add-note">${icon('lock', 14, 2.2)}<span>Add all your qualifications here, so your passport is complete. Organisations only see the ones their roles need.</span></p>
   `);
   const qs = document.getElementById('qs');
   if (qs) qs.oninput = () => {

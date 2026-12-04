@@ -577,3 +577,8 @@ a.avatar-link:active { transform: scale(0.95); }
 
 /* Browsers with their own forced dark mode (e.g. Samsung Internet) leave sites alone that declare a dark scheme */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; } }
+
+/* My qualifications: add button and sharing note */
+.add-qual { margin-top: 18px; }
+.add-note { display: flex; gap: 8px; align-items: flex-start; margin: 12px 6px 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.add-note svg { flex: none; margin-top: 2px; }
