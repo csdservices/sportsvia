@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## v0.22.0 · 4 December 2026
+**The orb in the organisation portal**
+- **Overview** leads with the organisation's orb: its colour shows overall status, with the % compliant inside and the explanation beside it. An (i) opens "What the orb's colours mean", worded for organisations.
+- Small orbs replace the status pills and dots everywhere else: the menu, the To do list, Members (each person and each role), person pages and Role check.
+- The colours mean the same as on the passport: green compliant, amber partly compliant or due soon, red non-compliant, purple waiting on SportsVIA, grey nothing yet.
+
 ## v0.21.0 · 4 December 2026
 **Reaching people who don't have a passport yet**
 - **Invite links**: every invitation has its own secret link. After inviting someone, the portal shows it with Copy, Share, Text message and Email buttons, and a ready-written message. Opening an invited person (Members) shows it again. Spreadsheet invites can download everyone's links as a spreadsheet.

@@ -361,3 +361,42 @@ textarea { width: 100%; font: inherit; font-size: 13px; border-radius: 12px; pad
 .invlink-row { display: flex; gap: 8px; }
 .invlink-row input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: inherit; }
 .invlink-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+/* ---- The orb: SportsVIA's status symbol (same colours as the passport) ---- */
+.orb3 { --s: 22px; width: var(--s); height: var(--s); border-radius: 50%; flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; vertical-align: middle;
+  box-shadow: inset 0 calc(var(--s) * -0.06) calc(var(--s) * 0.14) rgba(0,0,0,0.22), inset 0 calc(var(--s) * 0.04) calc(var(--s) * 0.09) rgba(255,255,255,0.55); }
+.orb3.t-ok { background: radial-gradient(circle at 35% 28%, #f2ffc2 0, #c8f55a 38%, #86c421 100%); color: #0b1a10; }
+.orb3.t-warn { background: radial-gradient(circle at 35% 28%, #fff1c9 0, #ffc24d 40%, #e39a17 100%); color: #2e1e00; }
+.orb3.t-bad { background: radial-gradient(circle at 35% 28%, #ffd0ca 0, #ff6b5e 40%, #d9362b 100%); color: #2a0400; }
+.orb3.t-info { background: radial-gradient(circle at 35% 28%, #f0efff 0, #b8b6f5 42%, #7d7ae0 100%); color: #14142b; }
+.orb3.t-none { background: radial-gradient(circle at 35% 28%, #ffffff 0, #d7e2da 45%, #9fb2a6 100%); color: #0b1a10; }
+.orb-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+.orb-label.t-ok { color: #d6ff7a; } .orb-label.t-warn { color: #ffd27a; } .orb-label.t-bad { color: #ffb3aa; } .orb-label.t-info { color: #cfcdfb; } .orb-label.t-none { color: var(--muted); }
+.orb-chip { background: rgba(255,255,255,0.08) !important; color: var(--text) !important; }
+.rc-role { display: flex; gap: 10px; align-items: flex-start; }
+.rc-role .orb3 { margin-top: 2px; }
+.todo-row > .orb3 { flex: none; }
+
+/* Overview: the organisation's orb */
+.orb-hero { display: flex; align-items: center; gap: 28px; padding: 22px 26px; margin-bottom: 16px; }
+.orb-hero-orb { position: relative; flex: none; padding: 10px; border-radius: 50%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16); }
+.orb3.big { gap: 2px; box-shadow: inset 0 -12px 30px rgba(0,0,0,0.22), inset 0 8px 20px rgba(255,255,255,0.55), 0 20px 60px var(--glow, rgba(184,242,58,0.25)); }
+.orb3.big.t-bad { --glow: rgba(255,90,78,0.3); } .orb3.big.t-info { --glow: rgba(184,182,245,0.3); } .orb3.big.t-none { --glow: rgba(255,255,255,0.08); } .orb3.big.t-warn { --glow: rgba(255,194,77,0.25); }
+.ob-word { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; margin-top: 4px; }
+.ob-sub { font-size: 12px; font-weight: 800; opacity: 0.8; }
+.ob-title { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+.orb-hero.t-bad .ob-title { color: #ffb3aa; } .orb-hero.t-ok .ob-title { color: #d6ff7a; } .orb-hero.t-info .ob-title { color: #cfcdfb; }
+.ob-text { margin-top: 6px; color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 560px; }
+.orb-i { position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; padding: 0; cursor: pointer;
+  background: rgba(20,35,26,0.85); border: 1px solid rgba(255,255,255,0.25); color: #fff; }
+.orb-i::before { content: ''; position: absolute; inset: -8px; }
+.orb-key { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 14px; }
+.orb-key li { display: flex; gap: 12px; align-items: flex-start; }
+.orb-key b { font-size: 14px; } .orb-key p { margin: 2px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+@media (max-width: 720px) {
+  .orb-hero { flex-direction: column; text-align: center; gap: 14px; padding: 18px; }
+  .orb3.big { --s: 132px !important; }
+  .ob-word { font-size: 28px; }
+  .ob-title { font-size: 22px; }
+}
+.c-roles .orb3 { margin-right: 6px; vertical-align: -2px; }

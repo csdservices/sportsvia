@@ -76,7 +76,7 @@ function shell(content, active) {
     <aside class="glass side" aria-label="Organisation menu">
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
         <div><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
-      ${comp ? `<a href="#/overview" class="comp-chip ${comp.tone}">${comp.tone === 'ok' ? check : comp.tone === 'bad' ? '!' : comp.tone === 'info' ? '⧗' : ''} ${esc(comp.word)}</a>` : ''}
+      ${comp ? `<a href="#/overview" class="comp-chip orb-chip ${comp.tone}">${orb(comp.tone, 22)} ${esc(comp.word)}</a>` : ''}
       <nav class="navlist" aria-label="Sections">${nav.filter(([id]) => id !== 'settings' || isOrgAdmin()).map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${id === 'approvals' && cache.approvals?.waiting.length ? `<span class="badge-n">${cache.approvals.waiting.length}</span>` : ''}${id === 'inbox' ? '<span class="badge-n" id="inboxn" hidden></span>' : ''}</a>`).join('')}
 </nav>
       ${o.support ? `<a class="exit-org" href="/admin/#/org?id=${encodeURIComponent(o.id)}"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit support view</b><small>Back to the Control Centre</small></span></a>`
@@ -176,7 +176,24 @@ const ICON = {
   exit: '<path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>', bang: '<path d="M12 6v8M12 18h.01"/>', i: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 };
+// The orb: SportsVIA's status symbol, the same as on the passport. Green compliant, amber partly / due soon,
+// red non-compliant, purple waiting on SportsVIA, grey nothing yet.
+const ORB_IC = { ok: 'ok', warn: 'bang', bad: 'x', info: 'clock', none: 'dots' };
+const orb = (tone, size = 22) => `<span class="orb3 t-${tone}" style="--s:${size}px" aria-hidden="true">${svg(ORB_IC[tone] || 'dots', Math.max(10, Math.round(size * 0.52)), size < 30 ? 3.4 : 3)}</span>`;
+const orbLabel = (tone, label) => `<span class="orb-label t-${tone}">${orb(tone, 18)}<span>${esc(label)}</span></span>`;
+function orbInfo() {
+  const rows = [
+    ['ok', 'Green · Compliant', 'Everyone holding a role has everything it needs: checked by SportsVIA and approved by you. Renewals may be coming up.'],
+    ['warn', 'Amber · Partly compliant or due soon', 'A person is fine for some roles but not others, or something expires soon.'],
+    ['bad', 'Red · Non-compliant', 'At least one person can’t be counted as compliant yet. Your To do list shows who and why.'],
+    ['info', 'Purple · Waiting on SportsVIA', 'You’ve approved it and SportsVIA is double-checking the document. Nothing for you to do.'],
+    ['none', 'Grey · Nothing to check yet', 'No one has accepted a role yet, or a person has no role.'],
+  ];
+  modal(`<h2>What the orb’s colours mean</h2><p class="muted">The orb shows status at a glance: for your whole organisation on Overview, and for each person everywhere else.</p>
+    <ul class="orb-key">${rows.map(([t, h, d]) => `<li>${orb(t, 34)}<div><b>${h}</b><p>${d}</p></div></li>`).join('')}</ul>`);
+}
 const svg = (n, size = 16, sw = 2.4) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
 const pill = (tone, text) => `<span class="opill ${tone}">${esc(text)}</span>`;
 const dmy = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
@@ -338,10 +355,11 @@ function drawOverview(members, approvals) {
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
-    ${(() => { const c = orgCompliance(members); return `<section class="comp-banner ${c.tone}" role="status">
-      <span class="comp-badge">${c.tone === 'ok' ? svg('ok', 40, 3) : c.tone === 'bad' ? svg('x', 38, 3) : c.tone === 'info' ? svg('clock', 36, 2.4) : svg('info', 38, 2.4)}</span>
-      <div class="grow"><div class="comp-word">${esc(c.word.toUpperCase())}</div><div class="comp-sub">${esc(c.sub)}</div></div>
-      ${c.pct !== null ? `<div class="comp-pct"><div class="n">${c.pct}%</div><div class="l">compliant</div></div>` : ''}</section>`; })()}
+    ${(() => { const c = orgCompliance(members); return `<section class="glass panel orb-hero t-${c.tone}" role="status">
+      <div class="orb-hero-orb"><span class="orb3 big t-${c.tone}" style="--s:156px">${svg(ORB_IC[c.tone] || 'dots', 44, 3)}
+        <span class="ob-word">${esc(c.pct !== null ? c.pct + '%' : '—')}</span><span class="ob-sub">compliant</span></span>
+        <button type="button" class="orb-i" id="orbinfo" aria-label="What the orb’s colours mean">${svg('i', 15, 2.4)}</button></div>
+      <div class="grow"><div class="ob-title">${esc(c.word)}</div><div class="ob-text">${esc(c.sub)}</div></div></section>`; })()}
     <div class="tiles">
       ${tile(cleared.length, 'Compliant', 'ok', '#/members')}
       ${tile(notCleared.length, 'Non-compliant', notCleared.length ? 'bad' : 'none', '#/members')}
@@ -356,6 +374,7 @@ function drawOverview(members, approvals) {
           <div class="meta">${esc([...new Set(m.roles.flatMap((r) => r.blocking.map((q) => q.label)))].join(' · '))}</div></div>${pill('info', 'SportsVIA checking')}</button></li>`).join('')}</ul></section>` : ''}
 `;
   bindMemberButtons(members); bindTodo(members);
+  document.getElementById('orbinfo')?.addEventListener('click', orbInfo);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
 }
 
@@ -403,7 +422,7 @@ function todoHtml(items) {
   const shown = todoAll ? items : items.slice(0, 8);
   return `<section class="glass panel todo"><div class="todo-head"><h2>To do${items.length ? ` <span class="badge-n">${items.length}</span>` : ''}</h2>
       ${canManage() && items.some((i) => i.remind) ? '<button class="btn ghost sm" id="remindall">Remind everyone non-compliant</button>' : ''}</div>
-    ${items.length ? `<ul class="olist">${shown.map((it, i) => `<li class="todo-row"><span class="dot ${it.tone}"></span>
+    ${items.length ? `<ul class="olist">${shown.map((it, i) => `<li class="todo-row">${orb(it.tone === 'none' ? 'none' : it.tone, 20)}
       <div class="grow todo-open" ${it.m ? `data-m="${esc(it.m.membershipId)}"` : ''} role="button" tabindex="0"><div class="title">${esc(it.title)}</div>${it.sub ? `<div class="meta">${esc(it.sub)}</div>` : ''}</div>
       <div class="todo-acts">${it.remind && canManage() ? `<button class="btn ghost sm" data-remind="${esc(it.m.membershipId)}">Remind</button>` : ''}
         ${it.go ? `<a class="btn sm" href="${esc(it.go)}">${esc(it.goLabel)}</a>` : it.m ? `<button class="btn sm" data-open="${esc(it.m.membershipId)}">Open</button>` : ''}</div></li>`).join('')}</ul>
@@ -532,8 +551,8 @@ function drawRoleCheck(members) {
     box.innerHTML = hits.map((m) => {
       const [tone, label] = memberPill(m);
       const roles = m.roles.filter((r) => !r.ended);
-      return `<button class="rc-card ${tone}" data-m="${esc(m.membershipId)}"><div class="rc-top"><div class="grow"><div class="title">${esc(m.name)}</div><div class="meta">${esc(m.publicId || m.email)}</div></div>${pill(tone, label)}</div>
-        ${roles.map((r) => `<div class="rc-role"><span class="dot ${roleTone(r)[0]}"></span><div class="grow"><b>${esc(r.positionName)}</b>${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}
+      return `<button class="rc-card ${tone}" data-m="${esc(m.membershipId)}"><div class="rc-top"><div class="grow"><div class="title">${esc(m.name)}</div><div class="meta">${esc(m.publicId || m.email)}</div></div>${orbLabel(tone, label)}</div>
+        ${roles.map((r) => `<div class="rc-role">${orb(roleTone(r)[0], 16)}<div class="grow"><b>${esc(r.positionName)}</b>${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}
           ${r.blocking.length ? `<div class="meta">${r.blocking.map((q2) => `${esc(q2.label)}: ${esc(reqText(q2))}`).join('<br>')}</div>` : ''}</div></div>`).join('') || '<div class="meta">No role assigned</div>'}</button>`;
     }).join('') || '<p class="muted small">No one matches. They need to accept your invitation first.</p>';
     for (const b of box.querySelectorAll('[data-m]')) b.onclick = () => memberDrawer(active.find((m) => m.membershipId === b.dataset.m));
@@ -685,8 +704,8 @@ function drawMembers(members) {
       ${list.map((m) => {
         const [tone, label] = memberPill(m);
         return `<tr data-m="${esc(m.membershipId)}" tabindex="0">${canManage() ? `<td class="msel-cell"><input type="checkbox" class="msel" value="${esc(m.membershipId)}" ${msel.has(m.membershipId) ? 'checked' : ''} aria-label="Select ${esc(m.name || m.email)}"></td>` : ''}<td class="c-name"><div class="title">${esc(m.name || m.email)}</div>${m.publicId ? `<div class="meta">${esc(m.publicId)}</div>` : ''}</td>
-          <td class="c-roles">${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl"><span class="dot ${roleTone(r)[0]}"></span><span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
-          <td class="c-comp">${pill(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
+          <td class="c-roles">${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl">${orb(roleTone(r)[0], 14)}<span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
+          <td class="c-comp">${orbLabel(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
       }).join('') || `<tr><td colspan="5" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
       </tbody></table>
     </section>`;
@@ -955,7 +974,7 @@ function drawPerson(m, ap) {
       <div class="grow"><h1>${esc(m.name || m.email)}</h1>
         <div class="meta">${esc([m.publicId, m.since ? `member since ${dmy(m.since)}` : ''].filter(Boolean).join(' · '))}</div>
         <div class="pcontact"><a href="mailto:${esc(m.email)}">${esc(m.email)}</a>${m.phone ? `<a href="tel:${esc(m.phone.replace(/\s/g, ''))}">${esc(m.phone)}</a>` : ''}</div></div>
-      <div class="pstatus">${pill(...memberPill(m))}</div>
+      <div class="pstatus">${orbLabel(...memberPill(m))}</div>
     </section>
     ${canManage() ? `<div class="pactions">
       <button class="btn" id="premind">Send reminder</button>
@@ -964,7 +983,7 @@ function drawPerson(m, ap) {
     ${withSportsVIA(m) ? `<div class="sv-note">${svg('clock', 18, 2.4)}<div><b>Nothing for you to do.</b> You’ve approved ${esc(first)}’s qualifications. SportsVIA is double-checking the documents, and they’ll be compliant as soon as that’s done.</div></div>` : ''}
     ${waiting.length ? `<h2 class="sect">Waiting for your approval <span class="badge-n">${waiting.length}</span></h2>${waiting.map(approvalCard).join('')}` : ''}
     <h2 class="sect">Roles</h2>
-    ${roles.map((r) => `<section class="glass panel rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div></div>${pill(...roleTone(r))}
+    ${roles.map((r) => `<section class="glass panel rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div></div>${orbLabel(...roleTone(r))}
         ${canManage() ? `<button class="link" data-end="${esc(r.appointmentId)}" data-name="${esc(r.positionName)}">End role</button>` : ''}</div>
       <ul class="reqs">${r.requirements.filter((q) => q.level === 'mandatory').map((q) => `<li><span class="dot ${reqTone(q)}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${esc(reqText(q))}${q.expires && q.result !== 'missing' ? ` · ${q.result === 'expired' ? 'expired' : 'expires'} ${dmy(q.expires)}` : ''}</span></li>`).join('')}</ul>
       ${r.requirements.some((q) => q.level === 'desired') ? `<div class="label" style="margin:10px 0 2px">Desirable · doesn’t affect compliance</div><ul class="reqs">${r.requirements.filter((q) => q.level === 'desired').map((q) => {
