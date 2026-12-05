@@ -96,6 +96,13 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
     summary.emails.push(...sent.map((m) => ({ to: m.to, subject: m.subject, status: m.status })));
   }
 
+  // ---------------------------------------------------------------- getting ready to start
+  if (!only || only === 'start') {
+    const r = await runStartReminders(env, { today });
+    summary.starting = r.sent;
+    summary.emails.push(...(r.emails || []));
+  }
+
   // ---------------------------------------------------------------- organisation admins
   if (!only || only === 'organisations') {
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
@@ -203,6 +210,73 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
 }
 
 // "Send reminder" from the organisation portal: what this person needs to sort out for the organisation's roles
+// ---------------------------------------------------------------- getting ready to start
+// For a role that hasn't started yet (or starts today) and isn't ready: remind the person as soon as
+// they're linked, then 14, 7, 3 and 1 days before the start, and on the day. Nothing is sent once
+// they're ready, or if everything left is only waiting on the organisation or SportsVIA.
+export const START_MARKS = { 14: 'd14', 7: 'd7', 3: 'd3', 1: 'd1', 0: 'd0' };
+const STEP = { missing: 'Not added yet', expired: 'Expired: add the renewal', incomplete: 'Some details are missing', wrong_state: 'Not valid in this state: add the right one', unavailable: 'Ask your organisation' };
+export async function runStartReminders(env, { today = todayBrisbane(), personIds = null } = {}) {
+  const db = env.DB;
+  const ids = personIds ? personIds.filter(Boolean) : null;
+  if (ids && !ids.length) return { sent: 0 };
+  const rows = await all(db, `SELECT a.id, a.person_id, a.org_id, a.start_date, p.email, p.given_name, p.email_reminders, o.name AS org_name
+    FROM appointments a JOIN memberships m ON m.id = a.membership_id JOIN people p ON p.id = a.person_id JOIN organisations o ON o.id = a.org_id
+    WHERE m.status = 'active' AND a.start_date >= ? AND (a.end_date IS NULL OR a.end_date > ?) AND p.email != '' AND p.is_demo = 0 AND o.is_demo = 0
+    ${ids ? `AND a.person_id IN (${ids.map(() => '?').join(',')})` : ''}`, today, today, ...(ids || []));
+  if (!rows.length) return { sent: 0 };
+  const catalogue = await loadCatalogue(db);
+  const people = [...new Set(rows.map((r) => r.person_id))];
+  const bulk = await loadPeopleBulk(db, people, today);
+  const blueCard = await loadBlueCard(db, { orgIds: [...new Set(rows.map((r) => r.org_id))] });
+  const marks = new Set((await all(db, `SELECT appointment_id || '|' || mark AS k FROM start_reminder_marks WHERE appointment_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id))).map((x) => x.k));
+  const msgs = [], newMarks = [];
+  const groups = new Map(); // person|org -> appointments
+  for (const r of rows) { const k = `${r.person_id}|${r.org_id}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  for (const list of groups.values()) {
+    const { person_id: personId, org_id: orgId, email, given_name: given, email_reminders: emailOn, org_name: orgName } = list[0];
+    const { records, appts, approvals } = bulk.get(personId);
+    const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today, blueCard });
+    const roles = [];
+    for (const a of list) {
+      const role = ev.roles.find((x) => x.appointmentId === a.id);
+      if (!role || role.ended) continue;
+      const days = daysBetween(today, a.start_date);
+      const notReady = role.upcoming ? !role.ready : role.status === 'not_cleared';
+      if (!notReady) continue;
+      const theirs = role.blocking.filter((q) => q.result !== 'pending' && !q.blueCard?.notice);
+      if (!theirs.length) continue; // only waiting on others
+      const mark = !marks.has(`${a.id}|linked`) ? 'linked' : START_MARKS[days];
+      if (!mark || marks.has(`${a.id}|${mark}`)) continue;
+      roles.push({ a, role, days, mark, theirs });
+    }
+    if (!roles.length) continue;
+    const first = roles.slice().sort((x, y) => x.days - y.days)[0];
+    const items = [], seen = new Set();
+    for (const { role, theirs } of roles) for (const q of theirs) {
+      if (seen.has(q.label)) continue; seen.add(q.label);
+      items.push({ name: q.label, detail: `${STEP[q.result] || 'Needs attention'} · needed for ${role.positionName}`, tone: first.days <= 3 ? 'bad' : 'warn', qualTypeId: q.qualTypeId || null });
+    }
+    const when = first.days === 0 ? 'today' : first.days === 1 ? 'tomorrow' : `on ${dmy(first.a.start_date)}`;
+    const subject = first.days === 0 ? `You start at ${orgName} today: ${items.length} thing${items.length === 1 ? '' : 's'} still needed`
+      : first.mark === 'linked' ? `Get ready to start at ${orgName} ${when}`
+      : `${first.days} day${first.days === 1 ? '' : 's'} until you start at ${orgName}: ${items.length} thing${items.length === 1 ? '' : 's'} still needed`;
+    const { html, text } = emailLayout(env, {
+      heading: first.days === 0 ? 'You start today' : 'Get ready to start',
+      intro: `Hi ${given || 'there'}, you start as ${roles.map((x) => x.role.positionName).join(' and ')} at ${orgName} ${when}. ${orgName} needs ${items.length === 1 ? 'this' : 'these'} before you start. Add ${items.length === 1 ? 'it' : 'them'} in your SportsVIA Passport so ${orgName} can check ${items.length === 1 ? 'it' : 'them'} in time.`,
+      items, button: { label: 'Open my passport', path: '/' },
+      footer: `You get these because ${orgName} has linked you to a role on SportsVIA. Email reminders can be turned off in Me › Email reminders; you’ll still see them in the app.`,
+    });
+    msgs.push({ emailOff: !emailOn, forDay: today, to: email, personId, orgId, kind: 'start', subject, html, text, items });
+    for (const x of roles) { newMarks.push([x.a.id, x.mark]); if (x.mark !== 'linked' && !marks.has(`${x.a.id}|linked`)) newMarks.push([x.a.id, 'linked']); }
+  }
+  const sent = await sendEmails(env, msgs);
+  for (let i = 0; i < newMarks.length; i += 50) {
+    await db.batch(newMarks.slice(i, i + 50).map(([id, mark]) => db.prepare('INSERT OR IGNORE INTO start_reminder_marks (appointment_id, mark, sent_on) VALUES (?, ?, ?)').bind(id, mark, today)));
+  }
+  return { sent: sent.length, emails: sent.map((m) => ({ to: m.to, subject: m.subject, status: m.status })) };
+}
+
 export function manualReminder(env, { org, person, ev, sentBy, places }) {
   const items = [];
   const seen = new Set();
@@ -214,6 +288,7 @@ export function manualReminder(env, { org, person, ev, sentBy, places }) {
     else if (q.result === 'incomplete') detail = 'Some details are missing';
     else if (['expiring', 'grace'].includes(q.result)) { detail = whenText(q.daysLeft, q.expires); tone = 'warn'; }
     else if (q.result === 'due_after_start') { detail = `Needed by ${dmy(q.dueBy)}`; tone = 'warn'; }
+    if (detail && role.upcoming) { detail += ` · needed before you start ${dmy(role.startDate)}`; tone = 'warn'; }
     if (!detail) continue;
     seen.add(q.label);
     items.push({ name: q.label, detail, tone, qualTypeId: q.qualTypeId || null, role: role.positionName + (places?.[role.appointmentId] ? ` (${places[role.appointmentId]})` : '') });

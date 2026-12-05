@@ -6,7 +6,7 @@ import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments,
 import { reportOptions, buildReport, buildComplianceReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
-import { runReminders, manualReminder } from './reminders.js';
+import { runReminders, manualReminder, runStartReminders } from './reminders.js';
 import { sendEmails, emailReady, invitationEmail, emailLayout } from './email.js';
 import { readCertificate, flagsFor, compareWithEntered, READS_PER_DAY } from './reader.js';
 import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS, cleanAddress, addrOut, recomputeStates, STATES } from './structure.js';
@@ -1013,12 +1013,18 @@ async function respondToMembership(env, person, id, action) {
       startDate: startDate && startDate > acceptedOn ? startDate : acceptedOn, endDate, assignedBy: mem.invited_by });
   }
   await audit(db, person.id, 'invitation_accepted', 'membership', id, { orgId: mem.org_id });
+  await getReadyNow(env, [person.id]);
   return json({ ok: true });
 }
 
 async function endMembership(db, mem, actorId) {
   await run(db, "UPDATE memberships SET status = 'ended', ended_at = datetime('now'), ended_by = ? WHERE id = ?", actorId, mem.id);
   await run(db, 'UPDATE appointments SET end_date = ? WHERE membership_id = ? AND end_date IS NULL', todayBrisbane(), mem.id);
+}
+
+// As soon as someone is linked to a role that starts later, tell them what they need before day one
+async function getReadyNow(env, personIds) {
+  try { await runStartReminders(env, { personIds }); } catch (e) { console.error('start reminder failed', e); }
 }
 
 // Start and end dates for a role: a start date can be in the future (the role isn't counted until then);
@@ -1227,6 +1233,8 @@ async function orgApi(request, env, person, orgId, p) {
     }
     for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
     await sendEmails(env, emailsOut);
+    const addedTo = results.filter((x) => x.status === 'added').map((x) => existing[x.email]?.person_id);
+    if (addedTo.length) await getReadyNow(env, addedTo);
     const count = (st) => results.filter((x) => x.status === st).length;
     await audit(db, person.id, 'members_bulk_invited', 'organisation', orgId, { invited: count('invited'), added: count('added'), skipped: count('skipped'), errors: count('error') });
     return json({ invited: count('invited'), added: count('added'), skipped: count('skipped'), errors: count('error'), results, emailReady: emailReady(env) }, 201);
@@ -1261,6 +1269,7 @@ async function orgApi(request, env, person, orgId, p) {
       if (!positionIds.length) throw new HttpError(409, 'This person is already linked');
       for (const positionId of positionIds) await addAppointment(db, { membership: existing, positionId, unitId, ...dates, assignedBy: person.id });
       await audit(db, person.id, 'role_assigned', 'membership', existing.id, { orgId, positionIds, unitId });
+      await getReadyNow(env, [existing.person_id]);
       return json({ id: existing.id, added: true }, 201);
     }
     if (acct.kind === 'trial' && (await trialHeadcount(db, orgId)) >= TRIAL_MEMBER_CAP) throw new HttpError(403, trialCapMessage());
@@ -1375,6 +1384,7 @@ async function orgApi(request, env, person, orgId, p) {
     const dates = roleDates(body, todayBrisbane());
     const id = await addAppointment(db, { membership: mem, positionId: body.positionId, unitId, ...dates, assignedBy: person.id });
     await audit(db, person.id, 'role_assigned', 'appointment', id, { orgId, positionId: body.positionId, unitId, ...dates });
+    await getReadyNow(env, [mem.person_id]);
     return json({ id }, 201);
   }
 
@@ -1858,12 +1868,12 @@ async function orgApi(request, env, person, orgId, p) {
       WHERE m.org_id = ? AND m.status IN ('active','ended') ${memId ? 'AND m.id = ?' : ''}`, orgId, ...(memId ? [memId] : []));
     const byPerson = Object.fromEntries(mems.filter((x) => !inScope || inScope.has(x.id)).map((x) => [x.person_id, x]));
     const rows = await all(db, `SELECT l.*, s.given_name AS by_given, s.family_name AS by_family FROM email_log l LEFT JOIN people s ON s.id = l.sent_by
-      WHERE (l.org_id = ? AND l.kind = 'manual') OR (l.kind = 'expiry' AND l.org_ids LIKE ?)
+      WHERE (l.org_id = ? AND l.kind IN ('manual','start')) OR (l.kind = 'expiry' AND l.org_ids LIKE ?)
       ORDER BY l.created_at DESC LIMIT 300`, orgId, `%"${orgId}"%`);
     return json(rows.filter((r) => byPerson[r.person_id]).map((r) => {
       const who = byPerson[r.person_id];
       // Automatic reminders can cover several organisations: only show what this one can see
-      const items = parseJSON(r.items, []).filter((i) => r.kind === 'manual' || (i.orgs || []).includes(orgId));
+      const items = parseJSON(r.items, []).filter((i) => r.kind === 'manual' || r.kind === 'start' || (i.orgs || []).includes(orgId));
       return { id: r.id, membershipId: who.id, name: `${who.given_name} ${who.family_name}`.trim() || who.email, email: r.to_email, kind: r.kind,
         sentBy: r.sent_by ? `${r.by_given || ''} ${r.by_family || ''}`.trim() || 'an admin' : null, status: r.status, at: r.created_at,
         items: items.map((i) => ({ name: i.name, detail: i.detail })) };

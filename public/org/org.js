@@ -492,7 +492,7 @@ async function drawBilling() {
     </section>
     <div class="sub-grid">
       <section class="glass panel"><h2>Usage</h2>
-        <div class="sub-stat"><b>${members}</b><span>${members === 1 ? 'person' : 'people'} linked with a role<small>This is what you’re charged for. Invitations and people who’ve left are free.</small></span></div>
+        <div class="sub-stat"><b>${members}</b><span>${members === 1 ? 'person' : 'people'} linked with a role<small>This is what you’re charged for, including people whose role starts later. Invitations and people who’ve left are free.</small></span></div>
         ${a?.kind === 'trial' && info ? `<div class="sub-stat"><b>${info.headcount}<i>/${a.memberCap}</i></b><span>trial places used<small>Linked or invited. Choose a plan to add more.</small></span></div>` : ''}
         ${est ? `<div class="sub-stat"><b>${money(est.perMonth)}</b><span>a month, estimated${a?.kind === 'trial' ? ' on Basic' : ''}<small>${money(est.rate)} per person${est.minimumApplies ? ', minimum applies' : ''}, plus GST.${cycle === 'monthly' ? ' Paying yearly costs less.' : ''}</small></span></div>` : ''}
       </section>
@@ -2643,7 +2643,7 @@ function historyRow(h, { showName = true } = {}) {
   const [tone, label] = STATUS[h.status] || ['none', h.status];
   return `<li class="hrow"><div class="grow">
       ${showName ? `<div class="title">${esc(h.name)}</div>` : ''}
-      <div class="meta">${esc(stamp(h.at))} · ${h.kind === 'manual' ? `Sent by ${esc(h.sentBy)}` : 'Automatic expiry reminder'}</div>
+      <div class="meta">${esc(stamp(h.at))} · ${h.kind === 'manual' ? `Sent by ${esc(h.sentBy)}` : h.kind === 'start' ? 'Automatic: getting ready to start' : 'Automatic expiry reminder'}</div>
       <div class="small" style="margin-top:3px">${h.items.map((i) => `${esc(i.name)} <span class="muted">(${esc(i.detail)})</span>`).join('<br>') || '<span class="muted">—</span>'}</div>
     </div>${pill(tone, label)}</li>`;
 }
@@ -2697,7 +2697,7 @@ function drawReminders(settings, history, members) {
       </div>
       <section class="glass panel"><h2>History</h2>
         <div class="tools" style="margin-top:0"><input type="search" id="rq" placeholder="Search name or qualification" value="${esc(rfilter.text)}" aria-label="Search reminders">
-          <select id="rk" aria-label="Type"><option value="all">All reminders</option><option value="expiry" ${rfilter.kind === 'expiry' ? 'selected' : ''}>Automatic</option><option value="manual" ${rfilter.kind === 'manual' ? 'selected' : ''}>Sent by your team</option></select></div>
+          <select id="rk" aria-label="Type"><option value="all">All reminders</option><option value="expiry" ${rfilter.kind === 'expiry' ? 'selected' : ''}>Automatic</option><option value="start" ${rfilter.kind === 'start' ? 'selected' : ''}>Getting ready to start</option><option value="manual" ${rfilter.kind === 'manual' ? 'selected' : ''}>Sent by your team</option></select></div>
         ${shown.length ? `<ul class="olist">${shown.map((h) => historyRow(h)).join('')}</ul>` : `<p class="small muted">${history.length ? 'Nothing matches.' : 'No reminders yet. They’ll appear here as they go out.'}</p>`}
       </section>`;
     const f = main.querySelector('#nf');

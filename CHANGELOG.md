@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.32.0 — 2026-12-05
+**Get-ready reminders for people starting later**
+- As soon as someone is linked to a role (accepting an invitation, or a role added to someone already linked), they get a message in the app and by email listing what they need before their start date.
+- Then again 14, 7, 3 and 1 days before they start, and on the day, until they have everything. Nothing is sent once they're ready, or when all that's left is waiting on the organisation or SportsVIA.
+- The organisation sees these on the Reminders page ("Getting ready to start" filter) and on each person's reminder history. A reminder sent by the team now says what's needed before the person starts.
+- Billing: people whose role starts later count as linked members (unchanged); the Subscription page now says so.
+
 ## 0.31.0 — 2026-12-05
 **Start and end dates for roles: onboard without going non-compliant**
 - Invite someone (one at a time or from a spreadsheet), or add a role, with a **start date** up to a year ahead and an optional **end date**.

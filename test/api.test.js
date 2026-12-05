@@ -729,7 +729,7 @@ test('expiry reminders go out at 30, 7, 3 days, on the day, then every 3 days wh
 
   // GSA sees the automatic reminders in its history, with only what GSA can see
   const raeMem = (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'rae@example.com').membershipId;
-  const hist = await get(`/api/org/gsa/reminders?membershipId=${raeMem}`, owner);
+  const hist = (await get(`/api/org/gsa/reminders?membershipId=${raeMem}`, owner)).filter((h) => h.kind !== 'start');
   assert.ok(hist.length >= 6);
   assert.ok(hist.every((h) => h.kind === 'expiry' && h.sentBy === null && h.items.every((i) => i.name.includes('Blue Card'))));
 });
@@ -1015,10 +1015,11 @@ test('Role check: an organisation scanning a Digital ID sees compliance for its 
   await post(`/api/admin/records/${rec}/review`, admin, { decision: 'verified' });
   await post(`/api/org/gsa/records/${rec}/approval`, owner, { decision: 'approved' });
   const bell = await get('/api/notifications', cara);
-  assert.equal(bell.unread, 3, 'invitation, verified, approved');
+  assert.equal(bell.unread, 4, 'invitation, what to get ready (role starts today), verified, approved');
   assert.deepEqual(bell.items.slice(0, 2).map((n) => n.title), ['Genesis Sport & Aquatics (GSA) approved your CPR Certificate', 'CPR Certificate verified by SportsVIA']);
-  assert.match(bell.items[2].title, /wants to link with you/);
-  assert.equal((await get('/api/me', cara)).unread, 3);
+  assert.match(bell.items[2].title, /You start at Genesis Sport & Aquatics \(GSA\) today/);
+  assert.match(bell.items[3].title, /wants to link with you/);
+  assert.equal((await get('/api/me', cara)).unread, 4);
   await post('/api/notifications/read', cara, {});
   assert.equal((await get('/api/notifications', cara)).unread, 0);
   assert.match(await (await call('/v/' + code, { cookie: owner })).text(), /COMPLIANT/);
@@ -1399,4 +1400,40 @@ test('a role starting later doesn’t count against compliance until its start d
   assert.equal((await post(`/api/org/${O}/members/${member.membershipId}/roles`, fo, { positionId: role2.id, startDate: day(14) })).status, 201);
   const both = (await get(`/api/org/${O}/members`, fo)).find((x) => x.email === 'future.starter@example.com');
   assert.equal(both.roles.find((x) => x.positionName === 'Camp leader').status, 'starting');
+});
+
+test('people starting later are reminded as soon as they’re linked, then before their start date', async () => {
+  const { runStartReminders } = await import('../src/reminders.js');
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Ready Set Club', ownerEmail: 'ready.owner@example.com' })).json();
+  const O = created.id;
+  const ro = await signIn('ready.owner@example.com', 'Rae', 'Ready');
+  const role = await (await post(`/api/org/${O}/roles`, ro, { name: 'Coach', requirements: [{ level: 'mandatory', rule: 'cpr' }] })).json();
+  const now = new Date(Date.now() + 10 * 3600e3);
+  const day = (n) => new Date(now.getTime() + n * 86400e3).toISOString().slice(0, 10);
+  await post(`/api/org/${O}/invitations`, ro, { email: 'gina.getready@example.com', positionIds: [role.id], startDate: day(10) });
+  const gina = await signIn('gina.getready@example.com', 'Gina', 'Getready');
+  await post(`/api/memberships/${(await get('/api/me', gina)).invitations.find((i) => i.orgId === O).id}/accept`, gina, {});
+  const starts = () => env.DB._raw.prepare("SELECT subject, for_day FROM email_log WHERE to_email = 'gina.getready@example.com' AND kind = 'start' ORDER BY created_at").all();
+  // Straight away when linked
+  assert.equal(starts().length, 1);
+  assert.match(starts()[0].subject, /Get ready to start at Ready Set Club/);
+  // Nothing more until 7 days before (the daily job runs every day)
+  await runStartReminders(env, { today: day(0) });
+  await runStartReminders(env, { today: day(2) });
+  assert.equal(starts().length, 1);
+  const r = await runStartReminders(env, { today: day(3) });
+  assert.equal(r.sent, 1);
+  assert.match(starts()[1].subject, /7 days until you start at Ready Set Club: 1 thing still needed/);
+  await runStartReminders(env, { today: day(3) });
+  assert.equal(starts().length, 2, 'once per step');
+  // The organisation sees it in the reminder history
+  const hist = await get(`/api/org/${O}/reminders`, ro);
+  assert.ok((hist.history || hist).some((h) => h.kind === 'start'));
+  // Once they're ready, no more
+  const rec = (await (await submit(gina, { qualTypeId: 'cpr', issueDate: day(-30) })).json()).id;
+  await post(`/api/admin/records/${rec}/review`, admin, { decision: 'verified' });
+  await post(`/api/org/${O}/records/${rec}/approval`, ro, { decision: 'approved' });
+  await runStartReminders(env, { today: day(7) });
+  await runStartReminders(env, { today: day(10) });
+  assert.equal(starts().length, 2);
 });
