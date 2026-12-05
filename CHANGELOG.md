@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.32.1 — 2026-12-05
+- Passport Home: **Renewals coming up** shows only what expires in the next 60 days (plus anything in its grace period). Otherwise it says "Nothing expires in the next 60 days. We'll remind you when a renewal gets close."
+
 ## 0.32.0 — 2026-12-05
 **Get-ready reminders for people starting later**
 - As soon as someone is linked to a role (accepting an invitation, or a role added to someone already linked), they get a message in the app and by email listing what they need before their start date.

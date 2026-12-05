@@ -689,7 +689,11 @@ function viewHome() {
     : 'Tap the orb to see what to fix';
   const all = attentionItems(s);
   const waiting = all.filter((q) => q.result === 'pending'), items = all.filter((q) => q.result !== 'pending');
-  const upcoming = s.records.filter((r) => r.expires && ['current', 'expiring', 'grace', 'provisional'].includes(r.state))
+  // Renewals: only what expires in the next 60 days (anything in its grace period always shows)
+  const RENEW_DAYS = 60;
+  const horizon = new Date(Date.now() + 10 * 3600e3 + RENEW_DAYS * 86400e3).toISOString().slice(0, 10);
+  const dated = s.records.filter((r) => r.expires && ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+  const upcoming = dated.filter((r) => r.state === 'grace' || r.expires <= horizon)
     .sort((a, b) => a.expires.localeCompare(b.expires)).slice(0, 4);
   const nVerified = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state)).length;
   const nPending = s.records.filter((r) => r.state === 'pending').length;
@@ -712,7 +716,8 @@ function viewHome() {
     ${s.organisations.length ? `<section class="glass card"><h2>Your organisations</h2>${s.organisations.map(orgBlock).join('')}</section>` : ''}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
     ${waiting.length ? `<section class="glass card"><h2>Waiting on others</h2><p class="small muted" style="margin:-4px 0 6px">Nothing for you to do. We’ll let you know when it’s done.</p><ul class="list">${waiting.map(attentionRow).join('')}</ul></section>` : ''}
-    ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>` : ''}
+    ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>`
+      : dated.length ? `<section class="glass card"><h2>Renewals coming up</h2><p class="muted" style="margin:0">Nothing expires in the next ${RENEW_DAYS} days. We’ll remind you when a renewal gets close.</p></section>` : ''}
     ${!s.records.length ? `<a class="btn block" style="margin-top:16px" href="#/add">Add your first qualification</a>` : ''}
   `, { tone: o.tone });
   bindInstallCard();
