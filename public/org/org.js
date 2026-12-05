@@ -1,4 +1,5 @@
 import { openViewer } from '../viewer.js';
+import { qrSVG } from '../qr.js';
 // SportsVIA organisation app: overview, members, approvals and reports.
 const root = document.getElementById('org');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -703,7 +704,7 @@ function drawInspections() {
   const order = { out: 0, problem: 1, overdue: 2, missed: 3, due: 4, done: 5 };
   main.innerHTML = `
     <div class="page-head insp-head"><div><h1>Inspections</h1><div class="muted small">Equipment your staff check, and what they found.</div></div>
-      <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} Inspection log</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} QR codes</button>` : ''}
+      <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} Inspection log</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} Print QR codes</button>` : ''}
       ${canManage() ? `<button class="btn" id="addeq">${svg('plus', 16, 2.6)} Add equipment</button>` : ''}</div></div>
     ${eqs.length ? `<div class="tiles insp-tiles">
       ${[[done + ' of ' + eqs.length, 'Checked this period', 'ok'], [eqs.filter((e) => e.status === 'out' || e.status === 'problem' || e.openFlagId).length, 'With a problem or out of service', eqs.some((e) => e.status === 'out' || e.openFlagId) ? 'bad' : 'none'],
@@ -750,31 +751,12 @@ function logForm(equipmentId = null) {
     b.disabled = false; b.innerHTML = `${svg('down', 16, 2.6)} Download PDF`;
   };
 }
-// QR codes to print and stick on equipment: one per card, six to an A4 page
-async function printQr(list) {
+// QR codes to print and stick on equipment: a printable page from the server, in a new tab
+function printQr(list) {
   if (!list.length) return;
-  const w = window.open('', '_blank');
-  if (!w) return flash('Allow pop-ups to print the QR codes', 'bad');
-  w.document.write('<p style="font:16px system-ui;padding:20px">Preparing QR codes…</p>');
-  try {
-    const { qrSVG } = await import('/qr.js');
-    const codes = [];
-    for (const e of list) codes.push({ e, q: await (await api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/qr`)).json() });
-    const org = currentOrg();
-    w.document.open();
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>QR codes · ${esc(org.name)}</title><style>
-      @page { size: A4; margin: 12mm; } body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #0b1a10; }
-      .bar { display: flex; gap: 12px; align-items: center; padding: 14px 18px; background: #0b1a10; color: #fff; } .bar button { font: inherit; font-weight: 700; padding: 10px 18px; border-radius: 999px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; }
-      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; padding: 8mm; } .card { border: 2px solid #0b1a10; border-radius: 14px; padding: 7mm 6mm; text-align: center; break-inside: avoid; height: 80mm; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; }
-      .card svg { width: 42mm; height: 42mm; } .name { font-weight: 800; font-size: 15pt; margin: 3mm 0 1mm; } .meta { font-size: 8.5pt; color: #4a5a50; } .how { margin-top: auto; font-size: 8.5pt; font-weight: 700; }
-      .brand { display: flex; gap: 5px; align-items: center; font-weight: 800; font-size: 9pt; margin-bottom: 2mm; } .brand img { width: 14px; height: 14px; } .brand b { color: #6aa416; }
-      @media print { .bar { display: none; } .grid { padding: 0; } }</style></head><body>
-      <div class="bar"><span>${codes.length} QR code${codes.length === 1 ? '' : 's'}. Print them, cut them out and stick each one on (or beside) its equipment.</span><span style="flex:1"></span><button onclick="print()">Print</button></div>
-      <div class="grid">${codes.map(({ e, q }) => `<div class="card"><div class="brand"><img src="/brand/orb.svg" alt=""><span>Sports<b>VIA</b></span><span>· ${esc(org.name)}</span></div>${qrSVG(q.url, { quiet: 1 })}
-        <div class="name">${esc(e.name)}</div><div class="meta">${esc([e.place, e.location, `${e.frequencyWord} check${e.dueTime ? ' by ' + timeWord(e.dueTime) : ''}`].filter(Boolean).join(' · '))}</div>
-        <div class="how">Scan with your phone camera to do this check</div></div>`).join('')}</div></body></html>`);
-    w.document.close();
-  } catch (e) { w.close(); flash(e.message, 'bad'); }
+  const url = `/api/org/${encodeURIComponent(orgId)}/equipment/qr-sheet?ids=${list.map((e) => encodeURIComponent(e.id)).join(',')}`;
+  const w = window.open(url, '_blank');
+  if (!w) location.href = url;
 }
 async function equipmentSheet(id) {
   const e = cache.equipment.equipment.find((x) => x.id === id); if (!e) return;
@@ -785,14 +767,19 @@ async function equipmentSheet(id) {
     <p class="small muted" style="margin:0 0 12px">${esc([e.place || 'Whole organisation', e.location].filter(Boolean).join(' · '))}</p>
     ${e.outOfService ? `<div class="notice bad"><b>Out of service</b> since ${ago(e.outOfService.at)}${e.outOfService.note ? `: “${esc(e.outOfService.note)}”` : ''}. Staff see a warning not to use it, and its check is paused.</div>` : ''}
     <div class="row-btns" style="justify-content:flex-start;margin:4px 0 14px;flex-wrap:wrap">
-      <button class="btn ghost sm" id="eqqr">${svg('qr', 15, 2.2)} QR code</button><button class="btn ghost sm" id="eqlog">${svg('down', 15, 2.6)} Inspection log</button>
+      <button class="btn ghost sm" id="eqqr">${svg('qr', 15, 2.2)} Print QR code</button><button class="btn ghost sm" id="eqlog">${svg('down', 15, 2.6)} Inspection log</button>
       ${canManage() ? `<button class="btn ghost sm" id="eqsvc">${e.outOfService ? 'Back in service' : 'Take out of service'}</button>` : ''}</div>
+    <div class="eq-qr" id="eqqrbox" hidden><div class="eq-qr-img"></div><div><b>Scan to do this check</b><div class="small muted">Staff point their phone camera at it. Print it and stick it on the equipment.</div></div></div>
     <div class="label">Who checks it</div><p class="small" style="margin:4px 0 14px">${who.length ? esc(who.join(', ')) : `Everyone with a role ${e.place ? 'at ' + esc(e.place) : 'in the organisation'}`}</p>
     <div class="label">Checklist</div><ol class="eq-qs">${e.questions.map((q) => `<li>${esc(q.text)} <span class="muted small">(${esc(qSummary(q))})</span></li>`).join('')}</ol>
     ${canManage() ? `<div class="row-btns" style="justify-content:flex-start"><button class="btn ghost" id="eqedit">Edit</button><button class="btn ghost danger-text" id="eqdel">Remove</button></div>` : ''}
     <div class="label" style="margin-top:16px">Inspections</div><ul class="olist" id="eqhist"><li class="muted small">Loading…</li></ul>`, { wide: true });
   dr.querySelector('#eqedit')?.addEventListener('click', () => equipmentForm(e));
   dr.querySelector('#eqqr').onclick = () => printQr([e]);
+  api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/qr`).then((r) => r.json()).then((q) => {
+    const box = dr.querySelector('#eqqrbox'); if (!box) return;
+    box.querySelector('.eq-qr-img').innerHTML = qrSVG(q.url, { quiet: 1 }); box.hidden = false;
+  }).catch(() => {});
   dr.querySelector('#eqlog').onclick = () => logForm(e.id);
   dr.querySelector('#eqsvc')?.addEventListener('click', async () => {
     let note = '';

@@ -13,6 +13,8 @@ import { all, first, run, audit } from './data.js';
 import { loadUnits, subtree, unitPath } from './structure.js';
 import { notify } from './notify.js';
 import { buildInspectionLog } from './report.js';
+import { qrSVG } from '../public/qr.js';
+import { escapeHtml } from './util.js';
 
 export const FREQUENCIES = ['daily', 'weekly', 'monthly'];
 const KINDS = ['yesno', 'number', 'choice', 'photo', 'date', 'text'];
@@ -352,6 +354,32 @@ export async function orgInspectionsApi(ctx) {
       inspections, missed });
     await audit(db, person.id, 'inspection_log', 'organisation', orgId, { from, to, equipment: eqs.length });
     return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="Inspection log ${from} to ${to}.pdf"`, 'cache-control': 'no-store' } });
+  }
+
+  // A printable page of QR codes (opened in a new tab; works on phones too)
+  if (p === '/equipment/qr-sheet' && m === 'GET') {
+    const url = new URL(request.url), want = (url.searchParams.get('ids') || '').split(',').filter(Boolean);
+    const eqs = (await all(db, 'SELECT * FROM equipment WHERE org_id = ? AND archived_at IS NULL ORDER BY name', orgId)).filter(visible).filter((e) => !want.length || want.includes(e.id));
+    for (const e of eqs) if (!e.qr_token && canManage) { e.qr_token = randomToken(12); await run(db, 'UPDATE equipment SET qr_token = ? WHERE id = ?', e.qr_token, e.id); }
+    const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
+    const h = escapeHtml, origin = url.origin;
+    const cards = eqs.filter((e) => e.qr_token).map((e) => `<div class="card"><div class="brand"><img src="/brand/orb.svg" alt=""><span>Sports<b>VIA</b></span><span class="o">· ${h(org.name)}</span></div>
+      ${qrSVG(`${origin}/#/q/${e.qr_token}`, { quiet: 1 })}<div class="name">${h(e.name)}</div>
+      <div class="meta">${h([e.unit_id ? unitPath(units, e.unit_id) : null, e.location, `${FREQ_WORD[e.frequency]} check${e.frequency === 'daily' && e.due_time ? ' by ' + timeWord(e.due_time) : ''}`].filter(Boolean).join(' · '))}</div>
+      <div class="how">Scan with your phone camera to do this check</div></div>`).join('');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR codes · ${h(org.name)}</title><style>
+      @page { size: A4; margin: 12mm; } * { box-sizing: border-box; } body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0b1a10; background: #fff; }
+      .bar { position: sticky; top: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 18px; background: #0b1a10; color: #fff; font-size: 15px; }
+      .bar button { font: inherit; font-weight: 700; padding: 12px 22px; border-radius: 999px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78mm, 1fr)); gap: 8mm; padding: 8mm; }
+      .card { border: 2px solid #0b1a10; border-radius: 14px; padding: 6mm; text-align: center; break-inside: avoid; display: flex; flex-direction: column; align-items: center; min-height: 80mm; }
+      .card svg { width: 44mm; height: 44mm; } .name { font-weight: 800; font-size: 15pt; margin: 3mm 0 1mm; } .meta { font-size: 9pt; color: #4a5a50; } .how { margin-top: auto; padding-top: 3mm; font-size: 9pt; font-weight: 700; }
+      .brand { display: flex; gap: 5px; align-items: center; font-weight: 800; font-size: 9.5pt; margin-bottom: 2mm; } .brand img { width: 15px; height: 15px; } .brand b { color: #6aa416; } .brand .o { font-weight: 600; }
+      .empty { padding: 30px; font-size: 16px; }
+      @media print { .bar { display: none; } .grid { grid-template-columns: 1fr 1fr; padding: 0; } }</style></head><body>
+      <div class="bar"><span>${eqs.length} QR code${eqs.length === 1 ? '' : 's'}. Print, cut out and stick each one on (or beside) its equipment.</span><span style="flex:1"></span><button onclick="print()">Print</button></div>
+      ${cards ? `<div class="grid">${cards}</div>` : '<p class="empty">No QR codes yet. An admin needs to open this page once to create them.</p>'}</body></html>`;
+    return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' } });
   }
 
   let match;

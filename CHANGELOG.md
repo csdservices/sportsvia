@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.29.1 — 2026-12-05
+- QR codes fixed: printing now opens a ready-made page from the server in a new tab (the old one got stuck on phones, where the portal pauses once a new tab opens). Each piece of equipment's panel also shows its QR code on screen, ready to scan.
+- Checklist editor: questions and their settings use the full width of the panel.
+
 ## 0.29.0 — 2026-12-05
 **Inspections, second round**
 - **QR codes**: each piece of equipment has one. "QR codes" prints them (six to an A4 page) to stick on the equipment. Staff scan with their phone camera and go straight to the check (after signing in if needed); the inspection is marked "scanned at the equipment".
