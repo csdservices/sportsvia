@@ -1454,7 +1454,7 @@ const STATES = [['QLD', 'Queensland', 'Blue Card'], ['NSW', 'New South Wales', '
   ['ACT', 'Australian Capital Territory', 'Working with Vulnerable People registration'], ['NT', 'Northern Territory', 'Working with Children Clearance (Ochre Card)']];
 async function viewWwcc() {
   if (!types) types = await api('/qualification-types');
-  const short = (t) => t.name.replace(/^Working with Children Check\s*/i, '').replace(/\s*–\s*QLD Blue Card$/, '').replace(/[()]/g, '') || t.name;
+  const short = (t) => t.name.match(/\(([^)]+)\)/)?.[1] || t.name;
   show(`
     ${topbar('Working with Children Check', '#/add')}
     <p class="small muted" style="margin:0 4px 12px">Each state has its own check. Choose the state that issued yours.</p>

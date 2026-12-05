@@ -28,8 +28,8 @@ const PEOPLE = [
   { g: 'Noah', f: 'Williams', role: 'lts', site: 'north', story: 'Invited, not accepted yet', invited: true, quals: [] },
 ];
 const QUAL = {
-  bc: { type: 'wwcc_paid', years: 5, ago: 2, number: true },
-  bcv: { type: 'wwcc_volunteer', years: 5, ago: 1, number: true },
+  bc: { type: 'wwcc_paid', years: 3, ago: 2, number: true },
+  bcv: { type: 'wwcc_volunteer', years: 3, ago: 1, number: true },
   cpr: { type: 'cpr', years: 1, ago: 0.5, provider: 'Royal Life Saving Society Queensland' },
   fa: { type: 'first_aid', years: 3, ago: 1, provider: 'St John Ambulance Queensland' },
   swim: { type: 'swim_teacher', years: 3, ago: 1, provider: 'AUSTSWIM' },

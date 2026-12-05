@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.30.0 — 2026-12-05
+**Working with Children Checks for every state and territory**
+- Added paid and volunteer checks for NSW, VIC, WA, SA, TAS (RWVP), ACT (WWVP) and NT (Ochre Card), alongside the Queensland blue card. A role that asks for "the Working with Children Check" now gets the right state's version from where the role is.
+- Validity per state: 2 years (NT), 3 years (QLD, WA), 5 years (NSW, VIC, SA, TAS, ACT). Pending starts (provisional) allowed for NSW, WA, TAS, ACT and NT only.
+- Fixed: Queensland blue cards were set to 5 years; they are valid for 3. Cards with a printed expiry date are unaffected.
+- Passport: the state picker lists every state's paid and volunteer options.
+
 ## 0.29.1 — 2026-12-05
 - QR codes fixed: printing now opens a ready-made page from the server in a new tab (the old one got stuck on phones, where the portal pauses once a new tab opens). Each piece of equipment's panel also shows its QR code on screen, ready to scan.
 - Checklist editor: questions and their settings use the full width of the panel.

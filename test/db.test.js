@@ -8,8 +8,8 @@ import { evaluatePerson } from '../src/engine.js';
 // back from the database drives the engine correctly.
 const db = d1(':memory:', { migrations: new URL('../migrations', import.meta.url).pathname })._raw;
 
-test('seed loads: 61 qualification types, 34 positions', () => {
-  assert.equal(db.prepare('SELECT count(*) n FROM qualification_types').get().n, 61);
+test('seed loads: 75 qualification types, 34 positions', () => {
+  assert.equal(db.prepare('SELECT count(*) n FROM qualification_types').get().n, 75);
   assert.equal(db.prepare('SELECT count(*) n FROM positions').get().n, 34);
   assert.equal(db.prepare("SELECT count(*) n FROM qualification_types WHERE org_id = 'gsa'").get().n, 2);
 });

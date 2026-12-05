@@ -1162,16 +1162,15 @@ test('a role’s place decides which state’s Working with Children Check it ne
   let rs = await roles();
   const at = (name, place) => rs.find((r) => r.positionName === name && (r.place || '').includes(place));
   assert.equal(at('Coach', 'Juniors').status, 'cleared', 'QLD role: Blue Card counts');
-  assert.equal(at('Coach', 'Tweed').requirements[0].result, 'unavailable', 'NSW role: no NSW version on SportsVIA yet');
+  const nsw = at('Coach', 'Tweed').requirements[0];
+  assert.equal(nsw.result, 'missing', 'NSW role: asks for the NSW check, not the Blue Card');
+  assert.equal(nsw.label, 'Working with Children Check (Paid) – NSW');
   assert.equal(at('QLD-card coach', 'Tweed').requirements[0].result, 'wrong_state', 'a QLD-only card asked for by name, at an NSW place');
   assert.deepEqual(at('QLD-card coach', 'Tweed').requirements[0].validIn, ['QLD']);
-  // SportsVIA adds the NSW version: now the NSW role asks for that
-  assert.equal((await post('/api/admin/qual-types', admin, { name: 'Working with Children Check – NSW (paid)', category: 'Child safety', evidence: 'WWC number and clearance',
-    expiryType: 'years_from_issue', expiryYears: 5, wwccState: 'NSW', family: 'wwcc_paid', familyLabel: 'Working with Children Check (paid)' })).status, 201);
-  rs = await roles();
-  const nsw = at('Coach', 'Tweed').requirements[0];
-  assert.equal(nsw.result, 'missing');
-  assert.equal(nsw.label, 'Working with Children Check – NSW (paid)');
+  // Every state and territory has a paid and a volunteer version
+  const cat = await get(`/api/org/${O}/catalogue`, bo);
+  for (const st of ['QLD', 'NSW', 'VIC', 'WA', 'SA', 'TAS', 'ACT', 'NT'])
+    for (const fam of ['wwcc_paid', 'wwcc_volunteer']) assert.ok(cat.some((q) => q.family === fam && (q.states || []).includes(st)), `${fam} ${st}`);
   assert.equal(at('Coach', 'Juniors').status, 'cleared', 'QLD role unaffected');
   // Without any addresses, a family accepts any state's version (as before)
   assert.ok((await get(`/api/org/${O}/catalogue`, bo)).some((q) => q.family === 'wwcc_paid' && q.familyLabel));
