@@ -428,3 +428,85 @@ export async function buildComplianceReport({ org, scopeName, generatedBy, membe
   return doc.toBytes();
 }
 function addDaysIso(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+// ---------------------------------------------------------------- inspection log
+// Every inspection (and missed check) of each piece of equipment between two dates, for
+// councils, insurers and pool safety audits.
+export async function buildInspectionLog({ org, scopeName, generatedBy, from, to, equipment, inspections, missed }) {
+  const title = 'Inspection log';
+  const doc = new PDFDoc({ title: `${org.name} – ${title}`, author: 'SportsVIA' });
+  const stamp = fmtStamp(new Date().toISOString());
+  const range = `${fmtDate(from)} to ${fmtDate(to)}`;
+  const orgLine = org.name + (scopeName ? ` › ${scopeName}` : '');
+  const newPage = () => { const p = doc.addPage(); brandHeader(p, { title, sub: `${orgLine} · ${range}` }); return p; };
+  let page = doc.addPage();
+  brandHeader(page, { title, sub: orgLine, first: true, right: [range, `Generated ${stamp} (Brisbane)`, `by ${generatedBy}`] });
+  let y = 152;
+  const problems = inspections.filter((i) => i.flags > 0), fixed = problems.filter((i) => i.resolved).length;
+  const out = equipment.filter((e) => e.outOfService).length;
+  const boxes = [[String(inspections.length), 'inspections done', 'ok'], [String(problems.length), 'found a problem', problems.length ? 'bad' : 'ok'],
+    [`${fixed} of ${problems.length}`, 'problems fixed', fixed === problems.length ? 'ok' : 'warn'], [String(missed.length), 'checks missed', missed.length ? 'warn' : 'ok'],
+    [String(out), 'out of service now', out ? 'bad' : 'ok']];
+  const bw = (W - 4 * 8) / 5;
+  boxes.forEach(([big, small, tone], i) => {
+    const bx = M + i * (bw + 8);
+    page.roundRect(bx, y, bw, 64, 10, { fill: '#f2f6f0', stroke: '#e1e8e3' });
+    drawOrb(page, bx + 17, y + 18, 8, tone);
+    page.text(bx + 10, y + 43, big, { size: 14, bold: true, color: C[tone] });
+    page.text(bx + 10, y + 55, fit(small, 7, bw - 18), { size: 7, color: C.muted });
+  });
+  y += 84;
+  const ensure = (h, onBreak) => { if (y + h > A4.h - 50) { page = newPage(); y = 60; onBreak?.(); } };
+  const cols = [['Date and time', 104], ['Checked by', 110], ['Result', 92], ['Details', W - 306]];
+  const tableHead = () => {
+    page.roundRect(M, y, W, 20, 6, { fill: INK });
+    let cx = M + 6;
+    for (const [h, w] of cols) { page.text(cx, y + 13.5, h.toUpperCase(), { size: 7, bold: true, color: LIME }); cx += w; }
+    y += 20;
+  };
+  const dx = M + 6 + 306, dw = W - 312;
+  const answerWord = (a) => (a.kind === 'yesno' ? (a.a === 'yes' ? 'Yes' : 'No') : a.kind === 'number' ? `${a.a}${a.unit ? ' ' + a.unit : ''}` : a.kind === 'date' ? fmtShort(a.a) : a.kind === 'photo' ? 'photo taken' : String(a.a ?? ''));
+  if (!equipment.length) { page.text(M, y, 'No equipment is set up for inspections.', { size: 10, color: C.muted }); y += 20; }
+  for (const e of equipment) {
+    const rows = [...inspections.filter((i) => i.equipmentId === e.id).map((i) => ({ kind: 'done', at: i.at, i })),
+      ...missed.filter((x) => x.equipmentId === e.id).map((x) => ({ kind: 'missed', at: x.day + ' 00:00:00', x }))].sort((a, b) => a.at.localeCompare(b.at));
+    ensure(90);
+    page.rect(M, y - 10, 3, 13, { fill: '#7fbb1c' });
+    page.text(M + 9, y, fit(e.name, 13, W - 140, true), { size: 13, bold: true });
+    if (e.outOfService) { const t = 'OUT OF SERVICE'; const w = textWidth(t, 7.5, true) + 14; page.roundRect(A4.w - M - w, y - 11, w, 15, 7.5, { fill: '#fde3e0' }); page.text(A4.w - M - w + 7, y - 1, t, { size: 7.5, bold: true, color: C.bad }); }
+    y += 13;
+    page.text(M + 9, y, fit([e.place || 'Whole organisation', e.location, `${e.frequencyWord} check${e.dueTime ? ` by ${e.dueTime}` : ''}`, e.removed ? 'no longer in use' : ''].filter(Boolean).join(' · '), 8, W - 9), { size: 8, color: C.muted });
+    y += 10;
+    tableHead();
+    if (!rows.length) { page.text(M + 6, y + 13, 'No inspections in this period.', { size: 8.5, color: C.muted }); y += 40; continue; }
+    rows.forEach((r, n) => {
+      let lines = [];
+      if (r.kind === 'done') {
+        const bad = r.i.answers.filter((a) => !a.ok);
+        for (const a of bad) lines.push(...wrap(`${a.q} ${answerWord(a)}${a.why && a.kind !== 'yesno' ? ` (${a.why})` : ''}`, 7.5, dw - 4));
+        if (r.i.note) lines.push(...wrap(`Note: “${r.i.note}”`, 7.5, dw - 4));
+        if (r.i.resolved) lines.push(...wrap(`Fixed ${fmtShort(fmtStamp(r.i.resolved.at) && r.i.resolved.at.slice(0, 10))}${r.i.resolved.by ? ` by ${r.i.resolved.by}` : ''}${r.i.resolved.note ? `: ${r.i.resolved.note}` : ''}`, 7.5, dw - 4));
+        if (!lines.length) lines = [r.i.scanned ? 'All as it should be · scanned at the equipment' : 'All as it should be'];
+        else if (r.i.scanned) lines.push('Scanned at the equipment');
+      } else lines = ['Not checked'];
+      const h = Math.max(18, 8 + lines.length * 9.5);
+      ensure(h, tableHead);
+      if (n % 2) page.rect(M, y, W, h, { fill: '#f4f7f2' });
+      const when = r.kind === 'done' ? fmtStamp(r.at) : r.x.period.startsWith('W') ? `Week of ${fmtShort(r.x.day)}` : r.x.period.length === 7 ? `Month of ${fmtDate(r.x.day).slice(3)}` : fmtDate(r.x.day);
+      page.text(M + 6, y + 12.5, fit(when, 8, 98), { size: 8 });
+      page.text(M + 6 + 104, y + 12.5, fit(r.kind === 'done' ? r.i.by : '–', 8, 104), { size: 8 });
+      const tone = r.kind === 'missed' ? 'warn' : r.i.flags ? (r.i.resolved ? 'info' : 'bad') : 'ok';
+      const word = r.kind === 'missed' ? 'Missed' : r.i.flags ? `${r.i.flags} problem${r.i.flags === 1 ? '' : 's'}` : 'All fine';
+      drawOrb(page, M + 6 + 214 + 4, y + 9, 4.5, tone, false);
+      page.text(M + 6 + 214 + 12, y + 12.5, word, { size: 8, bold: true, color: C[tone] });
+      lines.forEach((l, k) => page.text(dx, y + 12.5 + k * 9.5, l, { size: 7.5, color: r.kind === 'missed' ? C.muted : C.ink }));
+      y += h;
+    });
+    y += 18;
+  }
+  const notes = ['Each inspection is recorded by SportsVIA with who submitted it and when (Brisbane time). “Scanned at the equipment” means the person opened the check from the QR code on it.',
+    'A check is “missed” when no one did it in that day, week or month. Problems are answers outside what the organisation set as right (for example a reading outside its safe range).'];
+  for (const n of notes) for (const l of wrap(n, 8, W)) { ensure(12); page.text(M, y, l, { size: 8, color: C.muted }); y += 11; }
+  brandFooter(doc, `Generated by SportsVIA for ${org.name} on ${stamp}.`);
+  return doc.toBytes();
+}

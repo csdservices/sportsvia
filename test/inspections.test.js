@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import worker from '../src/worker.js';
 import { d1, r2 } from '../dev/shims.js';
-import { periodKey, previousPeriodKey, runInspectionJobs } from '../src/inspections.js';
+import { periodKey, previousPeriodKey, runInspectionJobs, runInspectionTimers } from '../src/inspections.js';
 
 const env = {
   DB: d1(':memory:'), DOCS: r2(mkdtempSync(join(tmpdir(), 'sv-docs-'))), ASSETS: { fetch: async () => new Response('asset') },
@@ -151,4 +151,74 @@ test('documents: shared with a role, read and confirmed, a new version asks agai
   const reads = await get(`/api/org/${orgId}/documents/${docId}/reads`, owner);
   assert.equal(reads.length, 1);
   assert.equal(reads[0].readAt, null);
+});
+
+// ---------------------------------------------------------------- inspections, second round
+test('readings, choices, photos and expiry dates; QR codes; out of service; due times; the log', async () => {
+  const r = await post(`/api/org/${orgId}/equipment`, owner, { name: 'Main pool water', frequency: 'daily', dueTime: '06:00', positions: ['lg'], questions: [
+    { text: 'Free chlorine', kind: 'number', unit: 'mg/L', min: 1, max: 3 },
+    { text: 'Water clarity', kind: 'choice', options: 'Clear, Cloudy, Can’t see the bottom', bad: "Can’t see the bottom" },
+    { text: 'Photo of the test kit', kind: 'photo' },
+    { text: 'Test reagent expiry', kind: 'date', warnDays: 30 },
+  ] });
+  assert.equal(r.status, 201);
+  const id = (await r.json()).id;
+  const eq = (await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id);
+  assert.equal(eq.dueTime, '06:00');
+  assert.equal(eq.questions[0].min, 1);
+  assert.deepEqual(eq.questions[1].bad, ['Can’t see the bottom']);
+  // QR: the code opens the check for the responsible person, not for others
+  const qr = await get(`/api/org/${orgId}/equipment/${id}/qr`, owner);
+  assert.ok(qr.url.includes('/#/q/'));
+  assert.equal((await get(`/api/me/checks/qr/${qr.token}`, staff)).id, id);
+  assert.equal((await call(`/api/me/checks/qr/${qr.token}`, { cookie: other })).status, 403);
+  // Answering: a low reading flags, the photo is required, the expiry date is checked
+  const check = await get(`/api/me/checks/${id}`, staff);
+  const [qChl, qClar, qPhoto, qDate] = check.questions;
+  const jpg = new File([new Uint8Array([255, 216, 255, 224, 0, 16, 74, 70, 73, 70])], 'p.jpg', { type: 'image/jpeg' });
+  const form = (answers, extra = {}) => { const f = new FormData(); f.set('answers', JSON.stringify(answers)); for (const [k, v] of Object.entries(extra)) f.set(k, v); return f; };
+  const good = { [qChl.id]: '1.8', [qClar.id]: 'Clear', [qDate.id]: '2099-01-01' };
+  assert.equal((await call(`/api/me/checks/${id}`, { cookie: staff, method: 'POST', form: form(good) })).status, 400, 'photo needed');
+  const bad = { ...good, [qChl.id]: '0.4' };
+  const sub = await call(`/api/me/checks/${id}`, { cookie: staff, method: 'POST', form: form(bad, { [`photo_${qPhoto.id}`]: jpg, note: 'Chlorine low, closed the pool', outOfService: '1', scanned: '1' }) });
+  assert.equal(sub.status, 201);
+  const res = await sub.json();
+  assert.equal(res.flags, 1);
+  assert.equal(res.outOfService, true);
+  const detail = await get(`/api/org/${orgId}/inspections/${res.id}`, owner);
+  assert.equal(detail.scanned, true);
+  assert.match(detail.answers[0].why, /Below the safe range \(1–3 mg\/L\)/);
+  assert.ok(detail.answers[2].photoUrl);
+  assert.equal((await call(detail.answers[2].photoUrl, { cookie: owner })).status, 200);
+  let page = await get(`/api/org/${orgId}/equipment`, owner);
+  assert.equal(page.equipment.find((e) => e.id === id).status, 'out');
+  assert.ok((await get('/api/me', staff)).checks.find((c) => c.id === id).outOfService);
+  // Fixed and back in service
+  await post(`/api/org/${orgId}/inspections/${res.id}/resolve`, owner, { note: 'Dosing pump fixed', backInService: true });
+  page = await get(`/api/org/${orgId}/equipment`, owner);
+  assert.equal(page.equipment.find((e) => e.id === id).outOfService, null);
+  // An expiring reagent flags too
+  const soon = new Date(Date.now() + 5 * 86400e3).toISOString().slice(0, 10);
+  const r2 = await (await call(`/api/me/checks/${id}`, { cookie: staff, method: 'POST', form: form({ ...good, [qDate.id]: soon }, { [`photo_${qPhoto.id}`]: jpg, note: 'Order more reagent' }) })).json();
+  assert.equal(r2.flags, 1);
+  // The PDF log
+  const log = await call(`/api/org/${orgId}/inspections/log?from=2026-01-01&to=2099-01-01`, { cookie: owner });
+  assert.equal(log.status, 400, 'over a year');
+  const today = new Date(Date.now() + 10 * 3600e3).toISOString().slice(0, 10);
+  const log2 = await call(`/api/org/${orgId}/inspections/log?to=${today}`, { cookie: owner });
+  assert.equal(log2.headers.get('content-type'), 'application/pdf');
+  assert.equal(new TextDecoder().decode((await log2.arrayBuffer()).slice(0, 5)), '%PDF-');
+});
+
+test('due-by times: a reminder beforehand, then an overdue alert, each once', async () => {
+  const r = await post(`/api/org/${orgId}/equipment`, owner, { name: 'Oxygen kit', frequency: 'daily', dueTime: '09:00', positions: ['lg'], questions: [{ text: 'Cylinder full?', good: 'yes' }] });
+  const id = (await r.json()).id;
+  // Pretend it's 8:40am in Brisbane (22:40 UTC the day before)
+  const at = (hhmm) => { const d = new Date(Date.now() + 10 * 3600e3); const day = d.toISOString().slice(0, 10); return new Date(Date.parse(`${day}T${hhmm}:00Z`) - 10 * 3600e3); };
+  assert.ok((await runInspectionTimers(env, at('08:40'))).sent >= 1);
+  assert.ok(row("SELECT 1 AS x FROM notifications WHERE title = 'Oxygen kit check due by 9am'"));
+  assert.equal((await runInspectionTimers(env, at('08:50'))).sent, 0, 'only once');
+  await runInspectionTimers(env, at('09:15'));
+  assert.ok(row("SELECT 1 AS x FROM notifications WHERE title = 'Overdue: Oxygen kit check' AND audience = 'org'"));
+  assert.equal((await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id).dueTime, '09:00');
 });

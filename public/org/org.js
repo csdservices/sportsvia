@@ -220,6 +220,7 @@ const ICON = {
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>',
   card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
   clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 12.5l2 2 4-4.5"/>', camera: '<path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.3l1.5-2h7.4l1.5 2h2.3A1.5 1.5 0 0 1 21 8.5v10A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="12" cy="13" r="3.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
@@ -643,15 +644,36 @@ function documentForm(x = null) {
 }
 
 // ------------------------------------------------------------ Site inspections
-const EQ_STATUS = { problem: ['bad', 'Problem found'], missed: ['warn', 'Missed last time'], due: ['none', 'Due'], done: ['ok', 'Checked'] };
+const EQ_STATUS = { out: ['bad', 'Out of service'], problem: ['bad', 'Problem found'], overdue: ['bad', 'Overdue'], missed: ['warn', 'Missed last time'], due: ['none', 'Due'], done: ['ok', 'Checked'] };
 const FREQ = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']];
-const STARTER_QUESTIONS = [{ text: 'Is it clean and free of damage?', good: 'yes' }, { text: 'Is it in its proper place and easy to reach?', good: 'yes' }, { text: 'Is anything missing, broken or out of date?', good: 'no' }];
+const Q_KINDS = [['yesno', 'Yes / No'], ['number', 'Reading'], ['choice', 'Choice'], ['photo', 'Photo'], ['date', 'Expiry date'], ['text', 'Written answer']];
+const yn = (text, good = 'yes') => ({ kind: 'yesno', text, good });
+// Ready-made checklists. Adjust them to your equipment, the manufacturer's instructions and local guidelines.
+const TEMPLATES = [
+  { id: 'aed', name: 'Defibrillator (AED)', frequency: 'daily', questions: [yn('Is the status indicator showing ready (green / OK)?'), yn('Is the AED in its cabinet or bag, easy to reach and signposted?'),
+    { kind: 'date', text: 'Electrode pads expiry date', warnDays: 30 }, { kind: 'date', text: 'Battery expiry date', warnDays: 30 }, yn('Are spare pads (adult and child) with it?'), yn('Is the rescue kit there (razor, scissors, gloves, face shield)?')] },
+  { id: 'firstaid', name: 'First aid kit', frequency: 'weekly', questions: [yn('Is the kit in its place and clearly signposted?'), yn('Is the seal intact, or has it been restocked since last used?'),
+    yn('Is anything missing or running low?', 'no'), { kind: 'date', text: 'Earliest expiry date of items in the kit', warnDays: 30 }, yn('Are gloves and CPR face shields there?')] },
+  { id: 'pool', name: 'Pool water test', frequency: 'daily', questions: [{ kind: 'number', text: 'Free chlorine', unit: 'mg/L', min: 1, max: 3 }, { kind: 'number', text: 'pH', unit: '', min: 7.2, max: 7.8 },
+    { kind: 'number', text: 'Combined chlorine', unit: 'mg/L', min: null, max: 1 }, { kind: 'number', text: 'Water temperature', unit: '°C', min: null, max: null },
+    { kind: 'choice', text: 'Water clarity', options: ['Clear, bottom visible', 'Slightly cloudy', 'Can’t see the bottom'], bad: ['Can’t see the bottom'] }, { kind: 'photo', text: 'Photo of the test result' }] },
+  { id: 'spinal', name: 'Spinal board', frequency: 'monthly', questions: [yn('Is the board free of cracks and damage?'), yn('Are all straps and buckles there and working?'), yn('Is the head immobiliser there and working?'), yn('Is it clean and stored ready to use?')] },
+  { id: 'oxygen', name: 'Oxygen resuscitation kit', frequency: 'daily', questions: [{ kind: 'choice', text: 'Cylinder level', options: ['Full', 'More than half', 'Less than half', 'Empty'], bad: ['Less than half', 'Empty'] },
+    yn('Are the masks (adult and child) and tubing there and sealed?'), yn('Is the bag-valve-mask there and working?'), yn('Is the suction unit charged and working?'), { kind: 'date', text: 'Cylinder service / test due date', warnDays: 30 }] },
+  { id: 'rescue', name: 'Rescue equipment', frequency: 'daily', questions: [yn('Are the rescue tubes in place and undamaged?'), yn('Are the reaching poles and throw ropes in place?'), yn('Is the lifebuoy in place?'), yn('Is anything damaged or missing?', 'no')] },
+  { id: 'fire', name: 'Fire extinguisher', frequency: 'monthly', questions: [yn('Is it in its place, visible and unobstructed?'), yn('Is the gauge in the green (if it has one)?'), yn('Is the pin and tamper seal intact?'), yn('Any damage, rust or leaks?', 'no'), { kind: 'date', text: 'Next service date on the tag', warnDays: 14 }] },
+  { id: 'chem', name: 'Chemical store', frequency: 'weekly', questions: [yn('Is the store locked?'), yn('Are containers labelled, closed and stored apart as required?'), yn('Any leaks or spills?', 'no'), yn('Is the spill kit and safety equipment (goggles, gloves) there?'), yn('Are the safety data sheets there and current?')] },
+];
 const ago = (iso) => {
   const t = Date.parse(iso.replace(' ', 'T') + (iso.includes('Z') ? '' : 'Z')), mins = Math.round((Date.now() - t) / 60000);
   if (mins < 2) return 'just now'; if (mins < 60) return `${mins} min ago`;
   const h = Math.round(mins / 60); if (h < 24) return `${h} hr ago`;
   return new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'Australia/Brisbane' });
 };
+const timeWord = (hhmm) => { const h = Number(hhmm.slice(0, 2)), mm = hhmm.slice(3, 5); return `${h % 12 || 12}${mm === '00' ? '' : ':' + mm}${h < 12 ? 'am' : 'pm'}`; };
+const rangeWord = (q) => (q.min != null && q.max != null ? `${q.min}–${q.max}` : q.min != null ? `at least ${q.min}` : q.max != null ? `no more than ${q.max}` : '') + (q.unit && (q.min != null || q.max != null) ? ` ${q.unit}` : '');
+const qSummary = (q) => ({ yesno: `right answer: ${q.good === 'no' ? 'No' : 'Yes'}`, number: rangeWord(q) ? `safe range: ${rangeWord(q)}` : `reading${q.unit ? ' in ' + q.unit : ''}`,
+  choice: `${(q.options || []).join(' / ')}${q.bad?.length ? ` · flags: ${q.bad.join(', ')}` : ''}`, photo: 'photo required', date: `flags if expired or within ${q.warnDays ?? 30} days`, text: 'written answer' }[q.kind] || '');
 // A photo as a JPEG no bigger than max px on its long side
 function jpegFrom(file, max = 1400) {
   return new Promise((resolve, reject) => {
@@ -669,46 +691,119 @@ function jpegFrom(file, max = 1400) {
 function drawInspections() {
   const d = cache.equipment, main = document.querySelector('main');
   const eqs = d.equipment, done = eqs.filter((e) => e.checked).length;
-  const counts = { problem: d.problems.length, missed: eqs.filter((e) => e.status === 'missed').length, due: eqs.filter((e) => e.status === 'due').length };
+  const n = (s) => eqs.filter((e) => e.status === s).length;
+  const counts = { problem: d.problems.length, out: n('out'), overdue: n('overdue'), missed: n('missed'), due: n('due') };
   const card = (e) => { const [t, w] = EQ_STATUS[e.status];
-    return `<button type="button" class="glass eq-card t-${t}" data-eq="${esc(e.id)}">
-      <span class="eq-photo">${e.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="" loading="lazy">` : svg('clip', 28, 1.8)}</span>
+    return `<button type="button" class="glass eq-card t-${t} ${e.status === 'out' ? 'is-out' : ''}" data-eq="${esc(e.id)}">
+      <span class="eq-photo">${e.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="" loading="lazy">` : svg('clip', 28, 1.8)}${e.status === 'out' ? '<span class="eq-out-tag">Out of service</span>' : ''}</span>
       <span class="eq-body"><span class="eq-top"><b>${esc(e.name)}</b>${orb(t, 22)}</span>
         <small>${esc([e.place, e.location].filter(Boolean).join(' · ') || 'Whole organisation')}</small>
-        <span class="eq-meta"><span class="eq-freq">${e.frequencyWord}</span><span class="eq-st">${w}</span></span>
+        <span class="eq-meta"><span class="eq-freq">${e.frequencyWord}${e.dueTime ? ` · by ${timeWord(e.dueTime)}` : ''}</span><span class="eq-st">${w}</span></span>
         <small class="eq-last">${e.last ? `Last checked ${ago(e.last.at)} by ${esc(e.last.by)}` : 'Not checked yet'}</small></span></button>`; };
+  const order = { out: 0, problem: 1, overdue: 2, missed: 3, due: 4, done: 5 };
   main.innerHTML = `
     <div class="page-head insp-head"><div><h1>Inspections</h1><div class="muted small">Equipment your staff check, and what they found.</div></div>
-      ${canManage() ? `<div class="head-btns"><button class="btn" id="addeq">${svg('plus', 16, 2.6)} Add equipment</button></div>` : ''}</div>
+      <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} Inspection log</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} QR codes</button>` : ''}
+      ${canManage() ? `<button class="btn" id="addeq">${svg('plus', 16, 2.6)} Add equipment</button>` : ''}</div></div>
     ${eqs.length ? `<div class="tiles insp-tiles">
-      ${[[done + ' of ' + eqs.length, 'Checked this period', 'ok'], [counts.problem, counts.problem === 1 ? 'Problem to fix' : 'Problems to fix', counts.problem ? 'bad' : 'none'],
-        [counts.missed, 'Missed last time', counts.missed ? 'warn' : 'none'], [counts.due, 'Still due', 'none']].map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>` : ''}
+      ${[[done + ' of ' + eqs.length, 'Checked this period', 'ok'], [eqs.filter((e) => e.status === 'out' || e.status === 'problem' || e.openFlagId).length, 'With a problem or out of service', eqs.some((e) => e.status === 'out' || e.openFlagId) ? 'bad' : 'none'],
+        [counts.overdue + counts.missed, 'Overdue or missed', counts.overdue + counts.missed ? 'warn' : 'none'], [counts.due, 'Still due', 'none']].map(([v, l, t]) => `<div class="glass tile t-${t}"><div class="n">${v}</div><div class="l">${l}</div></div>`).join('')}</div>` : ''}
     ${d.problems.length ? `<section class="glass panel insp-problems"><div class="todo-head"><h2>Problems to fix</h2></div><ul class="olist">${d.problems.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb('bad', 30)}
-      <div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.note ? ` · “${esc(x.note)}”` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
-    ${eqs.length ? `<h2 class="sect">Equipment</h2><div class="eq-grid">${eqs.map(card).join('')}</div>`
+      <div class="grow"><div class="title">${esc(x.equipmentName)}${eqs.find((e) => e.id === x.equipmentId)?.status === 'out' ? ' <span class="eq-out-pill">Out of service</span>' : ''}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.note ? ` · “${esc(x.note)}”` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
+    ${eqs.length ? `<h2 class="sect">Equipment</h2><div class="eq-grid">${[...eqs].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map(card).join('')}</div>`
       : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Set up your first piece of equipment</h2>
-        <p class="muted">Add a photo, a short checklist and how often it’s checked (daily, weekly or monthly). The staff responsible see it in their SportsVIA Passport, and anything wrong is flagged to you straight away.</p>
+        <p class="muted">Start from a ready-made checklist (defibrillator, first aid kit, pool water test and more), add a photo and choose how often it’s checked. The staff responsible see it in their SportsVIA Passport, can scan its QR code to start, and anything wrong is flagged to you straight away.</p>
         ${canManage() ? `<button class="btn" id="addeq2">${svg('plus', 16, 2.6)} Add equipment</button>` : ''}</section>`}
     ${d.recent.length ? `<h2 class="sect">Recent inspections</h2><section class="glass panel"><ul class="olist">${d.recent.slice(0, 15).map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">
-      ${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 26)}<div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}`;
+      ${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 26)}<div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ''}${x.scanned ? ' · scanned' : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}`;
   for (const id of ['addeq', 'addeq2']) { const b = document.getElementById(id); if (b) b.onclick = () => equipmentForm(); }
+  document.getElementById('logpdf')?.addEventListener('click', () => logForm());
+  document.getElementById('qrall')?.addEventListener('click', () => printQr(eqs));
   for (const b of main.querySelectorAll('[data-eq]')) b.onclick = () => equipmentSheet(b.dataset.eq);
   for (const b of main.querySelectorAll('[data-insp]')) b.onclick = () => inspectionSheet(b.dataset.insp);
   const i = new URLSearchParams(location.hash.split('?')[1] || '').get('i');
   if (i) inspectionSheet(i);
+}
+// The inspection log PDF for a period
+function logForm(equipmentId = null) {
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  const back = (n) => new Date(Date.parse(today) - n * 864e5).toISOString().slice(0, 10);
+  const mStart = today.slice(0, 8) + '01';
+  const lastM = new Date(Date.parse(mStart) - 864e5).toISOString().slice(0, 10);
+  const presets = [['Last 7 days', back(6), today], ['Last 30 days', back(29), today], ['This month', mStart, today], ['Last month', lastM.slice(0, 8) + '01', lastM], ['Last 12 months', back(364), today]];
+  const eq = equipmentId && cache.equipment.equipment.find((e) => e.id === equipmentId);
+  const dr = modal(`<div class="meta">PDF</div><h2>Inspection log${eq ? `: ${esc(eq.name)}` : ''}</h2>
+    <p class="small muted" style="margin:0 0 12px">Every inspection and missed check in the period, with who did it, what they found and how it was fixed. Ready for councils, insurers and pool safety audits.</p>
+    <div class="chips" style="margin-bottom:12px">${presets.map(([l, f, t], k) => `<button type="button" class="chip ${k === 1 ? 'on' : ''}" data-f="${f}" data-t="${t}">${l}</button>`).join('')}</div>
+    <div class="log-dates"><label class="field">From<input type="date" id="lfrom" value="${back(29)}" max="${today}"></label><label class="field">To<input type="date" id="lto" value="${today}" max="${today}"></label></div>
+    <button class="btn block" id="lgo">${svg('down', 16, 2.6)} Download PDF</button><div id="lout"></div>`);
+  for (const b of dr.querySelectorAll('[data-f]')) b.onclick = () => { dr.querySelector('#lfrom').value = b.dataset.f; dr.querySelector('#lto').value = b.dataset.t; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x === b); };
+  dr.querySelector('#lgo').onclick = async (ev) => {
+    const b = ev.currentTarget, from = dr.querySelector('#lfrom').value, to = dr.querySelector('#lto').value;
+    b.disabled = true; b.textContent = 'Preparing…';
+    try {
+      const res = await api(`/org/${encodeURIComponent(orgId)}/inspections/log?from=${from}&to=${to}${equipmentId ? `&equipment=${encodeURIComponent(equipmentId)}` : ''}`);
+      const url = URL.createObjectURL(await res.blob()), name = `${currentOrg().name} inspection log ${from} to ${to}.pdf`;
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      dr.querySelector('#lout').innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
+    } catch (e) { flash(e.message, 'bad'); }
+    b.disabled = false; b.innerHTML = `${svg('down', 16, 2.6)} Download PDF`;
+  };
+}
+// QR codes to print and stick on equipment: one per card, six to an A4 page
+async function printQr(list) {
+  if (!list.length) return;
+  const w = window.open('', '_blank');
+  if (!w) return flash('Allow pop-ups to print the QR codes', 'bad');
+  w.document.write('<p style="font:16px system-ui;padding:20px">Preparing QR codes…</p>');
+  try {
+    const { qrSVG } = await import('/qr.js');
+    const codes = [];
+    for (const e of list) codes.push({ e, q: await (await api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/qr`)).json() });
+    const org = currentOrg();
+    w.document.open();
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>QR codes · ${esc(org.name)}</title><style>
+      @page { size: A4; margin: 12mm; } body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #0b1a10; }
+      .bar { display: flex; gap: 12px; align-items: center; padding: 14px 18px; background: #0b1a10; color: #fff; } .bar button { font: inherit; font-weight: 700; padding: 10px 18px; border-radius: 999px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; padding: 8mm; } .card { border: 2px solid #0b1a10; border-radius: 14px; padding: 7mm 6mm; text-align: center; break-inside: avoid; height: 80mm; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; }
+      .card svg { width: 42mm; height: 42mm; } .name { font-weight: 800; font-size: 15pt; margin: 3mm 0 1mm; } .meta { font-size: 8.5pt; color: #4a5a50; } .how { margin-top: auto; font-size: 8.5pt; font-weight: 700; }
+      .brand { display: flex; gap: 5px; align-items: center; font-weight: 800; font-size: 9pt; margin-bottom: 2mm; } .brand img { width: 14px; height: 14px; } .brand b { color: #6aa416; }
+      @media print { .bar { display: none; } .grid { padding: 0; } }</style></head><body>
+      <div class="bar"><span>${codes.length} QR code${codes.length === 1 ? '' : 's'}. Print them, cut them out and stick each one on (or beside) its equipment.</span><span style="flex:1"></span><button onclick="print()">Print</button></div>
+      <div class="grid">${codes.map(({ e, q }) => `<div class="card"><div class="brand"><img src="/brand/orb.svg" alt=""><span>Sports<b>VIA</b></span><span>· ${esc(org.name)}</span></div>${qrSVG(q.url, { quiet: 1 })}
+        <div class="name">${esc(e.name)}</div><div class="meta">${esc([e.place, e.location, `${e.frequencyWord} check${e.dueTime ? ' by ' + timeWord(e.dueTime) : ''}`].filter(Boolean).join(' · '))}</div>
+        <div class="how">Scan with your phone camera to do this check</div></div>`).join('')}</div></body></html>`);
+    w.document.close();
+  } catch (e) { w.close(); flash(e.message, 'bad'); }
 }
 async function equipmentSheet(id) {
   const e = cache.equipment.equipment.find((x) => x.id === id); if (!e) return;
   const [t, w] = EQ_STATUS[e.status];
   const who = [...e.positions.map((pid) => cache.equipment.positions.find((p) => p.id === pid)?.name), ...e.people.map((mid) => cache.equipment.people.find((p) => p.membershipId === mid)?.name)].filter(Boolean);
   const dr = modal(`${e.photoUrl ? `<img class="eq-hero" src="${esc(e.photoUrl)}" alt="">` : ''}
-    <div class="meta">${esc(e.frequencyWord)} check · ${esc(w)}</div><h2 style="display:flex;gap:10px;align-items:center">${orb(t, 26)} ${esc(e.name)}</h2>
+    <div class="meta">${esc(e.frequencyWord)} check${e.dueTime ? `, due by ${timeWord(e.dueTime)}` : ''} · ${esc(w)}</div><h2 style="display:flex;gap:10px;align-items:center">${orb(t, 26)} ${esc(e.name)}</h2>
     <p class="small muted" style="margin:0 0 12px">${esc([e.place || 'Whole organisation', e.location].filter(Boolean).join(' · '))}</p>
+    ${e.outOfService ? `<div class="notice bad"><b>Out of service</b> since ${ago(e.outOfService.at)}${e.outOfService.note ? `: “${esc(e.outOfService.note)}”` : ''}. Staff see a warning not to use it, and its check is paused.</div>` : ''}
+    <div class="row-btns" style="justify-content:flex-start;margin:4px 0 14px;flex-wrap:wrap">
+      <button class="btn ghost sm" id="eqqr">${svg('qr', 15, 2.2)} QR code</button><button class="btn ghost sm" id="eqlog">${svg('down', 15, 2.6)} Inspection log</button>
+      ${canManage() ? `<button class="btn ghost sm" id="eqsvc">${e.outOfService ? 'Back in service' : 'Take out of service'}</button>` : ''}</div>
     <div class="label">Who checks it</div><p class="small" style="margin:4px 0 14px">${who.length ? esc(who.join(', ')) : `Everyone with a role ${e.place ? 'at ' + esc(e.place) : 'in the organisation'}`}</p>
-    <div class="label">Checklist</div><ol class="eq-qs">${e.questions.map((q) => `<li>${esc(q.text)}${q.kind === 'yesno' ? ` <span class="muted small">(right answer: ${q.good === 'yes' ? 'Yes' : 'No'})</span>` : ' <span class="muted small">(written answer)</span>'}</li>`).join('')}</ol>
+    <div class="label">Checklist</div><ol class="eq-qs">${e.questions.map((q) => `<li>${esc(q.text)} <span class="muted small">(${esc(qSummary(q))})</span></li>`).join('')}</ol>
     ${canManage() ? `<div class="row-btns" style="justify-content:flex-start"><button class="btn ghost" id="eqedit">Edit</button><button class="btn ghost danger-text" id="eqdel">Remove</button></div>` : ''}
     <div class="label" style="margin-top:16px">Inspections</div><ul class="olist" id="eqhist"><li class="muted small">Loading…</li></ul>`, { wide: true });
   dr.querySelector('#eqedit')?.addEventListener('click', () => equipmentForm(e));
+  dr.querySelector('#eqqr').onclick = () => printQr([e]);
+  dr.querySelector('#eqlog').onclick = () => logForm(e.id);
+  dr.querySelector('#eqsvc')?.addEventListener('click', async () => {
+    let note = '';
+    if (!e.outOfService) {
+      const d2 = modal(`<h2>Take ${esc(e.name)} out of service?</h2><p class="small muted">Staff will see a warning not to use it, and its check is paused until it’s back in service.</p>
+        <label class="field">Why? (optional)<input id="oosnote" maxlength="500" placeholder="e.g. Pads expired, new ones ordered"></label><button class="btn block" id="oosgo">Take out of service</button>`);
+      await new Promise((res) => { d2.querySelector('#oosgo').onclick = () => { note = d2.querySelector('#oosnote').value; res(); }; });
+    }
+    try { await api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/service`, { method: 'POST', body: JSON.stringify({ out: !e.outOfService, note }) }); } catch (err) { return flash(err.message, 'bad'); }
+    flash(e.outOfService ? 'Back in service' : 'Out of service'); fresh(); render();
+  });
   dr.querySelector('#eqdel')?.addEventListener('click', async () => {
     if (!(await confirmBox(`Remove ${e.name}?`, 'Staff stop seeing its check. Past inspections are kept.', 'Remove', true))) return;
     await api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/archive`, { method: 'POST', body: '{}' });
@@ -717,68 +812,103 @@ async function equipmentSheet(id) {
   try {
     const h = await (await api(`/org/${encodeURIComponent(orgId)}/equipment/${e.id}/history`)).json();
     const box = dr.querySelector('#eqhist');
-    box.innerHTML = h.length ? h.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 24)}<div class="grow"><div class="title">${esc(x.by)}</div><div class="meta">${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ' · all fine'}</div></div><span class="org-status-go">›</span></button></li>`).join('') : '<li class="muted small">No inspections yet.</li>';
+    box.innerHTML = h.length ? h.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 24)}<div class="grow"><div class="title">${esc(x.by)}</div><div class="meta">${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ' · all fine'}${x.scanned ? ' · scanned' : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('') : '<li class="muted small">No inspections yet.</li>';
     for (const b of box.querySelectorAll('[data-insp]')) b.onclick = () => inspectionSheet(b.dataset.insp);
   } catch {}
 }
+const answerWord = (a) => (a.kind === 'yesno' ? (a.a === 'yes' ? 'Yes' : 'No') : a.kind === 'number' ? `${a.a}${a.unit ? ' ' + a.unit : ''}` : a.kind === 'date' ? dmy(a.a) : a.kind === 'photo' ? 'Photo' : esc(a.a || 'No answer'));
 async function inspectionSheet(id) {
   let x;
   try { x = await (await api(`/org/${encodeURIComponent(orgId)}/inspections/${encodeURIComponent(id)}`)).json(); } catch (e) { return flash(e.message, 'bad'); }
   const tone = x.flags ? (x.resolved ? 'info' : 'bad') : 'ok';
   const dr = modal(`<div class="meta">Inspection · ${esc(new Date(x.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</div>
     <h2 style="display:flex;gap:10px;align-items:center">${orb(tone, 26)} ${esc(x.equipmentName)}</h2>
-    <p class="small muted" style="margin:0 0 12px">Checked by ${esc(x.by)}${x.place ? ` · ${esc(x.place)}` : ''}</p>
-    ${x.flags ? `<div class="notice ${x.resolved ? '' : 'bad'}">${x.resolved ? `Fixed${x.resolved.by ? ` by ${esc(x.resolved.by)}` : ''}${x.resolved.note ? `: “${esc(x.resolved.note)}”` : ''}` : `${x.flags} problem${x.flags === 1 ? '' : 's'} found`}</div>` : '<div class="notice">Everything was as it should be.</div>'}
+    <p class="small muted" style="margin:0 0 12px">Checked by ${esc(x.by)}${x.place ? ` · ${esc(x.place)}` : ''}${x.scanned ? ' · <b class="scan-tag">' + svg('qr', 12, 2.4) + ' scanned at the equipment</b>' : ''}</p>
+    ${x.flags ? `<div class="notice ${x.resolved ? '' : 'bad'}">${x.resolved ? `Fixed${x.resolved.by ? ` by ${esc(x.resolved.by)}` : ''}${x.resolved.note ? `: “${esc(x.resolved.note)}”` : ''}` : `${x.flags} problem${x.flags === 1 ? '' : 's'} found${x.equipmentOutOfService ? ' · equipment is out of service' : ''}`}</div>` : '<div class="notice">Everything was as it should be.</div>'}
     <ul class="insp-answers">${x.answers.map((a) => `<li class="${a.ok ? '' : 'wrong'}">${orb(a.ok ? 'ok' : 'bad', 22)}<div class="grow"><div>${esc(a.q)}</div>
-      <div class="meta">${a.kind === 'yesno' ? `Answered <b>${a.a === 'yes' ? 'Yes' : 'No'}</b>${a.ok ? '' : ` · should be ${a.good === 'yes' ? 'Yes' : 'No'}`}` : esc(a.a || 'No answer')}</div></div></li>`).join('')}</ul>
+      <div class="meta"><b>${answerWord(a)}</b>${a.why && a.kind !== 'yesno' ? ` · ${esc(a.why)}` : ''}${!a.ok && a.kind === 'yesno' ? ` · should be ${a.good === 'yes' ? 'Yes' : 'No'}` : ''}${a.kind === 'number' && a.ok && (a.min != null || a.max != null) ? ` · safe range ${esc(rangeWord(a))}` : ''}</div>
+      ${a.photoUrl ? `<a href="${esc(a.photoUrl)}" target="_blank" rel="noopener"><img class="ans-photo" src="${esc(a.photoUrl)}" alt="${esc(a.q)}"></a>` : ''}</div></li>`).join('')}</ul>
     ${x.note ? `<div class="label">Their note</div><p style="margin:4px 0 12px">“${esc(x.note)}”</p>` : ''}
     ${x.photoUrl ? `<div class="label">Their photo</div><img class="eq-hero" src="${esc(x.photoUrl)}" alt="Photo taken during the inspection">` : ''}
-    ${x.flags && !x.resolved && canManage() ? `<label class="field" style="margin-top:12px">What was done? (optional)<input id="fixnote" maxlength="500" placeholder="e.g. New pads fitted"></label><button class="btn block" id="fixed">Mark as fixed</button>` : ''}`, { wide: true });
+    ${x.flags && !x.resolved && canManage() ? `<label class="field" style="margin-top:12px">What was done? (optional)<input id="fixnote" maxlength="500" placeholder="e.g. New pads fitted"></label>
+      ${x.equipmentOutOfService ? '<label class="toggle" style="margin:4px 0 12px"><input type="checkbox" id="backin" checked> Put it back in service</label>' : ''}<button class="btn block" id="fixed">Mark as fixed</button>` : ''}`, { wide: true });
   dr.querySelector('#fixed')?.addEventListener('click', async (ev) => {
     ev.currentTarget.disabled = true;
-    try { await api(`/org/${encodeURIComponent(orgId)}/inspections/${x.id}/resolve`, { method: 'POST', body: JSON.stringify({ note: dr.querySelector('#fixnote').value }) }); }
+    try { await api(`/org/${encodeURIComponent(orgId)}/inspections/${x.id}/resolve`, { method: 'POST', body: JSON.stringify({ note: dr.querySelector('#fixnote').value, backInService: !!dr.querySelector('#backin')?.checked }) }); }
     catch (e) { ev.currentTarget.disabled = false; return flash(e.message, 'bad'); }
     flash('Marked as fixed'); fresh(); if (location.hash.includes('?i=')) history.replaceState(null, '', '#/inspections'); render();
   });
 }
 function equipmentForm(e = null) {
   const d = cache.equipment;
-  let qs = e ? e.questions.map((q) => ({ ...q })) : STARTER_QUESTIONS.map((q, i) => ({ id: 'n' + i, kind: 'yesno', ...q }));
-  let photo = null;
+  const copyQs = (list) => list.map((q, i) => ({ id: q.id || 'n' + Date.now() + i, ...q, options: q.options ? [...q.options] : undefined, bad: q.bad ? [...q.bad] : undefined }));
+  let qs = e ? copyQs(e.questions) : [];
+  let photo = null, freq = e?.frequency || 'weekly';
   const dr = modal(`<div class="meta">${e ? 'Edit equipment' : 'New equipment'}</div><h2>${e ? esc(e.name) : 'Add equipment'}</h2>
     <form id="eqf" class="eq-form">
+      ${e ? '' : `<div class="field"><span>Start from a ready-made checklist</span><div class="tpl-grid">${TEMPLATES.map((t) => `<button type="button" class="tpl" data-tpl="${t.id}">${esc(t.name)}<small>${t.questions.length} questions · ${t.frequency}</small></button>`).join('')}<button type="button" class="tpl" data-tpl="">Blank<small>Write your own</small></button></div>
+        <div class="small muted" style="margin-top:6px">Adjust any checklist to your equipment, the manufacturer’s instructions and your local guidelines.</div></div>`}
       <div class="eq-photo-pick"><span class="eq-photo big" id="eqprev">${e?.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="">` : svg('camera', 28, 1.8)}</span>
         <div><b>Photo</b><div class="small muted">So staff know exactly what to check.</div><label class="btn ghost sm" style="margin-top:8px;cursor:pointer">${e?.photoUrl ? 'Change photo' : 'Add a photo'}<input type="file" id="eqfile" accept="image/*" hidden></label></div></div>
-      <label class="field">Name<input name="name" required maxlength="100" value="${esc(e?.name || '')}" placeholder="e.g. Defibrillator, Pool rescue tube, Spinal board"></label>
+      <label class="field">Name<input name="name" required maxlength="100" value="${esc(e?.name || '')}" placeholder="e.g. Defibrillator, Main pool water, Spinal board"></label>
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(e ? e.unitId : currentOrg().unitId)}</select></label>` : ''}
       <label class="field">Where exactly (optional)<input name="location" maxlength="120" value="${esc(e?.location || '')}" placeholder="e.g. First aid room, beside the door"></label>
-      <div class="field"><span>How often</span><div class="seg-theme" role="group">${FREQ.map(([v, l]) => `<button type="button" data-f="${v}" class="${(e?.frequency || 'weekly') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="field"><span>How often</span><div class="seg-theme" role="group" id="freqs">${FREQ.map(([v, l]) => `<button type="button" data-f="${v}" class="${freq === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <label class="field" id="duewrap" ${freq === 'daily' ? '' : 'hidden'}>Due by (optional)<input type="time" name="dueTime" value="${esc(e?.dueTime || '')}" step="900">
+        <small class="muted">Staff are reminded 30 minutes before. If it isn’t done by then, you’re told it’s overdue.</small></label>
       <div class="field"><span>Who checks it</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, people, or leave both empty for everyone with a role at this place.</div>
         ${d.positions.length ? `<div class="chips">${d.positions.map((p) => `<label class="chip"><input type="checkbox" name="pos" value="${esc(p.id)}" ${e?.positions.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>` : ''}
         <details class="eq-people" ${e?.people.length ? 'open' : ''}><summary>Choose people${e?.people.length ? ` (${e.people.length})` : ''}</summary>
           <div class="chips">${d.people.map((p) => `<label class="chip"><input type="checkbox" name="ppl" value="${esc(p.membershipId)}" ${e?.people.includes(p.membershipId) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('') || '<span class="muted small">Nobody linked yet</span>'}</div></details></div>
-      <div class="field"><span>Checklist</span><div class="small muted" style="margin:-2px 0 6px">Questions staff answer. A Yes/No answer that isn’t the right one flags the inspection to you.</div>
+      <div class="field"><span>Checklist</span><div class="small muted" style="margin:-2px 0 6px">Answers that aren’t right (a No, a reading outside the safe range, a flagged choice, an expired date) flag the inspection to you.</div>
         <ol class="eq-qedit" id="qlist"></ol>
-        <div class="row-btns" style="justify-content:flex-start;margin:6px 0 0"><button type="button" class="btn ghost sm" id="addq">${svg('plus', 14, 2.6)} Yes/No question</button><button type="button" class="btn ghost sm" id="addt">${svg('plus', 14, 2.6)} Written answer</button></div></div>
+        <div class="add-q"><select id="addkind" aria-label="Type of question">${Q_KINDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button type="button" class="btn ghost sm" id="addq">${svg('plus', 14, 2.6)} Add question</button></div></div>
       <button class="btn block" type="submit">${e ? 'Save changes' : 'Add equipment'}</button>
     </form>`, { wide: true });
-  let freq = e?.frequency || 'weekly';
-  for (const b of dr.querySelectorAll('[data-f]')) b.onclick = () => { freq = b.dataset.f; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x === b); };
+  const setFreq = (f) => { freq = f; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x.dataset.f === f); dr.querySelector('#duewrap').hidden = f !== 'daily'; };
+  for (const b of dr.querySelectorAll('[data-f]')) b.onclick = () => setFreq(b.dataset.f);
   const qlist = dr.querySelector('#qlist');
+  const settings = (q) => ({
+    yesno: `<select class="qs" data-k="good"><option value="yes" ${q.good !== 'no' ? 'selected' : ''}>Right answer: Yes</option><option value="no" ${q.good === 'no' ? 'selected' : ''}>Right answer: No</option></select>`,
+    number: `<span class="qrow"><input class="qs sm" data-k="min" type="number" step="any" placeholder="Min" value="${q.min ?? ''}"><span>to</span><input class="qs sm" data-k="max" type="number" step="any" placeholder="Max" value="${q.max ?? ''}"><input class="qs sm" data-k="unit" maxlength="12" placeholder="Unit" value="${esc(q.unit || '')}"></span><small class="muted">Safe range. Leave either end empty if there isn’t one.</small>`,
+    choice: `<input class="qs" data-k="options" placeholder="Choices, separated by commas" value="${esc((q.options || []).join(', '))}"><input class="qs" data-k="bad" placeholder="Which choices are a problem? (separated by commas)" value="${esc((q.bad || []).join(', '))}">`,
+    photo: '<small class="muted">Staff must take a photo.</small>',
+    date: `<span class="qrow"><span>Flag if it expires within</span><input class="qs sm" data-k="warnDays" type="number" min="0" max="365" value="${q.warnDays ?? 30}"><span>days</span></span>`,
+    text: '<small class="muted">Staff type an answer. It never flags.</small>',
+  }[q.kind]);
   const drawQs = () => {
-    qlist.innerHTML = qs.map((q, i) => `<li data-i="${i}"><input class="qtext" value="${esc(q.text)}" maxlength="200" placeholder="${q.kind === 'text' ? 'e.g. Anything else to report?' : 'e.g. Is the status light green?'}">
-      ${q.kind === 'yesno' ? `<select class="qgood" aria-label="Right answer"><option value="yes" ${q.good !== 'no' ? 'selected' : ''}>Right answer: Yes</option><option value="no" ${q.good === 'no' ? 'selected' : ''}>Right answer: No</option></select>` : '<span class="q-written">Written answer</span>'}
-      <button type="button" class="q-del" aria-label="Remove question">${svg('trash', 16, 2)}</button></li>`).join('');
-    for (const li of qlist.children) {
-      const q = qs[+li.dataset.i];
+    qlist.innerHTML = qs.map((q, i) => `<li data-i="${i}" class="qcard"><div class="qhead"><span class="qkind">${esc(Q_KINDS.find(([v]) => v === q.kind)?.[1] || '')}</span><span class="grow"></span>
+        <button type="button" class="q-mv" data-mv="-1" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="q-mv" data-mv="1" aria-label="Move down" ${i < qs.length - 1 ? '' : 'disabled'}>↓</button>
+        <button type="button" class="q-del" aria-label="Remove question">${svg('trash', 16, 2)}</button></div>
+      <input class="qtext" value="${esc(q.text)}" maxlength="200" placeholder="Question">
+      <div class="qset">${settings(q)}</div></li>`).join('') || '<li class="muted small">No questions yet. Choose a ready-made checklist above, or add questions.</li>';
+    for (const li of qlist.querySelectorAll('[data-i]')) {
+      const i = +li.dataset.i, q = qs[i];
       li.querySelector('.qtext').oninput = (ev) => { q.text = ev.target.value; };
-      const g = li.querySelector('.qgood'); if (g) g.onchange = () => { q.good = g.value; };
-      li.querySelector('.q-del').onclick = () => { qs.splice(+li.dataset.i, 1); drawQs(); };
+      for (const s of li.querySelectorAll('.qs')) s.oninput = s.onchange = () => {
+        const k = s.dataset.k, v = s.value;
+        if (k === 'options' || k === 'bad') q[k] = v.split(',').map((x) => x.trim()).filter(Boolean);
+        else if (k === 'min' || k === 'max') q[k] = v === '' ? null : Number(v);
+        else if (k === 'warnDays') q[k] = Number(v || 0);
+        else q[k] = v;
+      };
+      li.querySelector('.q-del').onclick = () => { qs.splice(i, 1); drawQs(); };
+      for (const b of li.querySelectorAll('[data-mv]')) b.onclick = () => { const j = i + Number(b.dataset.mv); [qs[i], qs[j]] = [qs[j], qs[i]]; drawQs(); };
     }
   };
   drawQs();
-  dr.querySelector('#addq').onclick = () => { qs.push({ id: 'n' + Date.now(), kind: 'yesno', text: '', good: 'yes' }); drawQs(); qlist.lastElementChild.querySelector('input').focus(); };
-  dr.querySelector('#addt').onclick = () => { qs.push({ id: 'n' + Date.now(), kind: 'text', text: '' }); drawQs(); qlist.lastElementChild.querySelector('input').focus(); };
+  for (const b of dr.querySelectorAll('[data-tpl]')) b.onclick = () => {
+    const t = TEMPLATES.find((x) => x.id === b.dataset.tpl);
+    for (const y of dr.querySelectorAll('[data-tpl]')) y.classList.toggle('on', y === b);
+    qs = t ? copyQs(t.questions) : [];
+    if (t) { const nm = dr.querySelector('[name=name]'); if (!nm.value) nm.value = t.name; setFreq(t.frequency); }
+    drawQs();
+  };
+  dr.querySelector('#addq').onclick = () => {
+    const kind = dr.querySelector('#addkind').value;
+    qs.push({ id: 'n' + Date.now(), kind, text: '', ...(kind === 'yesno' ? { good: 'yes' } : kind === 'number' ? { min: null, max: null, unit: '' } : kind === 'choice' ? { options: [], bad: [] } : kind === 'date' ? { warnDays: 30 } : {}) });
+    drawQs(); qlist.lastElementChild.querySelector('.qtext').focus();
+  };
   dr.querySelector('#eqfile').onchange = async (ev) => {
     const f = ev.target.files[0]; if (!f) return;
     try { photo = await jpegFrom(f); dr.querySelector('#eqprev').innerHTML = `<img src="${URL.createObjectURL(photo)}" alt="">`; } catch (err) { flash(err.message, 'bad'); }
@@ -786,7 +916,7 @@ function equipmentForm(e = null) {
   dr.querySelector('#eqf').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target, btn = f.querySelector('[type=submit]');
-    const body = { id: e?.id, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq,
+    const body = { id: e?.id, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '',
       positions: [...f.querySelectorAll('[name=pos]:checked')].map((x) => x.value), people: [...f.querySelectorAll('[name=ppl]:checked')].map((x) => x.value), questions: qs.filter((q) => q.text.trim()) };
     btn.disabled = true;
     try {
@@ -871,6 +1001,8 @@ function todoItems(members, approvals) {
   const items = [];
   // Site inspections: problems found, and checks nobody did last time
   for (const x of cache.equipment?.problems || []) items.push({ rank: 0.5, tone: 'bad', title: `Problem found: ${x.equipmentName}`, sub: `${x.by}${x.note ? `: “${x.note}”` : ''}`, go: `#/inspections?i=${x.id}`, goLabel: 'View' });
+  for (const e of (cache.equipment?.equipment || []).filter((e) => e.status === 'out' && !(cache.equipment?.problems || []).some((x) => x.equipmentId === e.id))) items.push({ rank: 0.6, tone: 'bad', title: `${e.name} is out of service`, sub: e.outOfService?.note || 'Put it back in service once it’s fixed', go: '#/inspections', goLabel: 'Inspections' });
+  for (const e of (cache.equipment?.equipment || []).filter((e) => e.status === 'overdue')) items.push({ rank: 1.5, tone: 'bad', title: `${e.name} check is overdue`, sub: `It was due by ${timeWord(e.dueTime)} today`, go: '#/inspections', goLabel: 'Inspections' });
   for (const e of (cache.equipment?.equipment || []).filter((e) => e.status === 'missed')) items.push({ rank: 4.5, tone: 'warn', title: `${e.name} wasn’t checked last ${({ daily: 'day', weekly: 'week', monthly: 'month' })[e.frequency]}`, sub: [e.place, e.frequencyWord + ' check'].filter(Boolean).join(' · '), go: '#/inspections', goLabel: 'Inspections' });
   const active = members.filter((m) => m.status === 'active');
   const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);

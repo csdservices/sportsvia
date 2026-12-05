@@ -16,7 +16,7 @@ import { renderVerifyPage } from './verify-page.js';
 import { notify, listNotifications, markRead } from './notify.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
-import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs } from './inspections.js';
+import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runInspectionTimers } from './inspections.js';
 import { documentsFor, personDocumentsApi, orgDocumentsApi } from './library.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
@@ -42,6 +42,8 @@ export default {
   },
   // Daily at 7am Brisbane (see [triggers] in wrangler.toml): expiry reminders and organisation summaries
   async scheduled(event, env, ctx) {
+    // Every 15 minutes: due-by times for equipment checks. Once a day (7am Brisbane): everything else.
+    if (event.cron === '*/15 * * * *') { ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runInspectionTimers(env); })()); return; }
     ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runInspectionJobs(env); await clearOldRateEvents(env.DB); })());
   },
 };
@@ -839,7 +841,8 @@ const isSecure = (url) => url.protocol === 'https:' || url.hostname === 'localho
 const trialCapMessage = () => `The free trial covers up to ${TRIAL_MEMBER_CAP} people (linked or invited). Choose a plan to add more.`;
 
 // After signing in, go back to the sign-up pages if that's where they came from (never anywhere else)
-const safeNext = (v) => (typeof v === 'string' && /^\/start\/[\w\-/#?=&.%]*$/.test(v) && !v.includes('//') ? v : null);
+// Where to go after signing in: the sign-up pages, or an equipment QR code
+const safeNext = (v) => (typeof v === 'string' && (/^\/start\/[\w\-/#?=&.%]*$/.test(v) || /^\/#\/q\/[A-Za-z0-9_-]{8,64}$/.test(v)) && !v.includes('//') ? v : null);
 
 async function requestLogin(request, env, url) {
   const body = await request.json().catch(() => ({}));
@@ -1085,7 +1088,7 @@ async function orgApi(request, env, person, orgId, p) {
   const needOrgAdmin = () => { if (!canManage || !orgLevel) throw new HttpError(403, 'Only organisation admins can do this'); };
   const today = todayBrisbane();
   // Site inspections: equipment, checklists and inspections
-  { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
+  { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope, scopeUnitId: link.unit_id || null }); if (r) return r; }
   // Policies and documents for staff
   { const r = await orgDocumentsApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
   // Memberships this person may see: anyone with a role in their part (former

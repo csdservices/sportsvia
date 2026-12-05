@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.29.0 — 2026-12-05
+**Inspections, second round**
+- **QR codes**: each piece of equipment has one. "QR codes" prints them (six to an A4 page) to stick on the equipment. Staff scan with their phone camera and go straight to the check (after signing in if needed); the inspection is marked "scanned at the equipment".
+- **More question types**: readings with a safe range (e.g. free chlorine 1–3 mg/L, pH 7.2–7.8), multiple choice (chosen answers flag), a required photo, an expiry date (flags if expired or within a set number of days), as well as Yes/No and written answers. Staff see live as they answer whether something will be flagged.
+- **Ready-made checklists**: Defibrillator (AED), First aid kit, Pool water test, Spinal board, Oxygen resuscitation kit, Rescue equipment, Fire extinguisher, Chemical store. Questions can be reordered.
+- **Due-by times** for daily checks (e.g. by 6am): staff are reminded 30 minutes before; if it isn't done, staff and admins are told it's overdue. (A new 15-minute scheduled job; each alert goes once a day.)
+- **Out of service**: staff can take equipment out of service when they find a problem, and admins can take it out or put it back. Staff see a warning not to use it and its check is paused; marking the problem fixed can put it back in service.
+- **Inspection log PDF**: every inspection and missed check for a period (presets or dates), per piece of equipment or for all of it, with results, notes, fixes and scans. For councils, insurers and pool safety audits.
+
 ## 0.28.1 — 2026-12-05
 - Passport Home: the notification bell is bigger again (52px, close to the photo's size).
 

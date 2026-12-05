@@ -654,3 +654,29 @@ a.avatar-link:active { transform: scale(0.95); }
 /* Bell back to a bigger size, level with the photo (v0.28.1) */
 .home-top .bell { width: 52px; height: 52px; border-radius: 26px; }
 .home-top .bell svg { width: 24px; height: 24px; }
+
+/* ---- Equipment checks, second round (v0.29) ---- */
+.checks-card.has-late { border-color: rgba(255,107,94,.6); }
+.count-badge.late { background: #ff6b5e; color: #2a0400; }
+.meta .late, b.late { color: var(--bad-text); }
+.pill-due.late { background: rgba(255,90,78,.18); color: var(--bad-text); }
+.out-card { border-color: rgba(255,107,94,.55); }
+.check-row.is-out .check-thumb { outline: 2px solid #ff6b5e; }
+.scan-ok { display: inline-flex; gap: 6px; align-items: center; margin: 10px 0 0 8px; font-size: 12.5px; font-weight: 800; color: var(--ok-text); }
+.reading { display: flex; align-items: center; gap: 10px; }
+.reading input { flex: 1; min-width: 0; height: 52px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(var(--tint),.06); color: var(--text); font: inherit; font-size: 22px; font-weight: 800; }
+.reading span { font-weight: 800; color: var(--muted); min-width: 40px; }
+.q-hint { margin-top: 6px; font-size: 12.5px; color: var(--faint); }
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choices button { min-height: 46px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(var(--tint),.06); color: var(--text); font: inherit; font-weight: 700; font-size: 15px; text-align: left; cursor: pointer; }
+.choices button.on { background: #c8f55a; border-color: #c8f55a; color: #0b1a10; }
+.check-q.wrong .choices button.on { background: #ff6b5e; border-color: #ff6b5e; color: #2a0400; }
+.check-q.wrong .reading input, .check-q.wrong .q-date { border-color: #ff6b5e; color: var(--bad-text); }
+.q-date { width: 100%; height: 50px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(var(--tint),.06); color: var(--text); font: inherit; font-size: 16px; box-sizing: border-box; }
+.photo-q { display: flex !important; gap: 8px; align-items: center; justify-content: center; cursor: pointer; }
+.q-photo { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; margin-top: 10px; }
+.q-photo[hidden] { display: none; }
+.oos-line { margin-top: 14px; padding: 12px; border-radius: 14px; background: rgba(255,90,78,.1); border: 1px solid rgba(255,107,94,.4); flex-wrap: wrap; }
+.oos-line[hidden] { display: none; }
+.oos-line small { display: block; width: 100%; padding-left: 32px; font-weight: 500; font-size: 12.5px; color: var(--muted); }
+.q-flag { display: block; line-height: 1.4; } .q-flag svg { vertical-align: -2px; margin-right: 4px; } .q-flag[hidden] { display: none; }

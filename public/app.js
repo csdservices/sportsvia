@@ -26,7 +26,7 @@ const offlineNote = () => offlineSince === null ? '' : `<div class="offline-note
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts,
     headers: opts.body && !(opts.body instanceof FormData) ? { 'content-type': 'application/json', ...(opts.headers || {}) } : opts.headers });
-  if (res.status === 401) { me = null; go('#/login'); throw new Error('Please sign in'); }
+  if (res.status === 401) { me = null; if (/^#\/q\//.test(location.hash)) try { sessionStorage.setItem('sv-after', location.hash); } catch {} go('#/login'); throw new Error('Please sign in'); }
   // Offline: the service worker gave us the last saved copy of your passport
   if (path === '/me') offlineSince = res.headers.get('x-sv-offline') ? res.headers.get('x-sv-synced') || '' : null;
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
@@ -239,7 +239,8 @@ async function render() {
       case 'catalogue': return viewCatalogue(params);
       case 'notifications': return viewNotifications();
       case 'checks': return viewChecks();
-      case 'check': return viewCheck(parts[1]);
+      case 'check': return viewCheck(parts.slice(1).join('/'));
+      case 'q': return viewQr(parts[1]);
       case 'docs': return viewDocs();
       case 'doc': return viewDoc(parts[1]);
       default: return go('#/');
@@ -586,7 +587,7 @@ function viewLogin(params) {
     const btn = f.querySelector('button'); btn.disabled = true;
     const out = document.getElementById('out');
     try {
-      const r = await fetch('/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: f.email.value }) });
+      const r = await fetch('/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: f.email.value, next: (() => { try { const h = sessionStorage.getItem('sv-after'); return h ? '/' + h : undefined; } catch { return undefined; } })() }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       out.innerHTML = d.devLink
@@ -758,39 +759,48 @@ function renewalBar(r) {
 }
 
 // ------------------------------------------------------------ equipment checks (site inspections)
+const checkPending = (c) => !c.done && !c.outOfService;
 function checksCard(s) {
   const list = s.checks || [];
   if (!list.length) return '';
-  const due = list.filter((c) => !c.done);
-  return `<a class="glass card row checks-card ${due.length ? 'has-due' : ''}" href="#/checks" style="padding:16px;margin-top:12px">
+  const due = list.filter(checkPending), late = due.filter((c) => c.overdue);
+  return `<a class="glass card row checks-card ${late.length ? 'has-late' : due.length ? 'has-due' : ''}" href="#/checks" style="padding:16px;margin-top:12px">
     <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('clip', 24)}</span>
     <div class="grow"><div class="title" style="font-size:16px">Equipment checks</div>
-      <div class="meta">${due.length ? `${due.length} to do · ${esc(due[0].due.toLowerCase())}` : 'All done for now'}</div></div>
-    ${due.length ? `<span class="count-badge">${due.length}</span>` : ''}${icon('chev')}</a>`;
+      <div class="meta">${late.length ? `<b class="late">${late.length} overdue</b>` : due.length ? `${due.length} to do · ${esc(due[0].due.toLowerCase())}` : 'All done for now'}</div></div>
+    ${due.length ? `<span class="count-badge ${late.length ? 'late' : ''}">${due.length}</span>` : ''}${icon('chev')}</a>`;
 }
 function viewChecks() {
   const list = me.checks || [];
-  const due = list.filter((c) => !c.done), done = list.filter((c) => c.done);
-  const item = (c) => `<li><a class="row check-row" href="#/check/${esc(c.id)}">
+  const due = list.filter(checkPending).sort((a, b) => b.overdue - a.overdue), done = list.filter((c) => c.done && !c.outOfService), out = list.filter((c) => c.outOfService);
+  const item = (c) => `<li><a class="row check-row ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
     <span class="check-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 22)}</span>
     <div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">${esc([c.place, c.location].filter(Boolean).join(' · ') || c.orgName)}</div>
-      <div class="meta">${c.done ? `${c.done.flags ? '⚠︎ Problem reported' : 'Checked'} by ${esc(c.done.by)}` : `<b class="due">${esc(c.due)}</b> · ${c.questionCount} question${c.questionCount === 1 ? '' : 's'}`}</div></div>${icon('chev', 18)}</a></li>`;
+      <div class="meta">${c.outOfService ? '<b class="late">Out of service: don’t use it</b>' : c.done ? `${c.done.flags ? '⚠︎ Problem reported' : 'Checked'} by ${esc(c.done.by)}` : c.overdue ? `<b class="late">Overdue · ${esc(c.due.replace(' today', ''))}</b>` : `<b class="due">${esc(c.due)}</b> · ${c.questionCount} question${c.questionCount === 1 ? '' : 's'}`}</div></div>${icon('chev', 18)}</a></li>`;
   show(`
     ${topbar('Equipment checks')}
-    <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone.</p>
+    <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone. Tip: scan the QR code on the equipment to go straight to its check.</p>
+    ${out.length ? `<section class="glass card out-card"><h2>Out of service</h2><ul class="list">${out.map(item).join('')}</ul></section>` : ''}
     ${due.length ? `<section class="glass card"><h2>To do</h2><ul class="list">${due.map(item).join('')}</ul></section>` : '<div class="glass card center"><p style="margin:0">All done. Nice work.</p></div>'}
     ${done.length ? `<section class="glass card"><h2>Done</h2><ul class="list">${done.map(item).join('')}</ul></section>` : ''}
   `);
 }
+// A QR code on a piece of equipment: find the check and open it
+async function viewQr(token) {
+  show(`${topbar('Equipment check', '#/checks')}<div class="glass card center"><p style="margin:0">Opening the check…</p></div>`);
+  try { const r = await api('/me/checks/qr/' + encodeURIComponent(token)); go(`#/check/${r.id}?scanned=1`); }
+  catch (e) { show(`${topbar('Equipment check', '#/checks')}<div class="glass card center">${dot('none')}<p style="margin:10px 0 0">${esc(e.message)}</p></div>`); }
+}
+
 // ------------------------------------------------------------ My organisation (Home tab): compliance work there
-const orgPending = (s) => (s.checks || []).filter((c) => !c.done).length + (s.documents || []).filter((d) => d.mustRead && !d.readAt).length;
+const orgPending = (s) => (s.checks || []).filter(checkPending).length + (s.documents || []).filter((d) => d.mustRead && !d.readAt).length;
 function viewMyOrg() {
   const s = me;
   if (!s.organisations.length) return go('#/');
   const logo = (org) => (org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-lg">` : `<span class="org-logo-lg mono">${esc(org.orgName.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`);
   const block = (org) => {
     const checks = (s.checks || []).filter((c) => c.orgId === org.orgId), docs = (s.documents || []).filter((d) => d.orgId === org.orgId);
-    const due = checks.filter((c) => !c.done), toRead = docs.filter((d) => d.mustRead && !d.readAt);
+    const due = checks.filter(checkPending), toRead = docs.filter((d) => d.mustRead && !d.readAt);
     const roles = org.roles.filter((r) => !r.ended);
     const todo = [
       ...due.map((c) => `<li><a class="row" href="#/check/${esc(c.id)}"><span class="todo-ic">${icon('clip', 18)}</span><div class="grow"><div class="title">Check ${esc(c.name)}</div><div class="meta">${esc(c.due)}${c.place ? ` · ${esc(c.place)}` : ''}</div></div>${icon('chev', 18)}</a></li>`),
@@ -883,59 +893,97 @@ async function fitJpeg(file, max = 1400) {
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Couldn’t read that photo'))), 'image/jpeg', 0.84));
 }
+const rangeText = (q) => (q.min != null && q.max != null ? `${q.min}–${q.max}` : q.min != null ? `at least ${q.min}` : q.max != null ? `no more than ${q.max}` : '') + (q.unit && (q.min != null || q.max != null) ? ` ${q.unit}` : '');
+const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 async function viewCheck(id) {
+  const [cid, qs] = String(id).split('?');
+  const scanned = new URLSearchParams(qs || location.hash.split('?')[1] || '').get('scanned') === '1';
   let c;
-  try { c = await api('/me/checks/' + encodeURIComponent(id)); } catch (e) { return show(`${topbar('Equipment check', '#/checks')}<div class="error">${esc(e.message)}</div>`); }
-  const answers = {};
-  let photo = null;
+  try { c = await api('/me/checks/' + encodeURIComponent(cid)); } catch (e) { return show(`${topbar('Equipment check', '#/checks')}<div class="error">${esc(e.message)}</div>`); }
+  const answers = {}, photos = {};
+  let extra = null;
+  // Is this answer a problem? (the same rules the server applies)
+  const wrong = (q, a) => {
+    if (a === undefined || a === '' || a === null) return false;
+    if (q.kind === 'yesno') return a !== q.good;
+    if (q.kind === 'number') { const v = Number(a); return (q.min != null && v < q.min) || (q.max != null && v > q.max); }
+    if (q.kind === 'choice') return (q.bad || []).includes(a);
+    if (q.kind === 'date') return a <= addDays(c.today, q.warnDays ?? 30);
+    return false;
+  };
+  const flagWord = (q, a) => (q.kind === 'number' ? (q.min != null && Number(a) < q.min ? `Below the safe range (${rangeText(q)})` : `Above the safe range (${rangeText(q)})`) : q.kind === 'date' ? (a < c.today ? 'Expired' : `Expires within ${q.warnDays ?? 30} days`) : 'Not right');
+  const input = (q) => ({
+    yesno: `<div class="yn"><button type="button" data-a="yes">Yes</button><button type="button" data-a="no">No</button></div>`,
+    number: `<div class="reading"><input type="number" inputmode="decimal" step="any" placeholder="Reading"><span>${esc(q.unit || '')}</span></div>${rangeText(q) ? `<div class="q-hint">Safe range: ${esc(rangeText(q))}</div>` : ''}`,
+    choice: `<div class="choices">${(q.options || []).map((o) => `<button type="button" data-a="${esc(o)}">${esc(o)}</button>`).join('')}</div>`,
+    photo: `<label class="btn ghost block photo-q">${icon('camera', 18)} <span>Take the photo</span><input type="file" accept="image/*" capture="environment" hidden></label><img class="q-photo" hidden alt="">`,
+    date: `<input type="date" class="q-date">${q.warnDays ? `<div class="q-hint">Flags if it expires within ${q.warnDays} days</div>` : ''}`,
+    text: `<textarea rows="2" maxlength="500" placeholder="Type your answer"></textarea>`,
+  }[q.kind] || '');
   show(`
     ${topbar(c.name, '#/checks')}
     ${c.photoUrl ? `<img class="check-hero" src="${esc(c.photoUrl)}" alt="${esc(c.name)}">` : ''}
     <div class="check-head"><div class="label">${esc(c.orgName)}</div><h2 style="margin:2px 0 4px">${esc(c.name)}</h2>
       <div class="meta">${esc([c.place, c.location].filter(Boolean).join(' · '))}</div>
-      ${c.done ? `<div class="notice" style="margin-top:10px">Already checked ${c.done.by === 'You' ? 'by you' : 'by ' + esc(c.done.by)} this ${({ daily: 'day', weekly: 'week', monthly: 'month' })[c.frequency]}. You can check it again if something’s changed.</div>` : `<div class="pill-due">${esc(c.due)}</div>`}</div>
+      ${c.outOfService ? `<div class="notice bad" style="margin-top:10px"><b>Out of service: don’t use it.</b>${c.outOfService.note ? ` “${esc(c.outOfService.note)}”` : ''} You can still check it, for example once it’s been fixed.</div>`
+        : c.done ? `<div class="notice" style="margin-top:10px">Already checked ${c.done.by === 'You' ? 'by you' : 'by ' + esc(c.done.by)} this ${({ daily: 'day', weekly: 'week', monthly: 'month' })[c.frequency]}. You can check it again if something’s changed.</div>`
+        : `<div class="pill-due ${c.overdue ? 'late' : ''}">${c.overdue ? 'Overdue · ' + esc(c.due.replace(' today', '')) : esc(c.due)}</div>`}
+      ${scanned ? `<div class="scan-ok">${icon('check', 14, 3)} Scanned at the equipment</div>` : ''}</div>
     <form id="cf">
       ${c.questions.map((q, i) => `<section class="glass card check-q" data-q="${esc(q.id)}"><div class="q-n">${i + 1}</div><div class="grow"><div class="q-text">${esc(q.text)}</div>
-        ${q.kind === 'yesno' ? `<div class="yn"><button type="button" data-a="yes">Yes</button><button type="button" data-a="no">No</button></div><div class="q-flag" hidden>${icon('bang', 14, 3)} This will be flagged to ${esc(c.orgName)}</div>`
-          : `<textarea rows="2" maxlength="500" placeholder="Type your answer"></textarea>`}</div></section>`).join('')}
+        ${input(q)}<div class="q-flag" hidden>${icon('bang', 14, 3)} <span></span>. This will be flagged to ${esc(c.orgName)}</div></div></section>`).join('')}
       <section class="glass card"><label class="field" style="margin:0" id="notewrap"><span id="notelabel">Anything to add? (optional)</span><textarea name="note" rows="3" maxlength="1000" placeholder="e.g. what you found, what you did"></textarea></label>
+        <label class="check-line oos-line" id="ooswrap" hidden><input type="checkbox" id="oos"> Take it out of service until it’s fixed <small>Others will see a warning not to use it.</small></label>
         <div class="photo-add"><span class="check-thumb" id="pprev">${icon('camera', 22)}</span><div class="grow"><b>Photo</b><div class="meta">Optional. Useful if something’s wrong.</div></div>
           <label class="btn ghost small-btn">Add<input type="file" accept="image/*" capture="environment" id="pfile" hidden></label></div></section>
       <button class="btn block" type="submit">Submit inspection</button>
     </form>`);
   const form = document.getElementById('cf'), noteLabel = document.getElementById('notelabel');
   const update = () => {
-    const bad = c.questions.filter((q) => q.kind === 'yesno' && answers[q.id] && answers[q.id] !== q.good).length;
+    const bad = c.questions.filter((q) => wrong(q, answers[q.id])).length;
     noteLabel.textContent = bad ? 'What’s wrong? (required)' : 'Anything to add? (optional)';
     document.getElementById('notewrap').classList.toggle('need', !!bad);
+    document.getElementById('ooswrap').hidden = !bad || !!c.outOfService;
   };
   for (const sec of form.querySelectorAll('[data-q]')) {
     const q = c.questions.find((x) => x.id === sec.dataset.q);
-    for (const b of sec.querySelectorAll('[data-a]')) b.onclick = () => {
-      answers[q.id] = b.dataset.a;
-      for (const x of sec.querySelectorAll('[data-a]')) x.classList.toggle('on', x === b);
-      const wrong = b.dataset.a !== q.good;
-      sec.classList.toggle('wrong', wrong); sec.querySelector('.q-flag').hidden = !wrong;
+    const set = (v) => {
+      answers[q.id] = v;
+      const w = wrong(q, v);
+      sec.classList.toggle('wrong', w); sec.querySelector('.q-flag').hidden = !w;
+      if (w) sec.querySelector('.q-flag span').textContent = flagWord(q, v);
       update();
     };
+    for (const b of sec.querySelectorAll('[data-a]')) b.onclick = () => { for (const x of sec.querySelectorAll('[data-a]')) x.classList.toggle('on', x === b); set(b.dataset.a); };
+    const n = sec.querySelector('.reading input'); if (n) n.oninput = () => set(n.value === '' ? undefined : n.value);
+    const d = sec.querySelector('.q-date'); if (d) d.onchange = () => set(d.value || undefined);
     const t = sec.querySelector('textarea'); if (t) t.oninput = () => { answers[q.id] = t.value; };
+    const f = sec.querySelector('.photo-q input');
+    if (f) f.onchange = async () => {
+      const file = f.files[0]; if (!file) return;
+      try { photos[q.id] = await fitJpeg(file); const img = sec.querySelector('.q-photo'); img.src = URL.createObjectURL(photos[q.id]); img.hidden = false; sec.querySelector('.photo-q span').textContent = 'Retake the photo'; sec.classList.add('answered'); }
+      catch (err) { toast(err.message, 'bad'); }
+    };
   }
   document.getElementById('pfile').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    try { photo = await fitJpeg(f); document.getElementById('pprev').innerHTML = `<img src="${URL.createObjectURL(photo)}" alt="">`; } catch (err) { toast(err.message, 'bad'); }
+    try { extra = await fitJpeg(f); document.getElementById('pprev').innerHTML = `<img src="${URL.createObjectURL(extra)}" alt="">`; } catch (err) { toast(err.message, 'bad'); }
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const missing = c.questions.find((q) => q.kind === 'yesno' && !answers[q.id]);
-    if (missing) { toast('Please answer every Yes/No question', 'bad'); form.querySelector(`[data-q="${missing.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    const missing = c.questions.find((q) => (q.kind === 'photo' ? !photos[q.id] : q.kind !== 'text' && (answers[q.id] === undefined || answers[q.id] === '')));
+    if (missing) { toast(missing.kind === 'photo' ? 'Please take the photo' : 'Please answer every question', 'bad'); form.querySelector(`[data-q="${missing.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const fd = new FormData(); fd.set('answers', JSON.stringify(answers)); fd.set('note', form.note.value);
-    if (photo) fd.set('file', new File([photo], 'photo.jpg', { type: 'image/jpeg' }));
+    if (scanned) fd.set('scanned', '1');
+    if (document.getElementById('oos').checked && !document.getElementById('ooswrap').hidden) fd.set('outOfService', '1');
+    for (const [qid, blob] of Object.entries(photos)) fd.set(`photo_${qid}`, new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+    if (extra) fd.set('file', new File([extra], 'photo.jpg', { type: 'image/jpeg' }));
     const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Sending…';
     let r;
     try { r = await api('/me/checks/' + encodeURIComponent(c.id), { method: 'POST', body: fd }); }
     catch (err) { btn.disabled = false; btn.textContent = 'Submit inspection'; return toast(err.message, 'bad'); }
     await refresh();
-    toast(r.flags ? `Sent. ${c.orgName} has been told about the problem.` : 'Inspection done. Thank you!', r.flags ? 'none' : 'ok');
+    toast(r.outOfService ? `Sent, and marked out of service. ${c.orgName} has been told.` : r.flags ? `Sent. ${c.orgName} has been told about the problem.` : 'Inspection done. Thank you!', r.flags ? 'none' : 'ok');
     go('#/checks');
   };
 }
