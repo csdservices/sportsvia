@@ -120,6 +120,13 @@ function overallInfo(s) {
       return allPending ? { tone: 'info', word: 'Waiting on others', sub: waitingText(blocking), icon: 'clock', waiting: true }
         : { tone: 'bad', word: 'Non-compliant', sub: `${n} thing${n === 1 ? '' : 's'} to fix`, icon: 'x' };
     }
+    case 'starting': {
+      // No role has started yet: get ready before the first start date
+      const first = active.map((r) => r.startDate).filter(Boolean).sort()[0];
+      const n = uniq(blocking).length;
+      return n ? { tone: 'warn', word: 'Get ready', sub: `${n} thing${n === 1 ? '' : 's'} needed before you start ${fmt(first)}`, icon: 'clock' }
+        : { tone: 'ok', word: 'Ready to start', sub: `You start ${fmt(first)}`, icon: 'check' };
+    }
     default: return { tone: 'none', word: 'No roles yet', sub: 'Your organisation will assign one', icon: 'dots' };
   }
 }
@@ -145,7 +152,7 @@ function addLink(q) {
   if (q.kind === 'family' && (q.options?.length || q.result === 'wrong_state' || !q.qualTypeId)) return (q.family || []).some((f) => /^wwcc/.test(f)) ? '#/add?wwcc=1' : '#/add';
   return `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
 }
-const roleWaiting = (r) => r.status === 'not_cleared' && r.blocking.length > 0 && r.blocking.every((b) => b.result === 'pending');
+const roleWaiting = (r) => (r.status === 'not_cleared' || (r.status === 'starting' && !r.ready)) && r.blocking.length > 0 && r.blocking.every((b) => b.result === 'pending');
 const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>${r.place ? ` at ${esc(r.place)}` : ''}`).join(' and ');
 
 // ------------------------------------------------------------ router
@@ -678,6 +685,7 @@ function viewHome() {
     : s.overall === 'cleared_due_soon' ? 'You’re compliant, with renewals due soon'
     : o.waiting ? 'Nothing for you to do: waiting on others'
     : s.overall === 'partly_cleared' ? 'Compliant for some roles, not all of them'
+    : s.overall === 'starting' ? (o.tone === 'ok' ? 'You’re ready for your first day' : 'Get everything in before your first day')
     : 'Tap the orb to see what to fix';
   const all = attentionItems(s);
   const waiting = all.filter((q) => q.result === 'pending'), items = all.filter((q) => q.result !== 'pending');
@@ -713,7 +721,7 @@ function viewHome() {
 }
 const ROLE_PILL = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['ok', 'Compliant'], not_cleared: ['bad', 'Non-compliant'] };
 // A role only waiting on the organisation or SportsVIA isn't shown as red: there's nothing to fix
-const rolePill = (r) => (roleWaiting(r) ? ['info', r.blocking.every((b) => b.pendingWith === 'link') ? 'Linking pending' : 'Pending'] : ROLE_PILL[r.status]);
+const rolePill = (r) => (r.status === 'starting' ? [r.ready ? 'ok' : 'warn', `${r.ready ? 'Ready · ' : ''}Starts ${fmt(r.startDate)}`] : roleWaiting(r) ? ['info', r.blocking.every((b) => b.pendingWith === 'link') ? 'Linking pending' : 'Pending'] : ROLE_PILL[r.status]);
 function orgBlock(org) {
   const roles = org.roles.filter((r) => !r.ended);
   return `<div style="padding:8px 0"><div class="org-label">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-sm">` : ''}<span class="label">${esc(org.orgName)}</span></div>
@@ -1476,7 +1484,7 @@ function viewOrgs() {
     ${s.organisations.map((org) => `<section class="glass card org-card" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
       <div class="org-head">${org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="${esc(org.orgName)} logo" class="org-logo-lg">` : `<span class="org-logo-lg mono">${esc(org.orgName.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`}
         <div class="grow"><h2 style="margin:0">${esc(org.orgName)}</h2><div class="meta">Linked since ${esc(fmt((org.since || '').slice(0, 10)))}</div></div></div>
-      ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = ROLE_PILL[r.status]; return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || r.department)} · since ${fmt(r.startDate)}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
+      ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = rolePill(r); return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || r.department)} · ${r.upcoming ? 'starts' : 'since'} ${fmt(r.startDate)}${r.endDate ? ` · ends ${fmt(r.endDate)}` : ''}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
       <p class="small muted">They can see: ${esc(org.visibleQualTypes.map((id) => s.records.find((x) => x.qualTypeId === id)?.name).filter(Boolean).join(', ') || 'nothing yet')}.</p>
       <button class="link-btn" data-leave="${esc(org.membershipId)}">Unlink from ${esc(org.orgName)}</button>
     </section>`).join('')}

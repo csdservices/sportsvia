@@ -295,7 +295,8 @@ function personStatus(m, roles) {
 
 export async function buildComplianceReport({ org, scopeName, generatedBy, members, today }) {
   const active = members.filter((m) => m.status === 'active');
-  const people = active.map((m) => ({ m, roles: m.roles.filter((r) => !r.ended) })).filter((x) => x.roles.length)
+  // People whose roles haven't started yet aren't part of today's compliance
+  const people = active.map((m) => ({ m, roles: m.roles.filter((r) => !r.ended && !r.upcoming) })).filter((x) => x.roles.length)
     .sort((a, b) => (a.m.name || '').localeCompare(b.m.name || ''));
   for (const x of people) x.status = personStatus(x.m, x.roles);
   const compliant = people.filter((x) => ['ok', 'warn'].includes(x.status[0])).length;

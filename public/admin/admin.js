@@ -527,7 +527,7 @@ async function drawPeople() {
 }
 
 const STATE_WORD = { current: ['ok', 'Current'], expiring: ['warn', 'Expiring soon'], grace: ['warn', 'Renew now'], provisional: ['warn', 'Provisional'], pending: ['info', 'Waiting for SportsVIA'], rejected: ['bad', 'Not accepted'], expired: ['bad', 'Expired'], withdrawn: ['none', 'Withdrawn'], superseded: ['none', 'Replaced'] };
-const OVERALL_WORD = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['warn', 'Compliant, due soon'], not_cleared: ['bad', 'Non-compliant'], partly_cleared: ['warn', 'Partly compliant'], no_roles: ['none', 'No role'] };
+const OVERALL_WORD = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['warn', 'Compliant, due soon'], not_cleared: ['bad', 'Non-compliant'], partly_cleared: ['warn', 'Partly compliant'], no_roles: ['none', 'No role'], starting: ['info', 'Starting soon'] };
 async function drawPerson(id) {
   const d = await api('/admin/people/' + encodeURIComponent(id));
   const p = d.person;

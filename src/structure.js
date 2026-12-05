@@ -61,7 +61,8 @@ export const unitInScope = (scope, unitId) => scope === null || (!!unitId && sco
 // Roles offered with an invitation: old format is a list of position ids,
 // new format is a list of { positionId, unitId }.
 export function proposals(mem) {
-  return parseJSON(mem.proposed_positions, []).map((x) => (typeof x === 'string' ? { positionId: x, unitId: null } : { positionId: x.positionId, unitId: x.unitId || null }));
+  return parseJSON(mem.proposed_positions, []).map((x) => (typeof x === 'string' ? { positionId: x, unitId: null }
+    : { positionId: x.positionId, unitId: x.unitId || null, startDate: x.startDate || null, endDate: x.endDate || null }));
 }
 
 // Units for several organisations at once (for a person linked to more than one)

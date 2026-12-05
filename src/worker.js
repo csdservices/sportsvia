@@ -517,7 +517,7 @@ async function api(request, env, url) {
           roles: ev.roles.filter((r) => !r.ended).map((r) => r.positionName), blocking: [...new Set(ev.roles.flatMap((r) => r.blocking.map((q) => q.label)))],
           toApprove: [...new Set(ev.roles.flatMap((r) => r.requirements).filter((q) => ['organisation', 'both'].includes(q.pendingWith)).map((q) => q.label))] });
       }
-      const withRoles = people.filter((x) => x.overall !== 'no_roles');
+      const withRoles = people.filter((x) => !['no_roles', 'starting'].includes(x.overall));
       const units = await loadUnits(db, org.id);
       return json({
         org: { id: org.id, name: org.name, createdAt: org.created_at, isDemo: !!org.is_demo, address: addrOut(org), ...brand(org) },
@@ -1006,8 +1006,11 @@ async function respondToMembership(env, person, id, action) {
     return json({ ok: true });
   }
   await run(db, "UPDATE memberships SET status = 'active', person_id = ?, responded_at = datetime('now') WHERE id = ?", person.id, id);
-  for (const { positionId, unitId } of proposals(mem)) {
-    await addAppointment(db, { membership: { ...mem, person_id: person.id }, positionId, unitId, startDate: todayBrisbane(), assignedBy: mem.invited_by });
+  const acceptedOn = todayBrisbane();
+  for (const { positionId, unitId, startDate, endDate } of proposals(mem)) {
+    if (endDate && endDate <= acceptedOn) continue; // the role was only for a period that has already finished
+    await addAppointment(db, { membership: { ...mem, person_id: person.id }, positionId, unitId,
+      startDate: startDate && startDate > acceptedOn ? startDate : acceptedOn, endDate, assignedBy: mem.invited_by });
   }
   await audit(db, person.id, 'invitation_accepted', 'membership', id, { orgId: mem.org_id });
   return json({ ok: true });
@@ -1018,15 +1021,28 @@ async function endMembership(db, mem, actorId) {
   await run(db, 'UPDATE appointments SET end_date = ? WHERE membership_id = ? AND end_date IS NULL', todayBrisbane(), mem.id);
 }
 
-async function addAppointment(db, { membership, positionId, unitId = null, startDate, assignedBy }) {
+// Start and end dates for a role: a start date can be in the future (the role isn't counted until then);
+// an end date must come after the start and can't be in the past.
+function roleDates(body, today) {
+  const startDate = body.startDate ? String(body.startDate) : today;
+  const endDate = body.endDate ? String(body.endDate) : null;
+  if (!isDate(startDate) || (endDate && !isDate(endDate))) throw new HttpError(400, 'Please enter valid dates');
+  if (startDate > addDaysISO(today, 366)) throw new HttpError(400, 'A start date can be up to a year ahead');
+  if (endDate && endDate <= startDate) throw new HttpError(400, 'The end date must be after the start date');
+  if (endDate && endDate <= today) throw new HttpError(400, 'The end date must be in the future. To end a role today, use End role.');
+  return { startDate, endDate };
+}
+function addDaysISO(d, n) { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+
+async function addAppointment(db, { membership, positionId, unitId = null, startDate, endDate = null, assignedBy }) {
   const pos = await first(db, 'SELECT id FROM positions WHERE id = ? AND org_id = ? AND active = 1', positionId, membership.org_id);
   if (!pos) throw new HttpError(400, 'Unknown position for this organisation');
   if (unitId && !(await first(db, 'SELECT id FROM org_units WHERE id = ? AND org_id = ? AND archived_at IS NULL', unitId, membership.org_id))) unitId = null;
   const dup = await first(db, 'SELECT id FROM appointments WHERE membership_id = ? AND position_id = ? AND unit_id IS ? AND end_date IS NULL', membership.id, positionId, unitId);
   if (dup) return dup.id;
   const id = newId();
-  await run(db, 'INSERT INTO appointments (id, person_id, org_id, position_id, unit_id, start_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    id, membership.person_id, membership.org_id, positionId, unitId, startDate, membership.id, assignedBy);
+  await run(db, 'INSERT INTO appointments (id, person_id, org_id, position_id, unit_id, start_date, end_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, membership.person_id, membership.org_id, positionId, unitId, startDate, endDate || null, membership.id, assignedBy);
   return id;
 }
 
@@ -1180,6 +1196,8 @@ async function orgApi(request, env, person, orgId, p) {
       const positionIds = [...new Set(Array.isArray(r.positionIds) ? r.positionIds : [])];
       const unitId = r.unitId || null;
       const fail = (reason) => results.push({ row: i, email, status: 'error', reason });
+      let dates;
+      try { dates = roleDates({ startDate: r.startDate || body.startDate, endDate: r.endDate || body.endDate }, today); } catch (e) { fail(e.message); continue; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fail('Email address doesn’t look right'); continue; }
       if (seen.has(email)) { fail('Listed twice'); continue; }
       seen.add(email);
@@ -1193,8 +1211,8 @@ async function orgApi(request, env, person, orgId, p) {
       if (mem?.status === 'active') {
         const add = positionIds.filter((pid) => !heldNow.has(`${mem.id}|${pid}|${unitId || ''}`));
         if (!add.length) { results.push({ row: i, email, status: 'skipped', reason: 'Already has these roles' }); continue; }
-        for (const pid of add) stmts.push(db.prepare('INSERT INTO appointments (id, person_id, org_id, position_id, unit_id, start_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(newId(), mem.person_id, orgId, pid, unitId, today, mem.id, person.id));
+        for (const pid of add) stmts.push(db.prepare('INSERT INTO appointments (id, person_id, org_id, position_id, unit_id, start_date, end_date, membership_id, assigned_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(newId(), mem.person_id, orgId, pid, unitId, dates.startDate, dates.endDate, mem.id, person.id));
         results.push({ row: i, email, status: 'added', reason: 'Already linked: roles added' });
         continue;
       }
@@ -1203,7 +1221,7 @@ async function orgApi(request, env, person, orgId, p) {
       const id = newId();
       const inviteToken = randomToken(18);
       stmts.push(db.prepare("INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name, invite_token) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?, ?)")
-        .bind(id, orgId, people[email] || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, name, inviteToken));
+        .bind(id, orgId, people[email] || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId, ...dates }))), person.id, name, inviteToken));
       emailsOut.push(invitationEmail(env, { org, email, name, roles: roleNames, personId: people[email], sentBy: person.id, inviteToken, invitedBy: person.given_name }));
       results.push({ row: i, email, name, status: 'invited', inviteUrl: `${origin}/#/join?t=${inviteToken}` });
     }
@@ -1235,12 +1253,13 @@ async function orgApi(request, env, person, orgId, p) {
     if (!activeUnit(unitId)) throw new HttpError(400, 'Unknown place');
     if (!unitInScope(scope, unitId)) throw new HttpError(403, 'Choose a place inside the part of the organisation you look after');
     if (!orgLevel && !positionIds.length) throw new HttpError(400, 'Choose at least one role');
+    const dates = roleDates(body, today);
     const existing = await first(db, "SELECT * FROM memberships WHERE org_id = ? AND email = ? AND status IN ('invited','active')", orgId, email);
     if (existing?.status === 'invited') throw new HttpError(409, 'This person has already been invited');
     if (existing?.status === 'active') {
       // Already linked to the organisation (e.g. works at another site): add the roles here
       if (!positionIds.length) throw new HttpError(409, 'This person is already linked');
-      for (const positionId of positionIds) await addAppointment(db, { membership: existing, positionId, unitId, startDate: today, assignedBy: person.id });
+      for (const positionId of positionIds) await addAppointment(db, { membership: existing, positionId, unitId, ...dates, assignedBy: person.id });
       await audit(db, person.id, 'role_assigned', 'membership', existing.id, { orgId, positionIds, unitId });
       return json({ id: existing.id, added: true }, 201);
     }
@@ -1250,8 +1269,8 @@ async function orgApi(request, env, person, orgId, p) {
     const invitedName = String(body.name || '').trim().slice(0, 100) || null;
     const inviteToken = randomToken(18);
     await run(db, "INSERT INTO memberships (id, org_id, person_id, email, status, proposed_positions, invited_by, invited_name, invite_token) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?, ?)",
-      id, orgId, target?.id || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId }))), person.id, invitedName, inviteToken);
-    await audit(db, person.id, 'member_invited', 'membership', id, { orgId, email, unitId });
+      id, orgId, target?.id || null, email, JSON.stringify(positionIds.map((positionId) => ({ positionId, unitId, ...dates }))), person.id, invitedName, inviteToken);
+    await audit(db, person.id, 'member_invited', 'membership', id, { orgId, email, unitId, ...dates });
     await sendEmails(env, [invitationEmail(env, { org, email, name: invitedName, personId: target?.id, sentBy: person.id, inviteToken, invitedBy: person.given_name,
       roles: positionIds.map((pid) => valid[pid].name + (unitId ? ` at ${unitPath(units, unitId)}` : '')) })]);
     return json({ id, inviteUrl: `${origin}/#/join?t=${inviteToken}`, accountExists: !!target, emailReady: emailReady(env) }, 201);
@@ -1301,7 +1320,7 @@ async function orgApi(request, env, person, orgId, p) {
     const members = await buildMembersList();
     const by = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;
     const csv = (rows) => '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
-    const word = { cleared: 'Compliant', cleared_due_soon: 'Compliant (renew soon)', not_cleared: 'Non-compliant', partly_cleared: 'Partly compliant', no_roles: 'No roles' };
+    const word = { cleared: 'Compliant', cleared_due_soon: 'Compliant (renew soon)', not_cleared: 'Non-compliant', partly_cleared: 'Partly compliant', no_roles: 'No roles', starting: 'Starting soon' };
     const files = [
       { name: 'Compliance report.pdf', data: await buildComplianceReport({ org, scopeName: null, generatedBy: by, members, today }) },
       { name: 'Members.csv', data: csv([['Name', 'Email', 'SportsVIA ID', 'Status', 'Roles', 'Compliance', 'Linked since', 'Invited'],
@@ -1353,9 +1372,32 @@ async function orgApi(request, env, person, orgId, p) {
     const unitId = body.unitId || null;
     if (!activeUnit(unitId)) throw new HttpError(400, 'Unknown place');
     if (!unitInScope(scope, unitId)) throw new HttpError(403, 'Choose a place inside the part of the organisation you look after');
-    const id = await addAppointment(db, { membership: mem, positionId: body.positionId, unitId, startDate: isDate(body.startDate) ? body.startDate : todayBrisbane(), assignedBy: person.id });
-    await audit(db, person.id, 'role_assigned', 'appointment', id, { orgId, positionId: body.positionId, unitId });
+    const dates = roleDates(body, todayBrisbane());
+    const id = await addAppointment(db, { membership: mem, positionId: body.positionId, unitId, ...dates, assignedBy: person.id });
+    await audit(db, person.id, 'role_assigned', 'appointment', id, { orgId, positionId: body.positionId, unitId, ...dates });
     return json({ id }, 201);
+  }
+
+  // Change a role's start or end date. Once a role has started, its start date can't be moved into the
+  // future (that would hide someone who is already working without what they need).
+  if ((match = p.match(/^\/appointments\/([^/]+)\/dates$/)) && m === 'POST') {
+    needManage();
+    const appt = await first(db, 'SELECT * FROM appointments WHERE id = ? AND org_id = ?', match[1], orgId);
+    if (!appt || !unitInScope(scope, appt.unit_id)) throw new HttpError(404, 'Not found');
+    const t = todayBrisbane();
+    if (appt.end_date && appt.end_date <= t) throw new HttpError(400, 'This role has already ended');
+    const body = await request.json();
+    const started = appt.start_date <= t;
+    const want = { startDate: body.startDate === undefined ? appt.start_date : body.startDate, endDate: body.endDate === undefined ? appt.end_date : body.endDate };
+    if (started && want.startDate !== appt.start_date) {
+      if (want.startDate > t) throw new HttpError(400, 'This role has already started, so its start date can’t be moved later');
+    }
+    const startCheck = started ? { ...want, startDate: t } : want; // validate the end against today for roles already running
+    roleDates(startCheck, t);
+    if (!isDate(want.startDate)) throw new HttpError(400, 'Please enter valid dates');
+    await run(db, 'UPDATE appointments SET start_date = ?, end_date = ? WHERE id = ?', want.startDate, want.endDate || null, appt.id);
+    await audit(db, person.id, 'role_dates_changed', 'appointment', appt.id, { orgId, from: { startDate: appt.start_date, endDate: appt.end_date }, to: want });
+    return json({ ok: true });
   }
 
   if ((match = p.match(/^\/appointments\/([^/]+)\/end$/)) && m === 'POST') {
@@ -1393,7 +1435,7 @@ async function orgApi(request, env, person, orgId, p) {
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today , blueCard: await orgBlueCard() });
       const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
       // A role only waiting on SportsVIA's check (the organisation has approved everything) is counted separately
-      for (const r of ev.roles) if (!r.ended) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId],
+      for (const r of ev.roles) if (!r.ended && !r.upcoming) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId],
         status: r.status === 'not_cleared' && r.blocking.length && r.blocking.every((q) => q.result === 'pending' && q.pendingWith === 'sportsvia') ? 'with_sportsvia' : r.status });
     }
     const stats = (ids) => {

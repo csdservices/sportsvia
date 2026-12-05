@@ -252,12 +252,20 @@ const pill = (tone, text) => `<span class="opill ${tone}">${esc(text)}</span>`;
 const dmy = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
 const OVERALL = {
   cleared: ['ok', 'Cleared'], cleared_due_soon: ['warn', 'Cleared · due soon'], not_cleared: ['bad', 'Not cleared'],
-  partly_cleared: ['warn', 'Partly cleared'], no_roles: ['none', 'No role yet'],
+  partly_cleared: ['warn', 'Partly cleared'], no_roles: ['none', 'No role yet'], starting: ['info', 'Starting soon'],
 };
 const ROLE = { cleared: ['ok', 'Compliant'], cleared_due_soon: ['warn', 'Compliant · due soon'], not_cleared: ['bad', 'Non-compliant'] };
 // Everything stopping this role is approved by the organisation and only waiting on SportsVIA's check
 const roleWithSportsVIA = (r) => r.status === 'not_cleared' && r.blocking.length > 0 && r.blocking.every((q) => q.result === 'pending' && q.pendingWith === 'sportsvia');
-const roleTone = (r) => (roleWithSportsVIA(r) ? ['info', 'With SportsVIA'] : ROLE[r.status]);
+// A role that hasn't started yet: doesn't count against compliance until its start date
+const roleTone = (r) => (r.status === 'starting' ? (r.ready ? ['ok', `Ready · starts ${dmy(r.startDate)}`] : ['info', `Starts ${dmy(r.startDate)}`])
+  : roleWithSportsVIA(r) ? ['info', 'With SportsVIA'] : ROLE[r.status]);
+const todayISO = () => new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+// Start and end date fields for giving someone a role
+const datesFields = (id) => `<div class="dates-row"><label class="field">Starts<input type="date" id="${id}-start" value="${todayISO()}" min="${todayISO()}"></label>
+  <label class="field">Ends <span class="meta">(optional)</span><input type="date" id="${id}-end" min="${todayISO()}"></label></div>
+  <p class="small muted" style="margin:2px 0 0">Starting later? They won’t count against your compliance until their start date, so you can get them ready first.</p>`;
+const datesFrom = (root, id) => ({ startDate: root.querySelector(`#${id}-start`)?.value || undefined, endDate: root.querySelector(`#${id}-end`)?.value || undefined });
 // The person isn't compliant yet, but there's nothing the organisation (or the person) can do: SportsVIA is checking
 const withSportsVIA = (m) => m.status === 'active' && ['not_cleared', 'partly_cleared'].includes(m.overall)
   && m.roles.filter((r) => !r.ended && r.status === 'not_cleared').every(roleWithSportsVIA);
@@ -313,18 +321,20 @@ function flash(text, tone = 'ok') {
 const initialsOf = (name) => String(name || '?').replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 const COMPLIANCE = {
   cleared: ['ok', 'Compliant'], cleared_due_soon: ['warn', 'Compliant · due soon'], not_cleared: ['bad', 'Non-compliant'],
-  partly_cleared: ['bad', 'Non-compliant'], no_roles: ['none', 'No role'],
+  partly_cleared: ['bad', 'Non-compliant'], no_roles: ['none', 'No role'], starting: ['info', 'Starting soon'],
 };
 function orgCompliance(members) {
-  const withRoles = members.filter((m) => m.status === 'active' && m.overall !== 'no_roles');
+  const withRoles = members.filter((m) => m.status === 'active' && !['no_roles', 'starting'].includes(m.overall));
   const non = withRoles.filter(needsAction), checking = withRoles.filter(withSportsVIA);
   const due = withRoles.filter((m) => m.overall === 'cleared_due_soon');
-  if (!withRoles.length) return { tone: 'none', word: 'Nothing to check yet', sub: 'Compliance shows once people accept their roles.', total: 0, non: 0, pct: null };
+  const starting = members.filter((m) => m.status === 'active' && m.overall === 'starting').length;
+  if (!withRoles.length) return { tone: 'none', word: 'Nothing to check yet', sub: starting ? `${starting} ${starting === 1 ? 'person starts' : 'people start'} soon. Compliance counts from their start date.` : 'Compliance shows once people accept their roles.', total: 0, non: 0, pct: null };
   const pct = Math.round(((withRoles.length - non.length - checking.length) / withRoles.length) * 100);
   const also = checking.length ? ` · ${checking.length} more waiting on SportsVIA` : '';
   if (non.length) return { tone: 'bad', word: 'Non-compliant', sub: `${non.length} of ${withRoles.length} ${non.length === 1 ? 'person isn’t' : 'people aren’t'} compliant for their roles${also}`, total: withRoles.length, non: non.length, pct };
   if (checking.length) return { tone: 'info', word: 'Waiting on SportsVIA', sub: `${checking.length === 1 ? '1 person isn’t' : `${checking.length} people aren’t`} compliant yet. You’ve approved everything; SportsVIA is double-checking. Nothing for you to do.`, total: withRoles.length, non: 0, pct };
-  return { tone: 'ok', word: 'Compliant', sub: due.length ? `Everyone is compliant · ${due.length} due for renewal soon` : `All ${withRoles.length} ${withRoles.length === 1 ? 'person is' : 'people are'} compliant for their roles`, total: withRoles.length, non: 0, pct };
+  const st = starting ? ` · ${starting} starting soon` : '';
+  return { tone: 'ok', word: 'Compliant', sub: (due.length ? `Everyone is compliant · ${due.length} due for renewal soon` : `All ${withRoles.length} ${withRoles.length === 1 ? 'person is' : 'people are'} compliant for their roles`) + st, total: withRoles.length, non: 0, pct };
 }
 
 // ------------------------------------------------------------ setup guide
@@ -1014,6 +1024,14 @@ function todoItems(members, approvals) {
     if (!theirs.length) continue;
     items.push({ rank: 3, tone: 'bad', m, remind: true, title: `${m.name} isn’t compliant`, sub: [...new Set(theirs.map((q) => `${q.label} ${reqText(q)}`))].join(' · ') });
   }
+  // Roles starting soon that aren't ready yet
+  for (const m of active) for (const r of m.roles.filter((x) => !x.ended && x.upcoming && !x.ready)) {
+    const days = Math.round((Date.parse(r.startDate) - Date.parse(today)) / 86400e3);
+    const theirs = r.blocking.filter((q) => !['organisation', 'link', 'sportsvia', 'both'].includes(q.pendingWith));
+    items.push({ rank: days <= 14 ? 2.5 : 5.5, tone: days <= 14 ? 'warn' : 'none', m, remind: theirs.length > 0,
+      title: `${m.name} starts as ${r.positionName} ${days <= 1 ? (days === 1 ? 'tomorrow' : 'today') : `in ${days} days`} and isn’t ready`,
+      sub: `${dmy(r.startDate)} · needs ${[...new Set(r.blocking.map((q) => q.label))].join(', ')}` });
+  }
   // Expiring in the next 30 days (for people who are otherwise fine)
   for (const x of expiryItems(members)) {
     if (x.days < 0 || x.days > 30 || needsAction(x.m)) continue;
@@ -1313,7 +1331,7 @@ const mfilter = { text: '', status: 'all', place: '' };
 function drawMembers(members) {
   const t = mfilter.text.toLowerCase();
   const list = members.filter((m) => (!t || (m.name || '').toLowerCase().includes(t) || m.email.includes(t) || (m.roles || []).some((r) => r.positionName.toLowerCase().includes(t)))
-    && (mfilter.status === 'all' || (mfilter.status === 'invited' ? m.status === 'invited' : mfilter.status === 'not' ? needsAction(m) : mfilter.status === 'checking' ? withSportsVIA(m) : ['cleared', 'cleared_due_soon'].includes(m.overall)))
+    && (mfilter.status === 'all' || (mfilter.status === 'invited' ? m.status === 'invited' : mfilter.status === 'not' ? needsAction(m) : mfilter.status === 'checking' ? withSportsVIA(m) : mfilter.status === 'starting' ? (m.roles || []).some((r) => !r.ended && r.upcoming) : ['cleared', 'cleared_due_soon'].includes(m.overall)))
     && (!mfilter.place || (() => { const ids = subtreeIds(mfilter.place); return (m.roles || []).some((r) => ids.has(r.unitId)) || (m.invitedTo || []).some((x) => ids.has(x.unitId)); })()));
   const main = document.querySelector('main');
   main.innerHTML = `
@@ -1321,7 +1339,7 @@ function drawMembers(members) {
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
-        ${[['all', 'Everyone'], ['not', 'Non-compliant'], ['checking', 'Being checked by SportsVIA'], ['ok', 'Compliant'], ['invited', 'Invited']].map(([v, l]) => `<option value="${v}" ${mfilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}
+        ${[['all', 'Everyone'], ['not', 'Non-compliant'], ['checking', 'Being checked by SportsVIA'], ['ok', 'Compliant'], ['starting', 'Starting soon'], ['invited', 'Invited']].map(([v, l]) => `<option value="${v}" ${mfilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
       ${cache.units?.units.length ? `<select id="mplace" aria-label="Place"><option value="">All places</option>${(cache.units.units).filter((u) => !u.archived).sort((a, b) => a.path.localeCompare(b.path)).map((u) => `<option value="${esc(u.id)}" ${mfilter.place === u.id ? 'selected' : ''}>${esc(u.path)}</option>`).join('')}</select>` : ''}
     </div>
@@ -1386,6 +1404,7 @@ function inviteForm() {
       <label class="field">Name <span class="meta">(optional, shown until they sign up)</span><input name="name" autocomplete="off" maxlength="100"></label>
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Where<select name="place">${placeOptions(currentOrg().unitId)}</select></label>` : ''}
       <div class="label" style="margin-top:16px">Roles</div>${positionPicker(cache.positions)}
+      <div style="margin-top:14px">${datesFields('inv')}</div>
       <button class="btn block" style="margin-top:16px">Send invitation</button><div id="iout"></div>
     </form>`);
   bindPicker(d);
@@ -1395,7 +1414,7 @@ function inviteForm() {
     e.preventDefault();
     const positionIds = [...f.querySelectorAll('.opt input:checked')].map((c) => c.value);
     try {
-      const res = await (await api(`/org/${encodeURIComponent(orgId)}/invitations`, { method: 'POST', body: JSON.stringify({ email: f.email.value, name: f.name.value, positionIds, unitId: f.place?.value || null }) })).json();
+      const res = await (await api(`/org/${encodeURIComponent(orgId)}/invitations`, { method: 'POST', body: JSON.stringify({ email: f.email.value, name: f.name.value, positionIds, unitId: f.place?.value || null, ...datesFrom(d, 'inv') }) })).json();
       fresh();
       if (res.added) { flash('They’re already linked to your organisation, so the roles were added straight away'); render(); return; }
       render();
@@ -1502,13 +1521,14 @@ async function bulkInviteForm() {
         <td>${r.positionIds.map((id) => esc(roleName(id))).join(', ') || '<span class="meta">No role</span>'}${r.unitId ? `<div class="meta">${esc(placeName(r.unitId))}</div>` : ''}</td>
         <td>${r.problems.length ? pill('bad', r.problems.join('. ')) : r.note ? pill('info', r.note) : pill('ok', 'Ready')}</td></tr>`).join('')}
       </tbody></table></div>
+      ${sendable.length ? `<div style="margin-top:12px">${datesFields('bulk')}</div>` : ''}
       <button class="btn block" id="bsend" ${sendable.length ? '' : 'disabled'} style="margin-top:14px">${sendable.length ? `Invite ${sendable.length} ${sendable.length === 1 ? 'person' : 'people'}` : 'No one to invite yet'}</button>
       <div id="bout"></div>`;
     box.querySelector('#bsend').onclick = async (e) => {
       const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Sending…';
       try {
         const res = await (await api(`/org/${encodeURIComponent(orgId)}/invitations/bulk`, { method: 'POST',
-          body: JSON.stringify({ rows: good.map((r) => ({ email: r.email, name: r.name, positionIds: r.positionIds, unitId: r.unitId })) }) })).json();
+          body: JSON.stringify({ ...datesFrom(box, 'bulk'), rows: good.map((r) => ({ email: r.email, name: r.name, positionIds: r.positionIds, unitId: r.unitId })) }) })).json();
         fresh();
         const parts = [res.invited && `${res.invited} invited`, res.added && `${res.added} already linked, roles added`, res.skipped && `${res.skipped} skipped`, res.errors && `${res.errors} not sent`].filter(Boolean);
         const links = res.results.filter((x) => x.inviteUrl);
@@ -1612,8 +1632,10 @@ function drawPerson(m, ap) {
     ${withSportsVIA(m) ? `<div class="sv-note">${svg('clock', 18, 2.4)}<div><b>Nothing for you to do.</b> You’ve approved ${esc(first)}’s qualifications. SportsVIA is double-checking the documents, and they’ll be compliant as soon as that’s done.</div></div>` : ''}
     ${waiting.length ? `<h2 class="sect">Waiting for your approval <span class="badge-n">${waiting.length}</span></h2>${waiting.map(approvalCard).join('')}` : ''}
     <h2 class="sect">Roles</h2>
-    ${roles.map((r) => `<section class="glass panel rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div></div>${orbLabel(...roleTone(r))}
-        ${canManage() ? `<button class="link" data-end="${esc(r.appointmentId)}" data-name="${esc(r.positionName)}">End role</button>` : ''}</div>
+    ${roles.map((r) => `<section class="glass panel rolebox"><div class="rtop"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || (cache.units?.units.length ? 'Whole organisation' : r.department || ''))}</div>
+        <div class="meta">${esc([r.startDate && !r.upcoming ? `Started ${dmy(r.startDate)}` : '', r.endDate ? `ends ${dmy(r.endDate)}` : ''].filter(Boolean).join(' · '))}</div></div>${orbLabel(...roleTone(r))}
+        ${canManage() ? `<span class="rbtns"><button class="link" data-dates="${esc(r.appointmentId)}">Dates</button><button class="link" data-end="${esc(r.appointmentId)}" data-name="${esc(r.positionName)}">End role</button></span>` : ''}</div>
+      ${r.upcoming ? `<p class="small muted" style="margin:6px 0 0">${r.ready ? 'Ready to start. ' : 'Not ready yet. '}This role counts towards your compliance from ${dmy(r.startDate)}.</p>` : ''}
       <ul class="reqs">${r.requirements.filter((q) => q.level === 'mandatory').map((q) => `<li><span class="dot ${reqTone(q)}"></span><span class="grow">${esc(q.label)}</span><span class="meta">${esc(reqText(q))}${q.expires && q.result !== 'missing' ? ` · ${q.result === 'expired' ? 'expired' : 'expires'} ${dmy(q.expires)}` : ''}</span></li>`).join('')}</ul>
       ${r.requirements.some((q) => q.level === 'desired') ? `<div class="label" style="margin:10px 0 2px">Desirable · doesn’t affect compliance</div><ul class="reqs">${r.requirements.filter((q) => q.level === 'desired').map((q) => {
         const has = ['met', 'expiring', 'grace', 'provisional'].includes(q.result);
@@ -1628,6 +1650,7 @@ function drawPerson(m, ap) {
     <section class="glass panel"><div id="remhist" class="small muted">Loading…</div></section>`;
   if (history.length > 1) document.getElementById('pback').onclick = (e) => { e.preventDefault(); history.back(); };
   for (const card of main.querySelectorAll('.acard')) bindApproval(card, ap);
+  for (const b of main.querySelectorAll('[data-dates]')) b.onclick = () => roleDatesForm(m, roles.find((r) => r.appointmentId === b.dataset.dates));
   for (const b of main.querySelectorAll('[data-end]')) b.onclick = async () => {
     if (!(await confirmBox(`End ${b.dataset.name}?`, `${m.name} will no longer hold this role from today.`, 'End role', true))) return;
     await act(`/appointments/${b.dataset.end}/end`, 'Role ended', true);
@@ -1648,26 +1671,46 @@ function drawPerson(m, ap) {
   loadHistory(m.membershipId, document.getElementById('remhist'));
 }
 
+// Change when a role starts or ends
+function roleDatesForm(m, r) {
+  const t = todayISO();
+  const d = modal(`<h2>${esc(r.positionName)}</h2><p class="muted small">${esc(m.name)}${r.place ? ` · ${esc(r.place)}` : ''}</p>
+    <div class="dates-row"><label class="field">Starts<input type="date" id="rd-start" value="${esc(r.startDate || t)}" ${r.upcoming ? `min="${t}"` : `max="${t}"`}></label>
+    <label class="field">Ends <span class="meta">(optional)</span><input type="date" id="rd-end" value="${esc(r.endDate || '')}" min="${t}"></label></div>
+    <p class="small muted">${r.upcoming ? 'The role doesn’t count against your compliance until it starts.' : 'This role has started, so its start date can’t be moved later.'} With an end date, the role ends by itself on that day.</p>
+    <button class="btn block" id="rdsave" style="margin-top:12px">Save dates</button>`);
+  d.querySelector('#rdsave').onclick = async (ev) => {
+    ev.currentTarget.disabled = true;
+    try {
+      await api(`/org/${encodeURIComponent(orgId)}/appointments/${r.appointmentId}/dates`, { method: 'POST',
+        body: JSON.stringify({ startDate: d.querySelector('#rd-start').value, endDate: d.querySelector('#rd-end').value || null }) });
+      fresh(); closeDrawer(); flash('Dates saved'); render();
+    } catch (e) { flash(e.message, 'bad'); ev.currentTarget.disabled = false; }
+  };
+}
+
 // Add a role to one or more people
 function addRoleForm(people) {
   const d = modal(`<h2>Add a role ${people.length > 1 ? `for ${people.length} people` : `for ${esc(people[0].name)}`}</h2>
     ${cache.units?.units.length || !orgLevel() ? `<label class="field">Where<select id="arplace">${placeOptions(currentOrg().unitId)}</select></label>` : ''}
     <div class="label" style="margin-top:12px">Roles</div><div id="ar">${positionPicker(cache.positions)}</div>
+    <div style="margin-top:14px">${datesFields('ar')}</div>
     <button class="btn block" id="addroles" style="margin-top:14px">Add selected roles</button>`);
   bindPicker(d.querySelector('#ar'));
   d.querySelector('#addroles').onclick = async (ev) => {
     const ids = [...d.querySelectorAll('.opt input:checked')].map((c) => c.value);
     if (!ids.length) return flash('Tick at least one role', 'bad');
     const unitId = d.querySelector('#arplace')?.value || null;
+    const dates = datesFrom(d, 'ar');
     const btn = ev.currentTarget; btn.disabled = true;
-    let done = 0, failed = 0, n = 0;
+    let done = 0, failed = 0, n = 0, why = '';
     for (const m of people) for (const id of ids) {
       btn.textContent = `Adding ${++n} of ${people.length * ids.length}…`;
-      try { await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/roles`, { method: 'POST', body: JSON.stringify({ positionId: id, unitId }) }); done++; }
-      catch { failed++; }
+      try { await api(`/org/${encodeURIComponent(orgId)}/members/${m.membershipId}/roles`, { method: 'POST', body: JSON.stringify({ positionId: id, unitId, ...dates }) }); done++; }
+      catch (e) { failed++; why = e.message; }
     }
     fresh(); closeDrawer(); msel.clear();
-    flash(failed ? `${done} added, ${failed} couldn’t be added (they may already have it)` : done === 1 ? 'Role added' : `${done} roles added`, failed ? 'bad' : 'ok');
+    flash(failed ? `${done} added, ${failed} couldn’t be added${why ? `: ${why}` : ' (they may already have it)'}` : done === 1 ? 'Role added' : `${done} roles added`, failed ? 'bad' : 'ok');
     render();
   };
 }

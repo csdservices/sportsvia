@@ -708,3 +708,9 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .eq-qedit .qrow { width: 100%; }
 .eq-qedit .qrow input.sm { flex: 1 1 70px; width: auto; min-width: 0; }
 .eq-qedit .qrow > span { flex: none; }
+
+/* Role start and end dates */
+.dates-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dates-row .field { margin: 0; }
+.rolebox .rbtns { display: flex; gap: 12px; align-items: center; }
+.dates-row { align-items: end; }

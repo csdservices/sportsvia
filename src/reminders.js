@@ -171,7 +171,7 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
         for (const mem of mems.filter((x) => x.org_id === org.id)) {
           const { records, appts, approvals } = bulk.get(mem.person_id);
           const ev = evaluateForOrg({ orgId: org.id, catalogue, records, approvals, appointments: appts, today, blueCard });
-          if (ev.overall === 'no_roles') continue;
+          if (['no_roles', 'starting'].includes(ev.overall)) continue;
           withRoles++;
           if (['cleared', 'cleared_due_soon'].includes(ev.overall)) compliant++;
           expired += ev.roles.flatMap((r) => r.requirements).filter((q) => q.level === 'mandatory' && q.result === 'expired').length;

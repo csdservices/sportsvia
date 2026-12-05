@@ -114,9 +114,10 @@ export function evaluatePerson({ catalogue, records, appointments, today }) {
   for (const r of records.filter(isChild)) { const e = evalOne(r); if (e) evaluated.push(e); }
 
   const roles = appointments.map((a) => evaluateRole(a, best, catalogue, today));
-  const active = roles.filter((r) => !r.ended);
+  // Roles that haven't started yet don't count: the person shows as "starting" until their first role starts
+  const active = roles.filter((r) => !r.ended && !r.upcoming);
   let overall;
-  if (active.length === 0) overall = 'no_roles';
+  if (active.length === 0) overall = roles.some((r) => !r.ended && r.upcoming) ? 'starting' : 'no_roles';
   else if (active.every((r) => r.status === 'not_cleared')) overall = 'not_cleared';
   else if (active.some((r) => r.status === 'not_cleared')) overall = 'partly_cleared';
   else if (active.some((r) => r.status === 'cleared_due_soon')) overall = 'cleared_due_soon';
@@ -127,6 +128,8 @@ export function evaluatePerson({ catalogue, records, appointments, today }) {
 
 function evaluateRole(appt, best, catalogue, today) {
   const ended = appt.end_date && appt.end_date <= today;
+  // A start date in the future: the role isn't counted yet, but what's needed by then is shown
+  const upcoming = !ended && !!appt.start_date && appt.start_date > today;
   const items = [];
   for (const req of appt.position.requirements) {
     items.push({ level: req.level, ...evaluateRule(req.rule, best, catalogue, appt, today) });
@@ -137,12 +140,18 @@ function evaluateRole(appt, best, catalogue, today) {
   let status = 'cleared';
   if (blocking.length) status = 'not_cleared';
   else if (dueSoon.length) status = 'cleared_due_soon';
+  const ready = status !== 'not_cleared';
+  if (upcoming) status = 'starting';
   return {
     appointmentId: appt.id,
     positionId: appt.position.id,
     positionName: appt.position.name,
     department: appt.position.department,
     ended: !!ended,
+    upcoming,
+    startDate: appt.start_date || null,
+    endDate: appt.end_date || null,
+    ready,
     status,
     provisional: mandatory.some((i) => i.result === 'provisional'),
     blocking,

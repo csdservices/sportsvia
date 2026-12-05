@@ -130,8 +130,8 @@ export function effectiveForOrg(record, approval) {
 }
 
 export function combineOverall(roles) {
-  const active = roles.filter((r) => !r.ended);
-  if (!active.length) return 'no_roles';
+  const active = roles.filter((r) => !r.ended && !r.upcoming);
+  if (!active.length) return roles.some((r) => !r.ended && r.upcoming) ? 'starting' : 'no_roles';
   if (active.every((r) => r.status === 'not_cleared')) return 'not_cleared';
   if (active.some((r) => r.status === 'not_cleared')) return 'partly_cleared';
   if (active.some((r) => r.status === 'cleared_due_soon')) return 'cleared_due_soon';

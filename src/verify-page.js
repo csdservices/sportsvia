@@ -9,9 +9,11 @@ const OVERALL = {
   cleared_due_soon: { word: 'COMPLIANT', sub: 'Compliant – a renewal is due soon', tone: 'ok' },
   partly_cleared: { word: 'PARTLY COMPLIANT', sub: 'Compliant for some roles only – check the role below', tone: 'warn' },
   not_cleared: { word: 'NON-COMPLIANT', sub: 'Must not work in their role until fixed', tone: 'bad' },
+  starting: { word: 'NOT STARTED YET', sub: 'Their role hasn’t started yet – see the start date below', tone: 'warn' },
   no_roles: { word: 'NO ROLE', sub: 'No role has been set up for this person yet', tone: 'warn' },
 };
 const ROLE = { cleared: ['Compliant', 'ok'], cleared_due_soon: ['Compliant', 'ok'], not_cleared: ['Non-compliant', 'bad'] };
+const roleLabel = (r) => (r.status === 'starting' ? [`Starts ${fmtDate(r.startDate)}${r.ready ? '' : ' · not ready'}`, r.ready ? 'ok' : 'warn'] : ROLE[r.status] || ['Check', 'warn']);
 const fmtDate = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No expiry');
 const REASON = { missing: 'missing', expired: 'expired', pending: 'awaiting verification', incomplete: 'details needed', wrong_state: 'not valid in this state', unavailable: 'not on SportsVIA yet' };
 const ICON = {
@@ -37,7 +39,7 @@ function roleCheckSection(rc, name) {
     <div class="sub">${e(name)} isn’t linked to ${e(rc.orgName)}. Invite them from the organisation portal before they start.</div></div></section></section>`;
   const o = OVERALL[rc.overall] || OVERALL.no_roles;
   const roles = rc.roles.map((r) => {
-    const [label, tone] = ROLE[r.status];
+    const [label, tone] = roleLabel(r);
     const soon = r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result));
     const why = [...r.blocking.map((q) => `<div class="bad-t">${e(q.label)}: ${e(checkReason(q, rc.admin))}</div>`),
       ...soon.map((q) => `<div class="warn-t">${e(q.label)}: ${q.result === 'due_after_start' ? `due by ${fmtDate(q.dueBy)}` : `expires ${fmtDate(q.expires)}`}</div>`)].join('');
@@ -65,7 +67,7 @@ export function renderVerifyPage({ kind, summary, checkedAt, roleCheck = [], pho
       : held.length ? { word: 'VERIFIED', sub: `${held.length} qualification${held.length === 1 ? '' : 's'} verified by SportsVIA`, tone: 'ok' }
       : { word: 'NOTHING VERIFIED', sub: 'No qualifications have been verified yet', tone: 'warn' };
     const roles = s.organisations.map((org) => `<li class="org"><div class="orgname">${org.logoUrl ? `<img src="${e(org.logoUrl)}" alt="" class="orglogo">` : ''}${e(org.orgName)}</div>${org.roles.filter((r) => !r.ended).map((r) => {
-      const [label, tone] = ROLE[r.status];
+      const [label, tone] = roleLabel(r);
       const why = r.blocking.length ? `<div class="why">${r.blocking.map((b) => `${e(b.label)} – ${b.result === 'pending' ? 'being checked' : REASON[b.result] || b.result}`).map((t) => `<div>${t}</div>`).join('')}</div>` : '';
       return `<div class="role"><div><strong>${e(r.positionName)}</strong>${r.place ? `<div class="muted">${e(r.place)}</div>` : ''}${why}</div><span class="pill ${tone}">${icon(tone, 14)} ${label}</span></div>`;
     }).join('') || '<div class="muted">No roles assigned</div>'}</li>`).join('');

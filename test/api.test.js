@@ -1360,3 +1360,43 @@ test('invite link: shows who invited them, and lets that email sign in during th
   const mail = env.DB._raw.prepare("SELECT subject FROM email_log WHERE to_email = 'linky@example.com' AND kind = 'invite'").get();
   assert.match(mail.subject, /has invited you to SportsVIA/);
 });
+
+// ---------------------------------------------------------------- start and end dates for roles
+test('a role starting later doesn’t count against compliance until its start date', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Future Start Club', ownerEmail: 'future.owner@example.com' })).json();
+  const O = created.id;
+  const fo = await signIn('future.owner@example.com', 'Fay', 'Future');
+  const role = await (await post(`/api/org/${O}/roles`, fo, { name: 'Coach', requirements: [{ level: 'mandatory', rule: 'cpr' }] })).json();
+  const now = new Date(Date.now() + 10 * 3600e3);
+  const day = (n) => new Date(now.getTime() + n * 86400e3).toISOString().slice(0, 10);
+  // Dates are checked
+  assert.equal((await post(`/api/org/${O}/invitations`, fo, { email: 'future.starter@example.com', positionIds: [role.id], startDate: day(10), endDate: day(5) })).status, 400);
+  assert.equal((await post(`/api/org/${O}/invitations`, fo, { email: 'future.starter@example.com', positionIds: [role.id], startDate: day(400) })).status, 400);
+  // Invited to start in 10 days, on a fixed term
+  assert.equal((await post(`/api/org/${O}/invitations`, fo, { email: 'future.starter@example.com', name: 'Ned Newbie', positionIds: [role.id], startDate: day(10), endDate: day(100) })).status, 201);
+  const ned = await signIn('future.starter@example.com', 'Ned', 'Newbie');
+  await post(`/api/memberships/${(await get('/api/me', ned)).invitations[0].id}/accept`, ned, {});
+  const me = await get('/api/me', ned);
+  assert.equal(me.overall, 'starting');
+  const r = me.organisations[0].roles[0];
+  assert.deepEqual([r.status, r.upcoming, r.ready, r.startDate, r.endDate], ['starting', true, false, day(10), day(100)]);
+  assert.equal(r.blocking[0].qualTypeId, 'cpr', 'still shows what they need before starting');
+  // The organisation stays compliant: no one with a started role is non-compliant
+  const member = (await get(`/api/org/${O}/members`, fo)).find((x) => x.email === 'future.starter@example.com');
+  assert.equal(member.overall, 'starting');
+  const org = await get(`/api/admin/organisations/${O}`, admin);
+  assert.equal(org.compliance.withRoles, 0);
+  // Moving the start date: earlier is fine; once started, it can't be moved later
+  const appt = member.roles[0].appointmentId;
+  assert.equal((await post(`/api/org/${O}/appointments/${appt}/dates`, fo, { startDate: day(0) })).status, 200);
+  const now0 = (await get(`/api/org/${O}/members`, fo)).find((x) => x.email === 'future.starter@example.com');
+  assert.equal(now0.overall, 'not_cleared', 'counts once the role has started');
+  assert.equal((await post(`/api/org/${O}/appointments/${appt}/dates`, fo, { startDate: day(7) })).status, 400);
+  assert.equal((await post(`/api/org/${O}/appointments/${appt}/dates`, fo, { endDate: day(-1) })).status, 400);
+  assert.equal((await post(`/api/org/${O}/appointments/${appt}/dates`, fo, { endDate: day(30) })).status, 200);
+  // Adding a role with a future start date to someone already linked
+  const role2 = await (await post(`/api/org/${O}/roles`, fo, { name: 'Camp leader', requirements: [{ level: 'mandatory', rule: 'first_aid' }] })).json();
+  assert.equal((await post(`/api/org/${O}/members/${member.membershipId}/roles`, fo, { positionId: role2.id, startDate: day(14) })).status, 201);
+  const both = (await get(`/api/org/${O}/members`, fo)).find((x) => x.email === 'future.starter@example.com');
+  assert.equal(both.roles.find((x) => x.positionName === 'Camp leader').status, 'starting');
+});

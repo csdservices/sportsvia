@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.31.0 — 2026-12-05
+**Start and end dates for roles: onboard without going non-compliant**
+- Invite someone (one at a time or from a spreadsheet), or add a role, with a **start date** up to a year ahead and an optional **end date**.
+- Until the start date the role shows as **Starting** and doesn't count against the organisation's compliance. Once the start date arrives, it counts like any other role. With an end date, the role ends by itself.
+- Organisations still see what's missing before day one: "Ready" or "Not ready" on the person page, a To do item for anyone starting within 14 days who isn't ready, a "Starting soon" filter in Members, and "starting soon" in the Overview summary.
+- Staff see **Get ready** on their passport orb ("4 things needed before you start 17 Dec"), then **Ready to start**.
+- **Dates** on each role lets admins change them. Once a role has started, its start date can't be moved later, so it can't be used to hide someone who is already working.
+- Role check and the Digital ID page show "Not started yet" with the start date.
+
 ## 0.30.0 — 2026-12-05
 **Working with Children Checks for every state and territory**
 - Added paid and volunteer checks for NSW, VIC, WA, SA, TAS (RWVP), ACT (WWVP) and NT (Ochre Card), alongside the Queensland blue card. A role that asks for "the Working with Children Check" now gets the right state's version from where the role is.
