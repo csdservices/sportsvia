@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.34.0 — 2026-12-09
+**Getting started for new organisations**
+- Overview: a **Getting started** checklist that follows real progress: add your address, set up roles, invite your people, someone accepts, plus optional logo, first equipment check and first policy. A progress bar, the next step highlighted, a button on each step, and Hide (the Setup guide stays under Setup). It disappears once everything is done.
+- A brand-new organisation sees just the welcome and the checklist; once roles or people exist, the checklist sits above the orb until it's done.
+- Members: a proper empty state ("Invite your first people") with both invite buttons, a note about start dates, and a tip to set up roles first.
+
 ## 0.33.0 — 2026-12-09
 **Daily checks on chosen days**
 - A daily check can run on chosen days only (e.g. Mon–Fri for a place closed on weekends). Mon–Sun buttons appear under Daily; all are on by default.

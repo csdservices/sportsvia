@@ -186,7 +186,7 @@ async function render() {
       return;
     }
     if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
-    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null]);
+    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null, page === 'overview' ? load('documents').catch(() => null) : null]);
     shell('', page);
     if (page === 'training') {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
@@ -400,20 +400,44 @@ function drawSetup(tree, roles, members) {
 }
 
 // ------------------------------------------------------------ overview
+// Getting started: a checklist on the overview that follows real progress, until it's done or hidden
+const gsKey = () => `sv-gs-hide-${orgId}`;
+const gsHidden = () => { try { return localStorage.getItem(gsKey()) === '1'; } catch { return false; } };
+function gettingStarted(members) {
+  if (!isOrgAdmin() || !orgLevel() || gsHidden()) return null;
+  const active = members.filter((m) => m.status === 'active');
+  const steps = [
+    { t: 'Add your address', sub: 'Its state decides which Working with Children Check and other state-based qualifications apply.', done: !!cache.units?.orgState, href: '#/setup', go: 'Add address' },
+    { t: 'Set up your roles', sub: 'Start from a template or build your own. Each role lists the qualifications people need.', done: (cache.roles || []).some((r) => r.active), href: '#/roles', go: 'Set up roles' },
+    { t: 'Invite your people', sub: 'One at a time or from a spreadsheet, with a start date if they start later.', done: members.length > 0, href: '#/members', go: 'Invite people' },
+    { t: 'Someone accepts', sub: members.length && !active.length ? `Waiting for ${members.length === 1 ? 'them' : 'your people'} to accept on their phone.` : 'They accept on their phone and add their qualifications.', done: active.length > 0, href: '#/members', go: 'See members' },
+    { t: 'Add your logo', sub: 'Shown to your staff in their passport and on your reports.', done: !!currentOrg().logoUrl, href: '#/settings', go: 'Add logo', optional: true },
+    { t: 'Add equipment to check', sub: 'A defibrillator, first aid kit or pool water test, from a ready-made checklist.', done: !!cache.equipment?.equipment?.length, href: '#/inspections', go: 'Add equipment', optional: true },
+    { t: 'Share a policy', sub: 'Upload a policy and ask staff to confirm they’ve read it.', done: !!cache.documents?.documents?.length, href: '#/documents', go: 'Upload', optional: true },
+  ];
+  if (steps.every((x) => x.done)) return null;
+  const n = steps.filter((x) => x.done).length, next = steps.find((x) => !x.done);
+  return { blank: !steps[1].done && !members.length, html: `<section class="glass panel gs" aria-label="Getting started">
+    <div class="gs-head"><div><h2>Getting started</h2><div class="small muted">${n} of ${steps.length} done</div></div>
+      <button class="link small" id="gshide">Hide</button></div>
+    <div class="gs-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${n}"><span style="width:${Math.round((n / steps.length) * 100)}%"></span></div>
+    <ol class="gs-list">${steps.map((x) => `<li class="${x.done ? 'done' : ''} ${x === next ? 'next' : ''}"><span class="gs-dot">${x.done ? svg('ok', 14, 3) : ''}</span>
+      <div class="grow"><div class="title">${esc(x.t)}${x.optional ? ' <span class="meta">(optional)</span>' : ''}</div>${x.done ? '' : `<div class="meta">${esc(x.sub)}</div>`}</div>
+      ${x.done ? '' : `<a class="btn ${x === next ? '' : 'ghost'} sm" href="${x.href}">${esc(x.go)}</a>`}</li>`).join('')}</ol>
+  </section>` };
+}
+function bindGettingStarted() {
+  document.getElementById('gshide')?.addEventListener('click', () => { try { localStorage.setItem(gsKey(), '1'); } catch {} flash('Hidden. The Setup guide is still under Setup.'); render(); });
+}
 function drawOverview(members, approvals) {
-  // A brand-new organisation: show the steps to get going
-  if (isOrgAdmin() && !members.length && cache.roles && !cache.roles.some((r) => r.active)) {
+  const gs = gettingStarted(members);
+  // A brand-new organisation: just the checklist
+  if (gs?.blank) {
     document.querySelector('main').innerHTML = `
       <div class="page-head"><h1>Welcome to SportsVIA</h1><span class="muted small">${esc(currentOrg().name)}</span></div>
-      <section class="glass panel getting-started"><h2>Get set up in four steps</h2>
-        <ol>
-          <li><b>Your address.</b> Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications apply.</li>
-          <li><b>Your sites, sports and clubs</b>, each with its address, if you have more than one place. Skip this if everything happens in one place.</li>
-          <li><b>Your roles.</b> Start from a template, like a learn to swim school, or build your own. Each role lists the qualifications people need.</li>
-          <li><b>Invite your people.</b> They accept on their phone, upload their qualifications, and you’ll see who’s compliant.</li>
-        </ol>
-        <a class="btn" href="#/setup">Start the setup guide</a> <a class="btn ghost" href="#/roles">Go straight to roles</a>
-      </section>`;
+      <p class="muted" style="margin:-6px 0 16px;max-width:640px">A few steps and you’ll see who’s compliant for their role, in one place. The <a href="#/setup">setup guide</a> walks you through the first four.</p>
+      ${gs.html}`;
+    bindGettingStarted();
     return;
   }
   const active = members.filter((m) => m.status === 'active'), invited = members.filter((m) => m.status === 'invited');
@@ -422,6 +446,7 @@ function drawOverview(members, approvals) {
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
+    ${gs ? gs.html : ''}
     ${(() => { const c = orgCompliance(members); return `<section class="glass panel orb-hero t-${c.tone}" role="status">
       <div class="orb-hero-orb"><span class="orb3 big t-${c.tone}" style="--s:156px">${svg(ORB_IC[c.tone] || 'dots', 44, 3)}
         <span class="ob-word">${esc(c.pct !== null ? c.pct + '%' : '—')}</span><span class="ob-sub">compliant</span></span>
@@ -1341,6 +1366,17 @@ function drawMembers(members) {
     && (mfilter.status === 'all' || (mfilter.status === 'invited' ? m.status === 'invited' : mfilter.status === 'not' ? needsAction(m) : mfilter.status === 'checking' ? withSportsVIA(m) : mfilter.status === 'starting' ? (m.roles || []).some((r) => !r.ended && r.upcoming) : ['cleared', 'cleared_due_soon'].includes(m.overall)))
     && (!mfilter.place || (() => { const ids = subtreeIds(mfilter.place); return (m.roles || []).some((r) => ids.has(r.unitId)) || (m.invitedTo || []).some((x) => ids.has(x.unitId)); })()));
   const main = document.querySelector('main');
+  if (!members.length) {
+    const noRoles = !(cache.positions || []).length;
+    main.innerHTML = `<div class="page-head"><h1>Members</h1></div>
+      <section class="glass panel insp-empty">${orb('none', 64)}<h2>Invite your first people</h2>
+        <p class="muted">Each person gets an invitation, accepts on their phone and adds their qualifications in their free SportsVIA Passport. You’ll see who’s compliant for their role straight away. Someone starting later? Give them a start date and they won’t count against your compliance until then.</p>
+        ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="invite">Invite someone</button><button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button></div>` : ''}
+        ${canManage() && noRoles ? '<p class="small muted" style="margin-top:12px">Tip: <a href="#/roles">set up your roles</a> first, so you can choose each person’s role when you invite them.</p>' : ''}</section>`;
+    document.getElementById('invite')?.addEventListener('click', inviteForm);
+    document.getElementById('bulkinv')?.addEventListener('click', bulkInviteForm);
+    return;
+  }
   main.innerHTML = `
     <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/bluecard">Blue Cards</a><button class="btn ghost" id="mexport">Export</button>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
     <div class="tools" style="margin-top:0">
