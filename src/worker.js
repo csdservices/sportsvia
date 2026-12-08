@@ -815,6 +815,10 @@ async function createRecord(request, env, person) {
       autoRead = JSON.stringify({ ...res, differences: compareWithEntered(res.fields || {}, { licenceNumber: licence, issueDate: fields.issue_date, expiryDate: fields.expiry_date }) });
     }
   }
+  // The same certificate added twice (a double tap, or added again by mistake)
+  const twin = await first(db, `SELECT id FROM qualification_records WHERE person_id = ? AND qual_type_id = ? AND status NOT IN ('rejected','withdrawn')
+    AND issue_date IS ? AND expiry_date IS ? AND licence_number IS ?`, person.id, type.id, fields.issue_date ?? null, fields.expiry_date ?? null, licence ? licence.slice(0, 40) : null);
+  if (twin) throw new HttpError(409, 'You’ve already added this certificate. Open it from My qualifications to see where it’s up to.');
   await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?)`,
     id, person.id, type.id, licence ? licence.slice(0, 40) : null, (get('provider') || '').slice(0, 120) || null,

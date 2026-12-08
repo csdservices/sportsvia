@@ -692,7 +692,8 @@ function viewHome() {
   // Renewals: only what expires in the next 60 days (anything in its grace period always shows)
   const RENEW_DAYS = 60;
   const horizon = new Date(Date.now() + 10 * 3600e3 + RENEW_DAYS * 86400e3).toISOString().slice(0, 10);
-  const dated = s.records.filter((r) => r.expires && ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
+  // One line per certificate: older copies that a newer one has replaced are history, not renewals
+  const dated = s.records.filter((r) => r.expires && !r.replacedBy && ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
   const upcoming = dated.filter((r) => r.state === 'grace' || r.expires <= horizon)
     .sort((a, b) => a.expires.localeCompare(b.expires)).slice(0, 4);
   const nVerified = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state)).length;
@@ -757,6 +758,11 @@ function bindInvitations() {
   };
 }
 function renewalBar(r) {
+  // A renewal is already in and being checked: nothing to do
+  if (r.updatePending) return `<a href="#/qual/${r.updatePending}" style="display:block;color:inherit;padding:8px 0">
+    <div style="display:flex;justify-content:space-between;font-size:13px;gap:10px"><strong>${esc(r.name)}</strong>
+    <span style="font-weight:700;color:var(--info-text)">Renewal being checked</span></div>
+    <p class="small muted" style="margin:4px 0 0">Your current one counts until the new one is checked.</p></a>`;
   const [tone, label] = recordLabel(r);
   const start = r.lastUpdateDate || r.issueDate;
   let pct = 50;
@@ -1387,6 +1393,7 @@ async function viewAdd(typeId, replacesId = null) {
     const out = document.getElementById('out'); out.innerHTML = '';
     if (!check()) { out.innerHTML = '<div class="error">Please finish the items above.</div>'; return; }
     const btn = document.getElementById('go');
+    if (btn.disabled) return; // already sending
     btn.disabled = true; btn.textContent = 'Preparing…';
     const fd = new FormData(f);
     for (const file of chosen) fd.append('files', await toJpeg(file));

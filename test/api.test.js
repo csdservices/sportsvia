@@ -1437,3 +1437,14 @@ test('people starting later are reminded as soon as they’re linked, then befor
   await runStartReminders(env, { today: day(10) });
   assert.equal(starts().length, 2);
 });
+
+test('the same certificate can’t be added twice', async () => {
+  const dee = await signIn('dee.double@example.com', 'Dee', 'Double');
+  const a = await submit(dee, { qualTypeId: 'cpr', issueDate: '2026-11-01' });
+  assert.equal(a.status, 201);
+  const b = await submit(dee, { qualTypeId: 'cpr', issueDate: '2026-11-01' });
+  assert.equal(b.status, 409);
+  assert.match((await b.json()).error, /already added/);
+  // A different certificate of the same qualification is fine
+  assert.equal((await submit(dee, { qualTypeId: 'cpr', issueDate: '2026-12-01' })).status, 201);
+});

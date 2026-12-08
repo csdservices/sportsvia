@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.32.2 — 2026-12-09
+- Passport **Renewals coming up**: one line per certificate. Older copies that a newer one has replaced no longer show, and a certificate whose renewal is already in says "Renewal being checked" instead of counting down.
+- The same certificate can't be added twice (same qualification, dates and card number): "You've already added this certificate." The Submit button also ignores a second tap.
+
 ## 0.32.1 — 2026-12-05
 - Passport Home: **Renewals coming up** shows only what expires in the next 60 days (plus anything in its grace period). Otherwise it says "Nothing expires in the next 60 days. We'll remind you when a renewal gets close."
 
