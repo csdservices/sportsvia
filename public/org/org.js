@@ -655,7 +655,7 @@ function documentForm(x = null) {
 }
 
 // ------------------------------------------------------------ Site inspections
-const EQ_STATUS = { out: ['bad', 'Out of service'], problem: ['bad', 'Problem found'], overdue: ['bad', 'Overdue'], missed: ['warn', 'Missed last time'], due: ['none', 'Due'], done: ['ok', 'Checked'] };
+const EQ_STATUS = { out: ['bad', 'Out of service'], problem: ['bad', 'Problem found'], overdue: ['bad', 'Overdue'], missed: ['warn', 'Missed last time'], due: ['none', 'Due'], off: ['none', 'No check today'], done: ['ok', 'Checked'] };
 const FREQ = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']];
 const Q_KINDS = [['yesno', 'Yes / No'], ['number', 'Reading'], ['choice', 'Choice'], ['photo', 'Photo'], ['date', 'Expiry date'], ['text', 'Written answer']];
 const yn = (text, good = 'yes') => ({ kind: 'yesno', text, good });
@@ -711,7 +711,7 @@ function drawInspections() {
         <small>${esc([e.place, e.location].filter(Boolean).join(' · ') || 'Whole organisation')}</small>
         <span class="eq-meta"><span class="eq-freq">${e.frequencyWord}${e.dueTime ? ` · by ${timeWord(e.dueTime)}` : ''}</span><span class="eq-st">${w}</span></span>
         <small class="eq-last">${e.last ? `Last checked ${ago(e.last.at)} by ${esc(e.last.by)}` : 'Not checked yet'}</small></span></button>`; };
-  const order = { out: 0, problem: 1, overdue: 2, missed: 3, due: 4, done: 5 };
+  const order = { out: 0, problem: 1, overdue: 2, missed: 3, due: 4, done: 5, off: 6 };
   main.innerHTML = `
     <div class="page-head insp-head"><div><h1>Inspections</h1><div class="muted small">Equipment your staff check, and what they found.</div></div>
       <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} Inspection log</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} Print QR codes</button>` : ''}
@@ -851,8 +851,12 @@ function equipmentForm(e = null) {
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(e ? e.unitId : currentOrg().unitId)}</select></label>` : ''}
       <label class="field">Where exactly (optional)<input name="location" maxlength="120" value="${esc(e?.location || '')}" placeholder="e.g. First aid room, beside the door"></label>
       <div class="field"><span>How often</span><div class="seg-theme" role="group" id="freqs">${FREQ.map(([v, l]) => `<button type="button" data-f="${v}" class="${freq === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      <label class="field" id="duewrap" ${freq === 'daily' ? '' : 'hidden'}>Due by (optional)<input type="time" name="dueTime" value="${esc(e?.dueTime || '')}" step="900">
-        <small class="muted">Staff are reminded 30 minutes before. If it isn’t done by then, you’re told it’s overdue.</small></label>
+      <div id="dailywrap" ${freq === 'daily' ? '' : 'hidden'}>
+        <div class="field"><span>Which days</span><div class="day-pick" role="group" aria-label="Which days">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((l, i) => `<button type="button" data-day="${i + 1}" class="${!e?.days || e.days.includes(i + 1) ? 'on' : ''}" aria-pressed="${!e?.days || e.days.includes(i + 1)}">${l}</button>`).join('')}</div>
+          <small class="muted" id="daysnote">On days that aren’t chosen, there’s no check, no reminder and nothing is marked missed.</small></div>
+        <label class="field">Due by (optional)<input type="time" name="dueTime" value="${esc(e?.dueTime || '')}" step="900">
+          <small class="muted">Leave empty for any time that day. If you set a time, staff are reminded 30 minutes before, and you’re told if it isn’t done by then.</small></label>
+      </div>
       <div class="field"><span>Who checks it</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, people, or leave both empty for everyone with a role at this place.</div>
         ${d.positions.length ? `<div class="chips">${d.positions.map((p) => `<label class="chip"><input type="checkbox" name="pos" value="${esc(p.id)}" ${e?.positions.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>` : ''}
         <details class="eq-people" ${e?.people.length ? 'open' : ''}><summary>Choose people${e?.people.length ? ` (${e.people.length})` : ''}</summary>
@@ -862,7 +866,9 @@ function equipmentForm(e = null) {
         <div class="add-q"><select id="addkind" aria-label="Type of question">${Q_KINDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button type="button" class="btn ghost sm" id="addq">${svg('plus', 14, 2.6)} Add question</button></div></div>
       <button class="btn block" type="submit">${e ? 'Save changes' : 'Add equipment'}</button>
     </form>`, { wide: true });
-  const setFreq = (f) => { freq = f; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x.dataset.f === f); dr.querySelector('#duewrap').hidden = f !== 'daily'; };
+  const setFreq = (f) => { freq = f; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x.dataset.f === f); dr.querySelector('#dailywrap').hidden = f !== 'daily'; };
+  for (const b of dr.querySelectorAll('[data-day]')) b.onclick = () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); };
+  const chosenDays = () => [...dr.querySelectorAll('[data-day].on')].map((x) => Number(x.dataset.day));
   for (const b of dr.querySelectorAll('[data-f]')) b.onclick = () => setFreq(b.dataset.f);
   const qlist = dr.querySelector('#qlist');
   const settings = (q) => ({
@@ -913,8 +919,9 @@ function equipmentForm(e = null) {
   dr.querySelector('#eqf').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target, btn = f.querySelector('[type=submit]');
-    const body = { id: e?.id, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '',
+    const body = { id: e?.id, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '', days: freq === 'daily' ? chosenDays() : null,
       positions: [...f.querySelectorAll('[name=pos]:checked')].map((x) => x.value), people: [...f.querySelectorAll('[name=ppl]:checked')].map((x) => x.value), questions: qs.filter((q) => q.text.trim()) };
+    if (freq === 'daily' && !body.days.length) { flash('Choose at least one day for the check', 'bad'); return; }
     btn.disabled = true;
     try {
       const { id } = await (await api(`/org/${encodeURIComponent(orgId)}/equipment`, { method: 'POST', body: JSON.stringify(body) })).json();

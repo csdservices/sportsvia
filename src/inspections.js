@@ -39,6 +39,22 @@ function periodStart(frequency, day = todayBrisbane()) {
   if (frequency === 'weekly') return mondayOf(day);
   return day.slice(0, 7) + '-01';
 }
+// Daily checks can run on chosen days only (a place closed on weekends): ISO weekdays, Monday = 1
+const isoDow = (d) => ((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7) + 1;
+const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export const checkDay = (e, d) => e.frequency !== 'daily' || !e.days || e.days.includes(String(isoDow(d)));
+// The last day before this one that the check was needed (for "missed last time")
+const prevCheckDay = (e, d) => { let x = addDaysISO(d, -1); for (let i = 0; i < 7 && !checkDay(e, x); i++) x = addDaysISO(x, -1); return x; };
+export function daysWord(days) {
+  if (!days || days.length === 7) return 'Every day';
+  const ds = [...days].map(Number).sort();
+  if (ds.join('') === '12345') return 'Mon–Fri';
+  if (ds.join('') === '67') return 'Weekends';
+  // a run of three or more consecutive days reads as a range
+  if (ds.length >= 3 && ds.every((x, i) => !i || x === ds[i - 1] + 1)) return `${DAY_SHORT[ds[0] - 1]}–${DAY_SHORT[ds[ds.length - 1] - 1]}`;
+  return ds.map((x) => DAY_SHORT[x - 1]).join(', ');
+}
+const freqWord = (e) => (e.frequency === 'daily' && e.days ? `Daily (${daysWord(e.days)})` : FREQ_WORD[e.frequency]);
 const brisbaneNow = (now = new Date()) => { const t = new Date(now.getTime() + 10 * 3600e3).toISOString(); return { day: t.slice(0, 10), time: t.slice(11, 16) }; };
 const toMins = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 export const timeWord = (hhmm) => { const h = Number(hhmm.slice(0, 2)), mm = hhmm.slice(3, 5); return `${h % 12 || 12}${mm === '00' ? '' : ':' + mm}${h < 12 ? 'am' : 'pm'}`; };
@@ -104,7 +120,7 @@ const photoUrlMe = (e) => (e.photo_key ? `/api/me/checks/${e.id}/photo?v=${e.pho
 const personName = (r) => `${r.given_name || ''} ${r.family_name || ''}`.trim() || r.email || 'Someone';
 const jpeg = (obj, cache = 'private, max-age=31536000, immutable') => new Response(obj.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': cache } });
 const outOfService = (e) => (e.out_of_service_at ? { at: e.out_of_service_at, note: e.out_of_service_note } : null);
-const isOverdue = (e, done, now) => e.frequency === 'daily' && !!e.due_time && !done && !e.out_of_service_at && now.time >= e.due_time;
+const isOverdue = (e, done, now) => e.frequency === 'daily' && !!e.due_time && !done && !e.out_of_service_at && checkDay(e, now.day) && now.time >= e.due_time;
 
 // Who an item of equipment is for: named people, people in the chosen roles (at its place or
 // above/below it), or, when nothing is chosen, everyone with a role there.
@@ -129,7 +145,8 @@ async function adminsFor(db, e, units) {
 
 // ---------------------------------------------------------------- staff side (the passport)
 // Every check this person is responsible for, with whether it's been done this period
-export async function checksFor(db, personId, day = todayBrisbane(), now = brisbaneNow()) {
+// Days off (a daily check on chosen days only) are left out, except when opening a check directly or by QR code
+export async function checksFor(db, personId, day = todayBrisbane(), now = brisbaneNow(), { includeDaysOff = false } = {}) {
   const mems = await all(db, `SELECT ms.id, ms.org_id, o.name AS org_name FROM memberships ms JOIN organisations o ON o.id = ms.org_id
     WHERE ms.person_id = ? AND ms.status = 'active' AND ms.inspections_enabled = 1 AND (o.account_status IS NULL OR o.account_status != 'closed')`, personId);
   if (!mems.length) return [];
@@ -143,7 +160,7 @@ export async function checksFor(db, personId, day = todayBrisbane(), now = brisb
   const unitsBy = {};
   for (const id of orgIds) unitsBy[id] = await loadUnits(db, id);
   // (someone with two links to the same organisation still gets each check once)
-  const mine = eqs.filter((e) => mems.some((m) => m.org_id === e.org_id && isAssigned(e, unitsBy[e.org_id], m.id, appts.filter((a) => a.membership_id === m.id))));
+  const mine = eqs.filter((e) => (includeDaysOff || checkDay(e, day)) && mems.some((m) => m.org_id === e.org_id && isAssigned(e, unitsBy[e.org_id], m.id, appts.filter((a) => a.membership_id === m.id))));
   if (!mine.length) return [];
   const done = await all(db, `SELECT i.equipment_id, i.period, i.flags, i.submitted_at, pe.given_name, pe.family_name, pe.email, i.person_id
     FROM inspections i LEFT JOIN people pe ON pe.id = i.person_id WHERE i.equipment_id IN (${mine.map(() => '?').join(',')}) ORDER BY i.submitted_at DESC`, ...mine.map((e) => e.id));
@@ -151,7 +168,7 @@ export async function checksFor(db, personId, day = todayBrisbane(), now = brisb
     const d = done.find((x) => x.equipment_id === e.id && x.period === periodKey(e.frequency, day));
     const org = mems.find((m) => m.org_id === e.org_id);
     return { id: e.id, orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null,
-      frequency: e.frequency, dueTime: e.frequency === 'daily' ? e.due_time : null, due: dueLabel(e.frequency, e.due_time), overdue: isOverdue(e, d, now),
+      frequency: e.frequency, dueTime: e.frequency === 'daily' ? e.due_time : null, due: checkDay(e, day) ? dueLabel(e.frequency, e.due_time) : 'Not needed today', overdue: isOverdue(e, d, now), dayOff: !checkDay(e, day),
       questionCount: (parseJSON(e.questions, []) || []).length, photoUrl: photoUrlMe(e), outOfService: outOfService(e),
       done: d ? { at: d.submitted_at, by: d.person_id === personId ? 'You' : personName(d), flags: d.flags } : null };
   });
@@ -165,7 +182,7 @@ export async function personChecksApi(request, env, person, p) {
   if (qr && m === 'GET') {
     const e = await first(db, 'SELECT id, org_id, name FROM equipment WHERE qr_token = ? AND archived_at IS NULL', qr[1]);
     if (!e) throw new HttpError(404, 'This QR code isn’t in use any more');
-    const item = (await checksFor(db, person.id)).find((c) => c.id === e.id);
+    const item = (await checksFor(db, person.id, undefined, undefined, { includeDaysOff: true })).find((c) => c.id === e.id);
     if (!item) {
       const linked = await first(db, "SELECT 1 AS x FROM memberships WHERE org_id = ? AND person_id = ? AND status = 'active'", e.org_id, person.id);
       throw new HttpError(403, linked ? `The ${e.name} check isn’t one of yours. Ask your organisation if you should be doing it.` : 'This equipment belongs to an organisation you’re not linked to.');
@@ -174,7 +191,7 @@ export async function personChecksApi(request, env, person, p) {
   }
   const match = p.match(/^\/me\/checks\/([^/]+)(\/photo)?$/);
   if (!match) return null;
-  const list = await checksFor(db, person.id);
+  const list = await checksFor(db, person.id, undefined, undefined, { includeDaysOff: true });
   const item = list.find((c) => c.id === match[1]);
   if (!item) throw new HttpError(404, 'This check isn’t one of yours');
   const e = await first(db, 'SELECT * FROM equipment WHERE id = ?', item.id);
@@ -266,13 +283,15 @@ export async function orgInspectionsApi(ctx) {
     ]);
     const equipment = eqs.map((e) => {
       const cur = mine.find((i) => i.equipment_id === e.id && i.period === periodKey(e.frequency, day));
-      const prev = mine.find((i) => i.equipment_id === e.id && i.period === previousPeriodKey(e.frequency, day));
+      const prevKey = e.frequency === 'daily' ? prevCheckDay(e, day) : previousPeriodKey(e.frequency, day);
+      const prev = mine.find((i) => i.equipment_id === e.id && i.period === prevKey);
+      const dayOff = !checkDay(e, day);
       const last = mine.find((i) => i.equipment_id === e.id);
       const openFlag = mine.find((i) => i.equipment_id === e.id && i.flags > 0 && !i.resolved_at);
-      const existedLastPeriod = brisbaneDay(e.created_at) < periodStart(e.frequency, day);
-      const status = e.out_of_service_at ? 'out' : openFlag ? 'problem' : isOverdue(e, cur, now) ? 'overdue' : cur ? 'done' : existedLastPeriod && !prev ? 'missed' : 'due';
+      const existedLastPeriod = e.frequency === 'daily' ? brisbaneDay(e.created_at) <= prevKey : brisbaneDay(e.created_at) < periodStart(e.frequency, day);
+      const status = e.out_of_service_at ? 'out' : openFlag ? 'problem' : isOverdue(e, cur, now) ? 'overdue' : cur ? 'done' : existedLastPeriod && !prev ? 'missed' : dayOff ? 'off' : 'due';
       return { id: e.id, name: e.name, unitId: e.unit_id, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, frequency: e.frequency,
-        frequencyWord: FREQ_WORD[e.frequency], dueTime: e.due_time, due: dueLabel(e.frequency, e.due_time), questions: parseJSON(e.questions, []) || [],
+        frequencyWord: freqWord(e), days: e.frequency === 'daily' && e.days ? [...e.days].map(Number) : null, dueTime: e.due_time, due: dueLabel(e.frequency, e.due_time), questions: parseJSON(e.questions, []) || [],
         positions: parseJSON(e.assign_positions, []) || [], people: parseJSON(e.assign_people, []) || [], photoUrl: photoUrlOrg(orgId, e), status, checked: !!cur,
         outOfService: outOfService(e), hasQr: !!e.qr_token,
         last: last ? { id: last.id, at: last.submitted_at, by: personName(last), flags: last.flags } : null, openFlagId: openFlag?.id || null };
@@ -298,16 +317,22 @@ export async function orgInspectionsApi(ctx) {
     const people = (Array.isArray(b.people) ? b.people : []).map(String).slice(0, 200);
     const location = String(b.location || '').trim().slice(0, 120) || null;
     const dueTime = b.frequency === 'daily' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.dueTime || '') ? b.dueTime : null;
+    let days = null;
+    if (b.frequency === 'daily' && Array.isArray(b.days)) {
+      const set = [...new Set(b.days.map(Number).filter((x) => Number.isInteger(x) && x >= 1 && x <= 7))].sort();
+      if (!set.length) throw new HttpError(400, 'Choose at least one day for the check');
+      days = set.length === 7 ? null : set.join('');
+    }
     if (b.id) {
       const e = await getEq(b.id);
-      await run(db, `UPDATE equipment SET name = ?, unit_id = ?, location = ?, frequency = ?, due_time = ?, questions = ?, assign_positions = ?, assign_people = ?, updated_at = datetime('now') WHERE id = ?`,
-        name, unitId, location, b.frequency, dueTime, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), e.id);
+      await run(db, `UPDATE equipment SET name = ?, unit_id = ?, location = ?, frequency = ?, due_time = ?, days = ?, questions = ?, assign_positions = ?, assign_people = ?, updated_at = datetime('now') WHERE id = ?`,
+        name, unitId, location, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), e.id);
       await audit(db, person.id, 'equipment_updated', 'equipment', e.id, { orgId, name });
       return json({ id: e.id });
     }
     const id = newId();
-    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, frequency, due_time, questions, assign_positions, assign_people, created_by, qr_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, orgId, unitId, name, location, b.frequency, dueTime, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12));
+    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, frequency, due_time, days, questions, assign_positions, assign_people, created_by, qr_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, orgId, unitId, name, location, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12));
     await audit(db, person.id, 'equipment_added', 'equipment', id, { orgId, name });
     return json({ id }, 201);
   }
@@ -343,14 +368,14 @@ export async function orgInspectionsApi(ctx) {
         if (seen.has(k)) continue; seen.add(k);
         // a week or month counts only once it has ended inside the range
         const last = e.frequency === 'daily' ? d : e.frequency === 'weekly' ? addDaysISO(mondayOf(d), 6) : addDaysISO(addDaysISO(d.slice(0, 7) + '-01', 32).slice(0, 7) + '-01', -1);
-        if (last > end || periodStart(e.frequency, d) < brisbaneDay(e.created_at)) continue;
+        if (last > end || periodStart(e.frequency, d) < brisbaneDay(e.created_at) || !checkDay(e, d)) continue;
         if (!has.has(e.id + '|' + k)) missed.push({ equipmentId: e.id, period: k, day: periodStart(e.frequency, d) });
       }
     }
     const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
     const pdf = await buildInspectionLog({ org, scopeName: ctx.scopeUnitId ? unitPath(units, ctx.scopeUnitId) : null, generatedBy: personName(person), from, to,
       equipment: eqs.map((e) => ({ id: e.id, name: e.name, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, frequency: e.frequency,
-        frequencyWord: FREQ_WORD[e.frequency], dueTime: e.due_time ? timeWord(e.due_time) : null, outOfService: outOfService(e), removed: !!e.archived_at })),
+        frequencyWord: freqWord(e), dueTime: e.due_time ? timeWord(e.due_time) : null, outOfService: outOfService(e), removed: !!e.archived_at })),
       inspections, missed });
     await audit(db, person.id, 'inspection_log', 'organisation', orgId, { from, to, equipment: eqs.length });
     return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="Inspection log ${from} to ${to}.pdf"`, 'cache-control': 'no-store' } });
@@ -365,7 +390,7 @@ export async function orgInspectionsApi(ctx) {
     const h = escapeHtml, origin = url.origin;
     const cards = eqs.filter((e) => e.qr_token).map((e) => `<div class="card"><div class="brand"><img src="/brand/orb.svg" alt=""><span>Sports<b>VIA</b></span><span class="o">· ${h(org.name)}</span></div>
       ${qrSVG(`${origin}/#/q/${e.qr_token}`, { quiet: 1 })}<div class="name">${h(e.name)}</div>
-      <div class="meta">${h([e.unit_id ? unitPath(units, e.unit_id) : null, e.location, `${FREQ_WORD[e.frequency]} check${e.frequency === 'daily' && e.due_time ? ' by ' + timeWord(e.due_time) : ''}`].filter(Boolean).join(' · '))}</div>
+      <div class="meta">${h([e.unit_id ? unitPath(units, e.unit_id) : null, e.location, `${freqWord(e)} check${e.frequency === 'daily' && e.due_time ? ' by ' + timeWord(e.due_time) : ''}`].filter(Boolean).join(' · '))}</div>
       <div class="how">Scan with your phone camera to do this check</div></div>`).join('');
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR codes · ${h(org.name)}</title><style>
       @page { size: A4; margin: 12mm; } * { box-sizing: border-box; } body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0b1a10; background: #fff; }
@@ -504,6 +529,7 @@ export async function runInspectionTimers(env, now = new Date()) {
     AND NOT EXISTS (SELECT 1 FROM inspections i WHERE i.equipment_id = e.id AND i.period = ?)`, day);
   let sent = 0;
   for (const e of eqs) {
+    if (!checkDay(e, day)) continue; // not a check day for this one
     const due = toMins(e.due_time);
     const kind = mins >= due ? 'overdue' : mins >= due - 30 ? 'soon' : null;
     if (!kind) continue;

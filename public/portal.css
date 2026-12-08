@@ -714,3 +714,8 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .dates-row .field { margin: 0; }
 .rolebox .rbtns { display: flex; gap: 12px; align-items: center; }
 .dates-row { align-items: end; }
+
+/* Daily checks: which days */
+.day-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.day-pick button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: transparent; color: var(--muted, #9aa8a0); font: inherit; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.day-pick button.on { background: var(--accent, #c8f55a); border-color: transparent; color: var(--accent-ink, #0b1a10); }

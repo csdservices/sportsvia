@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import worker from '../src/worker.js';
 import { d1, r2 } from '../dev/shims.js';
-import { periodKey, previousPeriodKey, runInspectionJobs, runInspectionTimers } from '../src/inspections.js';
+import { periodKey, previousPeriodKey, runInspectionJobs, runInspectionTimers, daysWord, checkDay } from '../src/inspections.js';
 
 const env = {
   DB: d1(':memory:'), DOCS: r2(mkdtempSync(join(tmpdir(), 'sv-docs-'))), ASSETS: { fetch: async () => new Response('asset') },
@@ -221,4 +221,38 @@ test('due-by times: a reminder beforehand, then an overdue alert, each once', as
   await runInspectionTimers(env, at('09:15'));
   assert.ok(row("SELECT 1 AS x FROM notifications WHERE title = 'Overdue: Oxygen kit check' AND audience = 'org'"));
   assert.equal((await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id).dueTime, '09:00');
+});
+
+test('daily checks on chosen days only: nothing due, reminded or missed on days off', async () => {
+  assert.equal(daysWord('12345'), 'Mon–Fri');
+  assert.equal(daysWord('67'), 'Weekends');
+  assert.equal(daysWord('135'), 'Mon, Wed, Fri');
+  assert.equal(daysWord('2345'), 'Tue–Fri');
+  assert.equal(checkDay({ frequency: 'daily', days: '12345' }, '2026-12-05'), false, 'Saturday');
+  assert.equal(checkDay({ frequency: 'daily', days: '12345' }, '2026-12-07'), true, 'Monday');
+  assert.equal(checkDay({ frequency: 'weekly', days: '1' }, '2026-12-05'), true, 'only daily checks use days');
+  assert.equal((await post(`/api/org/${orgId}/equipment`, owner, { name: 'Gym AED', frequency: 'daily', days: [], positions: ['lg'], questions: [{ text: 'Green light?', good: 'yes' }] })).status, 400, 'at least one day');
+  // Only on today's "other" days: so today is a day off
+  const brisbane = new Date(Date.now() + 10 * 3600e3), today = brisbane.toISOString().slice(0, 10);
+  const dow = ((brisbane.getUTCDay() + 6) % 7) + 1;
+  const others = [1, 2, 3, 4, 5, 6, 7].filter((x) => x !== dow);
+  const r = await post(`/api/org/${orgId}/equipment`, owner, { name: 'Gym AED', frequency: 'daily', days: others, dueTime: '09:00', positions: ['lg'], questions: [{ text: 'Green light?', good: 'yes' }] });
+  const id = (await r.json()).id;
+  const eq = (await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id);
+  assert.deepEqual(eq.days, others);
+  assert.equal(eq.status, 'off');
+  assert.match(eq.frequencyWord, /^Daily \(/);
+  // Staff don't see it today, and get no reminder or overdue alert
+  assert.ok(!(await get('/api/me/checks', staff)).some((c) => c.id === id));
+  const at = (hhmm) => new Date(Date.parse(`${today}T${hhmm}:00Z`) - 10 * 3600e3);
+  await runInspectionTimers(env, at('09:30'));
+  assert.ok(!row("SELECT 1 AS x FROM notifications WHERE title LIKE '%Gym AED%'"));
+  // …but can still do it if they scan it
+  const tok = row('SELECT qr_token FROM equipment WHERE id = ?', id).qr_token;
+  assert.equal((await call(`/api/me/checks/qr/${tok}`, { cookie: staff })).status, 200);
+  // Every day again: due today
+  await post(`/api/org/${orgId}/equipment`, owner, { id, name: 'Gym AED', frequency: 'daily', days: [1, 2, 3, 4, 5, 6, 7], positions: ['lg'], questions: [{ text: 'Green light?', good: 'yes' }] });
+  const again = (await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id);
+  assert.equal(again.days, null);
+  assert.ok((await get('/api/me/checks', staff)).some((c) => c.id === id));
 });

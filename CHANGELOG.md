@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.33.0 — 2026-12-09
+**Daily checks on chosen days**
+- A daily check can run on chosen days only (e.g. Mon–Fri for a place closed on weekends). Mon–Sun buttons appear under Daily; all are on by default.
+- On days off there's no check for staff, no reminder or overdue alert, and nothing is marked missed. "Missed last time" looks at the last check day, and the inspection log PDF only counts check days.
+- Staff can still do the check on a day off by scanning its QR code.
+- Equipment shows "Daily (Mon–Fri)" and, on a day off, "No check today".
+
 ## 0.32.2 — 2026-12-09
 - Passport **Renewals coming up**: one line per certificate. Older copies that a newer one has replaced no longer show, and a certificate whose renewal is already in says "Renewal being checked" instead of counting down.
 - The same certificate can't be added twice (same qualification, dates and card number): "You've already added this certificate." The Submit button also ignores a second tap.
