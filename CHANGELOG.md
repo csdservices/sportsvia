@@ -4,6 +4,19 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.0 — 2026-12-11
+- **Control Centre rebuilt for running the business**
+  - **Layout**: grouped side menu on a computer (Overview, Customers, Checking, People and messages, Insights); on a phone a bottom bar (**Today · Queue · Search · Customers · More**) with every section under More. **Search everything** (Ctrl/⌘ K): customers, people, invoices, licence keys and pages.
+  - **Business**: estimated monthly and yearly revenue (ex GST), members billed, trial pipeline, trial-to-paid rate (90 days), invoices outstanding and overdue, customers needing a nudge, customers by stage, plan mix, biggest customers, and 12-month charts (new customers vs sales, active members, invoiced vs paid).
+  - **Customers** (replaces Organisations): every organisation with stage, plan, members (and change over 30 days), value a month, **health score**, when an admin last signed in, open tasks, and flags (At risk, Likely to buy, Quiet, Never signed in, Plan ending, Invoice overdue). Filters, search, sort and a spreadsheet.
+  - **Pipeline**: website enquiries as leads with stages (New, Contacted, Demo booked, Started a trial, Won, Lost), trials by days left, trials ended without a plan, recent paying customers, and a **referral leaderboard**.
+  - **Invoices**: create invoices outside Stripe (lines, quick licence lines, GST or not, payment terms), numbered SV-0001…, **PDF** (a tax invoice once the ABN is set), mark sent / paid / cancelled, outstanding, overdue and paid-this-month totals. **Business details** (name, ABN, address, bank account, terms) print on every invoice. Customers see sent and paid invoices on their Subscription page to download.
+  - **Notes and follow-up tasks** on every customer's page; tasks due show on **Today** with a tick box.
+  - **Announcements** to every organisation's owners and admins, or to every passport (under the bell).
+  - **Activity log**: everything that happened, searchable, with older entries on demand.
+- **Subscription page (portal) tidied**: one plan card with active members and the estimate, **How you're billed** now opens as a pop-up, invoices from SportsVIA listed with PDFs, payment only when online billing is on, billing details folded away, and a compact Your data row. Managed organisations now see their usage and invoices too.
+- Migration 0042.
+
 ## 0.50.0 — 2026-12-11
 - **Licence keys** (Control Centre → **Licence keys**) for plans billed outside online payments: choose the plan, length (1–36 months), an optional member limit and a note (invoice number, promotion), and optionally the organisation. Switch it on for them straight away, or give them the key (SV-XXXX-XXXX-XXXX) to enter on their plan page (**Have a licence key?**). Keys work once; a new licence starts when the current one ends; cancelling a key in use ends that plan now. Migration 0041.
 - **SportsVIA controls subscriptions**: each organisation's page in the Control Centre has a **Subscription** panel to set what they're on (managed by SportsVIA, free trial until a date, or a plan, paid by invoice, monthly or yearly, with an optional end date), give a licence, and **Deactivate / Reactivate**.

@@ -547,92 +547,77 @@ async function drawBilling() {
   if (!isOrgAdmin()) { main.innerHTML = `<div class="page-head"><h1>Subscription</h1></div><div class="glass soon-card"><p class="muted">Only organisation owners and admins can see the subscription.</p></div>`; return; }
   main.innerHTML = `<div class="page-head"><h1>Subscription</h1></div><div class="glass panel"><p class="muted">Loading…</p></div>`;
   let info = null;
-  if (o.account && !o.support) { try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}`); if (r.ok) info = await r.json(); } catch {} }
-  const a = info?.account || o.account || null;
+  if (!o.support) { try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}`); if (r.ok) info = await r.json(); } catch {} }
+  const a = info?.account || o.account || null, managed = !a;
   const members = info?.members ?? (cache.members || []).filter((m) => m.status === 'active' && (m.roles || []).some((r) => !r.ended)).length;
   const planUrl = `/start/#/plan?org=${encodeURIComponent(orgId)}`;
-  const money = (n) => n == null ? '—' : '$' + n.toFixed(2).replace(/\.00$/, '');
-  const date = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Australia/Brisbane' });
+  const money = (n) => n == null ? '—' : '$' + Number(n).toFixed(2).replace(/\.00$/, '');
+  const date = (iso) => new Date(iso.length === 10 ? iso + 'T00:00:00+10:00' : iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Australia/Brisbane' });
+  const isOwner = o.role === 'owner';
   // Where the account stands
   let tone = 'ok', title, line, action = '';
-  if (!a) { title = 'Managed by SportsVIA'; line = 'Your plan and billing are arranged directly with SportsVIA. Get in touch to change anything.'; tone = 'info'; }
-  else if (a.kind === 'trial') { title = 'Free trial'; line = `${a.daysLeft} day${a.daysLeft === 1 ? '' : 's'} left · ends ${date(a.trialEndsAt)} · up to ${a.memberCap} people`; tone = a.daysLeft <= 2 ? 'warn' : 'info'; action = `<a class="btn" href="${planUrl}">Choose a plan</a>`; }
-  else if (a.kind === 'active' && a.licensed) { title = `${a.planName || 'Basic'} plan`; line = `On a licence from SportsVIA${a.endsAt ? ` · until ${date(a.endsAt)}` : ''}`; tone = 'ok'; action = `<a class="btn ghost" href="${planUrl}">Licence key</a>`; }
-  else if (a.kind === 'active') { title = `${a.planName || 'Basic'} plan`; line = `${a.cycle === 'annual' ? 'Paid yearly' : 'Paid monthly'}${a.since ? ` · since ${date(a.since.replace(' ', 'T') + 'Z')}` : ''}`; action = `<a class="btn ghost" href="${planUrl}">See plans</a>`; }
-  else if (a.kind === 'read_only') { tone = 'warn'; title = a.reason === 'leaving' ? 'Leaving SportsVIA' : a.reason === 'plan_ended' ? 'Plan ended' : 'Free trial ended'; line = `Read-only until ${date(a.readOnlyUntil)}, then the portal closes.`; action = `<a class="btn" href="${planUrl}">${a.reason === 'leaving' ? 'Change my mind' : 'Choose a plan'}</a>`; }
-  const cycle = a?.cycle || 'monthly', planId = a?.plan || 'basic';
-  const est = info?.prices?.[planId]?.[cycle] || null;
-  const isOwner = o.role === 'owner';
+  if (managed) { title = 'Managed by SportsVIA'; line = 'Your plan and billing are arranged directly with SportsVIA.'; tone = 'info'; }
+  else if (a.kind === 'trial') { title = 'Free trial'; line = `${a.daysLeft} day${a.daysLeft === 1 ? '' : 's'} left · ends ${date(a.trialEndsAt)}`; tone = a.daysLeft <= 2 ? 'warn' : 'info'; action = `<a class="btn" href="${planUrl}">Choose a plan</a>`; }
+  else if (a.kind === 'active' && a.licensed) { title = `${a.planName || 'Basic'} plan`; line = `Licence from SportsVIA${a.endsAt ? ` · until ${date(a.endsAt)}` : ''}`; action = isOwner ? `<a class="btn ghost" href="${planUrl}">Licence key</a>` : ''; }
+  else if (a.kind === 'active') { title = `${a.planName || 'Basic'} plan`; line = `${a.cycle === 'annual' ? 'Paid yearly' : a.cycle === 'invoice' ? 'Invoiced by SportsVIA' : 'Paid monthly'}${a.endsAt ? ` · until ${date(a.endsAt)}` : ''}`; action = `<a class="btn ghost" href="${planUrl}">See plans</a>`; }
+  else if (a.kind === 'read_only') { tone = 'warn'; title = a.reason === 'leaving' ? 'Leaving SportsVIA' : a.reason === 'plan_ended' ? 'Plan ended' : 'Free trial ended'; line = `Read-only until ${date(a.readOnlyUntil)}, then the portal closes.`; action = `<a class="btn" href="${planUrl}">${a.reason === 'leaving' ? 'Change my mind' : a.reason === 'plan_ended' ? 'Renew' : 'Choose a plan'}</a>`; }
+  const cycle = a?.cycle === 'annual' ? 'annual' : 'monthly', planId = a?.plan || 'basic';
+  const est = !managed && !a?.licensed ? info?.prices?.[planId]?.[cycle] || null : null;
+  const stats = [[members, members === 1 ? 'active member' : 'active members'],
+    a?.kind === 'trial' && info ? [`${info.headcount}/${a.memberCap}`, 'trial places used'] : null,
+    est ? [money(est.perMonth), `a month, estimated, plus GST`] : null].filter(Boolean);
+  // Invoices: from SportsVIA, and (once online billing is on) from Stripe
+  const pill = (st, overdue) => `<span class="inv-st ${overdue ? 'bad' : st === 'paid' ? 'ok' : 'warn'}">${overdue ? 'Overdue' : st === 'paid' ? 'Paid' : 'Due'}</span>`;
+  const invRows = [
+    ...(info?.svInvoices || []).map((iv) => `<li class="inv-row"><span class="rep-ic sm">${svg('doc', 16, 2.2)}</span><div class="grow"><div class="title">${esc(iv.number)} · ${money(iv.total)}</div>
+      <div class="meta">${esc(date(iv.issuedOn))}${iv.status === 'paid' ? '' : ` · due ${esc(date(iv.dueOn))}`}</div></div>${pill(iv.status, iv.overdue)}
+      <a class="btn ghost sm" href="/api/start/organisations/${encodeURIComponent(orgId)}/invoice/${esc(iv.id)}" download>PDF</a></li>`),
+    ...(info?.invoices || []).map((iv) => `<li class="inv-row"><span class="rep-ic sm">${svg('doc', 16, 2.2)}</span><div class="grow"><div class="title">${esc(iv.number || 'Invoice')} · ${money(iv.total)}</div>
+      <div class="meta">${esc(date(iv.periodStart || iv.createdAt.replace(' ', 'T') + 'Z'))}</div></div>${pill(iv.status === 'paid' ? 'paid' : 'sent', false)}
+      ${iv.pdf ? `<a class="btn ghost sm" href="${esc(iv.pdf)}" target="_blank" rel="noopener">PDF</a>` : ''}</li>`)];
+  const bl = info?.billing, online = bl && bl.mode !== 'off' && !managed;
+  const det = info?.billing?.details;
   main.innerHTML = `
-    <div class="page-head"><h1>Subscription</h1><span class="muted small">Your plan, what it costs, payment and invoices.</span></div>
+    <div class="page-head"><h1>Subscription</h1></div>
     <section class="glass panel sub-hero t-${tone}">
-      <div class="rep-head">${orb(tone, 56)}<div class="grow"><div class="rep-kicker">Your plan</div><h2 class="rep-title">${esc(title)}</h2><div class="rep-now">${esc(line)}</div></div></div>
-      ${action ? `<div class="rep-btns">${action}</div>` : ''}
+      <div class="sub-top">${orb(tone, 52)}<div class="grow"><div class="rep-kicker">Your plan</div><h2 class="rep-title">${esc(title)}</h2><div class="rep-now">${esc(line)}</div></div>${action ? `<div class="sub-act">${action}</div>` : ''}</div>
+      <div class="sub-stats">${stats.map(([n, l]) => `<div><b>${esc(String(n))}</b><span>${esc(l)}</span></div>`).join('')}</div>
+      <button type="button" class="link sub-how" id="billhowbtn">How you’re billed ›</button>
     </section>
-    <div class="sub-grid">
-      <section class="glass panel"><h2>Usage</h2>
-        <div class="sub-stat"><b>${members}</b><span>${members === 1 ? 'person' : 'people'} linked with a role<small>Active members today, including people whose role starts later. Invitations and people who’ve left are free. <a href="#billhow">How you’re billed</a></small></span></div>
-        ${a?.kind === 'trial' && info ? `<div class="sub-stat"><b>${info.headcount}<i>/${a.memberCap}</i></b><span>trial places used<small>Linked or invited. Choose a plan to add more.</small></span></div>` : ''}
-        ${est ? `<div class="sub-stat"><b>${money(est.perMonth)}</b><span>a month, estimated${a?.kind === 'trial' ? ' on Basic' : ''}<small>${money(est.rate)} per person${est.minimumApplies ? ', minimum applies' : ''}, plus GST.${cycle === 'monthly' ? ' Paying yearly costs less.' : ''}</small></span></div>` : ''}
-      </section>
-      <section class="glass panel"><h2>Payment</h2>
-        ${(() => { const bl = info?.billing, on = bl && bl.mode !== 'off';
-          if (!a) return '<p class="small muted" style="margin:4px 0 0">Arranged directly with SportsVIA.</p>';
-          if (!on) return `<ul class="olist sub-list"><li><span class="rep-ic sm">${svg('card', 16, 2.2)}</span><div class="grow"><div class="title">Pay by card or direct debit</div><div class="meta">Online payment is coming soon. Until then SportsVIA arranges billing with you, and your plan isn’t interrupted.</div></div><span class="soon-pill">Soon</span></li></ul>`;
-          const st = bl.status === 'past_due' ? '<div class="notice bad" style="margin:0 0 12px">Your last payment didn’t go through. Please update your payment method.</div>' : '';
-          return `${st}<p class="small muted" style="margin:4px 0 12px">${bl.connected ? `Payments are handled securely by Stripe.${bl.billedQuantity ? ` You’re billed for <b>${bl.billedQuantity}</b> member${bl.billedQuantity === 1 ? '' : 's'}, updated daily.` : ''}` : 'Choose a plan to set up payment.'}</p>
-            ${bl.connected && isOwner ? '<button class="btn ghost" id="payportal">Manage payment and invoices</button>' : !bl.connected && a.kind !== 'active' ? `<a class="btn" href="${planUrl}">Choose a plan</a>` : ''}
-            ${bl.mode === 'test' ? '<p class="small muted" style="margin:10px 0 0">Test mode: no real money is charged.</p>' : ''}`; })()}
-      </section>
-    </div>
-    ${(() => { const pl = (info?.plans || []).find((x) => x.id === planId) || (info?.plans || [])[0]; if (!pl || pl.contact || a?.licensed) return '';
-      const rate = cycle === 'annual' ? pl.annual : pl.monthly, minN = Math.ceil(pl.minimumMonthly / rate);
-      return `<section class="glass panel bill-how" id="billhow"><h2>How you’re billed</h2>
-      <ol class="bill-steps">
-        <li><b>You pay for active members only.</b> An active member is someone linked to ${esc(o.name)} with a current role, including a role that starts later. People you’ve invited, people who’ve left, and people with no current role are free. Admins only count if they also have a role.</li>
-        <li><b>We count them every morning.</b> The number at the top of Members is today’s count.</li>
-        <li><b>Your bill follows that count, day by day.</b> Someone who joins halfway through the month costs about half a month. Someone who leaves stops costing from the next day. These part-month amounts are added to, or taken off, your ${cycle === 'annual' ? 'next yearly' : 'next monthly'} invoice.</li>
-        <li><b>There’s a minimum.</b> With fewer than ${minN} active members you pay the ${pl.name} minimum of ${money(pl.minimumMonthly)} a month.</li>
-      </ol>
-      <div class="bill-eg"><div class="rep-kicker">Example on ${esc(pl.name)}, ${money(rate)} a member a month</div>
-        <p>40 active members all month: 40 × ${money(rate)} = <b>${money(40 * rate)}</b>.<br>10 more join on the 16th: about <b>${money(10 * rate / 2)}</b> extra (10 × ${money(rate)} × half a month), on your next invoice.</p></div>
-      <p class="small muted" style="margin:10px 0 0">All prices plus GST. ${cycle === 'annual' ? 'Yearly plans are paid in advance for the members you have when the year starts.' : 'Monthly plans are paid at the start of each month for the members you have then.'}</p></section>`; })()}
-    ${info?.usage?.length ? `<section class="glass panel"><h2>Active members by month</h2>
-      <p class="small muted" style="margin:4px 0 12px">The average number of active members each day of the month. This is what each month costs, before the minimum and GST.</p>
-      ${(() => { const max = Math.max(1, ...info.usage.map((u) => u.average)); return `<div class="sub-bars">${info.usage.map((u) => `<div class="sub-bar" title="Highest: ${u.peak}"><span class="sub-bv">${Math.round(u.average * 10) / 10}</span><i style="height:${Math.max(4, Math.round((u.average / max) * 100))}%"></i>
-        <span class="sub-bl">${new Date(u.month + '-01T00:00:00Z').toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' })}</span></div>`).join('')}</div>`; })()}</section>` : ''}
-    ${info ? `<section class="glass panel"><h2>Billing details</h2>
-      <p class="small muted" style="margin:4px 0 12px">Printed on your invoices. Invoices and receipts are emailed to the billing email.</p>
-      <form id="billform" class="sub-form">
-        <label>Name on invoices<input name="name" maxlength="120" value="${esc(info.billing.details.name)}" placeholder="${esc(o.name)}" ${o.support ? 'disabled' : ''}></label>
-        <label>Billing email<input name="email" type="email" maxlength="200" value="${esc(info.billing.details.email)}" placeholder="accounts@yourclub.com.au" ${o.support ? 'disabled' : ''}></label>
-        <label>ABN <span class="muted">(optional)</span><input name="abn" inputmode="numeric" maxlength="20" value="${esc(info.billing.details.abn)}" placeholder="11 digits" ${o.support ? 'disabled' : ''}></label>
-        <label class="wide">Postal address <span class="muted">(optional)</span><input name="address" maxlength="300" value="${esc(info.billing.details.address)}" ${o.support ? 'disabled' : ''}></label>
-        <div class="wide"><button class="btn" ${o.support ? 'disabled' : ''}>Save billing details</button></div>
-      </form></section>` : ''}
+    ${a?.kind === 'active' && bl?.status === 'past_due' ? '<div class="notice bad">Your last payment didn’t go through. Please update your payment method.</div>' : ''}
     <section class="glass panel"><h2>Invoices</h2>
-      ${info?.invoices?.length ? `<ul class="olist sub-list">${info.invoices.map((iv) => `<li><span class="rep-ic sm">${svg('doc', 16, 2.2)}</span><div class="grow"><div class="title">${esc(iv.number || 'Invoice')} · ${money(iv.total)} <span class="muted">${esc(iv.currency)} incl. GST</span></div>
-        <div class="meta">${iv.periodStart ? esc(date(iv.periodStart)) : esc(date(iv.createdAt.replace(' ', 'T') + 'Z'))} · ${esc({ paid: 'Paid', open: 'Due', void: 'Cancelled', uncollectible: 'Not paid', draft: 'Draft' }[iv.status] || iv.status || '')}</div></div>
-        ${iv.pdf ? `<a class="btn ghost sm" href="${esc(iv.pdf)}" target="_blank" rel="noopener">PDF</a>` : iv.url ? `<a class="btn ghost sm" href="${esc(iv.url)}" target="_blank" rel="noopener">View</a>` : ''}</li>`).join('')}</ul>`
-        : '<p class="small muted" style="margin:4px 0 0">Your invoices and receipts will appear here to view and download once online billing starts.</p>'}</section>
-    <section class="glass panel"><h2>Your data</h2>
-      <p class="small muted" style="margin:4px 0 12px">Everything in one .zip: the compliance report, Members and Qualifications spreadsheets, and every certificate in a folder per person.</p>
+      ${invRows.length ? `<ul class="olist sub-list">${invRows.join('')}</ul>` : `<p class="small muted" style="margin:4px 0 0">${managed ? 'Invoices from SportsVIA will appear here to download.' : 'No invoices yet.'}</p>`}
+    </section>
+    ${online ? `<section class="glass panel"><h2>Payment</h2><p class="small muted" style="margin:4px 0 12px">${bl.connected ? 'Payments are handled securely by Stripe.' : 'Choose a plan to set up payment.'}</p>
+      ${bl.connected && isOwner ? '<button class="btn ghost" id="payportal">Manage payment</button>' : ''}${bl.mode === 'test' ? '<p class="small muted" style="margin:10px 0 0">Test mode: no real money is charged.</p>' : ''}</section>` : ''}
+    ${info?.usage?.length ? `<section class="glass panel"><h2>Active members by month</h2>
+      <p class="small muted" style="margin:4px 0 12px">The average number of active members each day of the month.</p>
+      ${(() => { const max = Math.max(1, ...info.usage.map((u) => u.average)); return `<div class="sub-bars">${info.usage.map((u) => `<div class="sub-bar"><span class="sub-bv">${Math.round(u.average * 10) / 10}</span><i style="height:${Math.max(4, Math.round((u.average / max) * 100))}%"></i>
+        <span class="sub-bl">${new Date(u.month + '-01T00:00:00Z').toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' })}</span></div>`).join('')}</div>`; })()}</section>` : ''}
+    ${info ? `<details class="glass panel sub-details"><summary><div class="grow"><h2>Billing details</h2><div class="meta">${det?.name || det?.email ? esc([det.name, det.email].filter(Boolean).join(' · ')) : 'Who invoices go to. Not added yet.'}</div></div><span class="org-status-go">›</span></summary>
+      <form id="billform" class="sub-form">
+        <label>Name on invoices<input name="name" maxlength="120" value="${esc(det.name)}" placeholder="${esc(o.name)}"></label>
+        <label>Billing email<input name="email" type="email" maxlength="200" value="${esc(det.email)}" placeholder="accounts@yourclub.com.au"></label>
+        <label>ABN <span class="muted">(optional)</span><input name="abn" inputmode="numeric" maxlength="20" value="${esc(det.abn)}" placeholder="11 digits"></label>
+        <label class="wide">Postal address <span class="muted">(optional)</span><input name="address" maxlength="300" value="${esc(det.address)}"></label>
+        <div class="wide"><button class="btn">Save billing details</button></div>
+      </form></details>` : ''}
+    <section class="glass panel sub-data"><div class="grow"><h2>Your data</h2><p class="small muted" style="margin:4px 0 0">Everything in one .zip: the compliance report, spreadsheets, and every certificate.</p></div>
       <div class="rep-btns"><button class="btn ghost" id="exportall" ${o.support ? 'disabled' : ''}>${svg('down', 16, 2.6)} Download all data</button>
         ${a && isOwner && ['trial', 'read_only'].includes(a.kind) && a.reason !== 'leaving' ? `<a class="btn ghost danger-text" href="${planUrl}">Leave SportsVIA</a>` : ''}</div>
-      <div id="exportout"></div>
-      ${a?.kind === 'active' ? '<p class="small muted" style="margin:12px 0 0">To cancel your plan, contact SportsVIA.</p>' : ''}
-    </section>`;
+      <div id="exportout"></div></section>`;
+  document.getElementById('billhowbtn').onclick = () => billingExplainer({ info, managed, licensed: !!a?.licensed, cycle, planId });
   document.getElementById('billform')?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, btn = f.querySelector('button');
     btn.disabled = true;
     try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}/billing`, { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(f))) });
-      const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Couldn’t save'); f.abn.value = d.details.abn; flash('Billing details saved'); }
+      const d = await r.json(); f.abn.value = d.details.abn; flash('Billing details saved'); }
     catch (err) { flash(err.message, 'bad'); }
     btn.disabled = false;
   });
   document.getElementById('payportal')?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
-    try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}/portal`, { method: 'POST' }); const d = await r.json(); if (!r.ok) throw new Error(d.error); location.href = d.url; }
+    try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}/portal`, { method: 'POST' }); location.href = (await r.json()).url; }
     catch (err) { e.currentTarget.disabled = false; flash(err.message || 'Couldn’t open payments', 'bad'); }
   });
   document.getElementById('exportall').onclick = async (e) => {
@@ -640,7 +625,6 @@ async function drawBilling() {
     b.disabled = true; const label = b.innerHTML; b.textContent = 'Preparing your download…';
     try {
       const res = await api(`/org/${encodeURIComponent(orgId)}/export`);
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t prepare the download');
       const url = URL.createObjectURL(await res.blob()), name = `${o.name} SportsVIA data.zip`;
       const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove();
       out.innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
@@ -648,7 +632,28 @@ async function drawBilling() {
     b.disabled = false; b.innerHTML = label;
   };
 }
-
+// How billing works, as a pop-up
+function billingExplainer({ info, managed, licensed, cycle, planId }) {
+  const money = (n) => '$' + Number(n).toFixed(2).replace(/\.00$/, '');
+  const pl = (info?.plans || []).find((x) => x.id === planId) || (info?.plans || [])[0];
+  if (managed || licensed || !pl || pl.contact) {
+    modal(`<div class="meta">Subscription</div><h2>How you’re billed</h2>
+      <p>${managed ? 'Your plan is arranged directly with SportsVIA, and SportsVIA invoices you as agreed.' : 'Your plan is on a licence from SportsVIA for a set time, invoiced by SportsVIA.'} Invoices appear on this page to download.</p>
+      <p class="small muted">An <b>active member</b> is someone linked to your organisation with a current role, including a role that starts later. Invitations, people who’ve left and people with no current role are free.</p>`);
+    return;
+  }
+  const rate = cycle === 'annual' ? pl.annual : pl.monthly, minN = Math.ceil(pl.minimumMonthly / rate);
+  modal(`<div class="meta">Subscription</div><h2>How you’re billed</h2>
+    <ol class="bill-steps">
+      <li><b>You pay for active members only.</b> Someone linked to your organisation with a current role, including a role that starts later. Invitations, people who’ve left and people with no current role are free. Admins only count if they also have a role.</li>
+      <li><b>We count them every morning.</b> The number at the top of Members is today’s count.</li>
+      <li><b>Your bill follows that count, day by day.</b> Someone who joins halfway through the month costs about half a month; someone who leaves stops costing from the next day. Part-month amounts are added to, or taken off, your ${cycle === 'annual' ? 'next yearly' : 'next monthly'} invoice.</li>
+      <li><b>There’s a minimum.</b> With fewer than ${minN} active members you pay the ${esc(pl.name)} minimum of ${money(pl.minimumMonthly)} a month.</li>
+    </ol>
+    <div class="bill-eg"><div class="rep-kicker">Example on ${esc(pl.name)}, ${money(rate)} a member a month</div>
+      <p>40 active members all month: <b>${money(40 * rate)}</b>.<br>10 more join on the 16th: about <b>${money(10 * rate / 2)}</b> extra on your next invoice.</p></div>
+    <p class="small muted" style="margin:12px 0 0">All prices plus GST.</p>`);
+}
 // A person's compliance work here: the site inspections switch, checks due, documents to read
 async function drawPersonWork(m) {
   const box = document.getElementById('pwork'); if (!box) return;

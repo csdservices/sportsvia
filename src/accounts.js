@@ -7,6 +7,7 @@ import { limit } from './security.js';
 import { sendEmails, emailLayout } from './email.js';
 import { notify } from './notify.js';
 import { redeemLicence } from './licences.js';
+import { buildInvoicePdf } from './report.js';
 import { billingOn, billingMode, startCheckout, portalLink, usageSummary, cleanBillingDetails, billedQuantity } from './billing.js';
 import { PLANS, planById, priceFor, accountState, publicAccount, trialColumns, addDays, TRIAL_DAYS, TRIAL_MEMBER_CAP, READ_ONLY_DAYS } from './plans.js';
 
@@ -56,6 +57,16 @@ export async function startApi(request, env, person, p, { uniqueId }) {
     return json({ id, name, account: publicAccount({ ...cols }) }, 201);
   }
 
+  // An invoice from SportsVIA, as a PDF (owners and admins of that organisation)
+  if ((match = p.match(/^\/organisations\/([^/]+)\/invoice\/([\w-]+)$/)) && m === 'GET') {
+    const link = await first(db, "SELECT role FROM org_users WHERE org_id = ? AND person_id = ? AND role IN ('owner','admin')", match[1], person.id);
+    const inv = link && await first(db, "SELECT * FROM sv_invoices WHERE id = ? AND org_id = ? AND status IN ('sent','paid')", match[2], match[1]);
+    if (!inv) throw new HttpError(404, 'Not found');
+    const business = Object.fromEntries((await all(db, 'SELECT key, value FROM sv_settings')).map((x) => [x.key, x.value]));
+    const pdf = await buildInvoicePdf({ business, invoice: { number: inv.number, billTo: inv.bill_to, lines: JSON.parse(inv.lines || '[]'), subtotal: inv.subtotal_cents / 100, gst: inv.gst_cents / 100,
+      total: inv.total_cents / 100, issuedOn: inv.issued_on, dueOn: inv.due_on, status: inv.status, paidOn: inv.paid_on, notes: inv.notes } });
+    return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${inv.number}.pdf"` } });
+  }
   // Everything else is about one organisation this person owns or administers
   if (!(match = p.match(/^\/organisations\/([^/]+)(\/[a-z]+)?$/))) throw new HttpError(404, 'Not found');
   const orgId = match[1], action = match[2] || '';
@@ -64,17 +75,20 @@ export async function startApi(request, env, person, p, { uniqueId }) {
   if (!org || !link || !['owner', 'admin'].includes(link.role)) throw new HttpError(404, 'Not found');
   const acct = accountState(org);
   if (acct.kind === 'suspended') throw new HttpError(403, 'This organisation’s SportsVIA account has been deactivated. Please contact SportsVIA.');
-  if (acct.kind === 'unmanaged') throw new HttpError(409, 'This organisation’s account is managed by SportsVIA. Please contact us about your plan.');
+  // Managed by SportsVIA: they can see their usage, invoices and billing details, but plans are set by SportsVIA
+  if (acct.kind === 'unmanaged' && !((action === '' && m === 'GET') || action === '/billing')) throw new HttpError(409, 'This organisation’s account is managed by SportsVIA. Please contact us about your plan.');
   const needOwner = () => { if (link.role !== 'owner') throw new HttpError(403, 'Only the organisation’s owner can do this'); };
 
   if (action === '' && m === 'GET') {
     const [members, headcount] = await Promise.all([billableMembers(db, orgId), trialHeadcount(db, orgId)]);
     const estimate = (count) => Object.fromEntries(PLANS.map((pl) => [pl.id, { monthly: priceFor(pl, count, 'monthly'), annual: priceFor(pl, count, 'annual') }]));
+    const svInvoices = await all(db, "SELECT id, number, status, total_cents, issued_on, due_on, paid_on FROM sv_invoices WHERE org_id = ? AND status IN ('sent','paid') ORDER BY issued_on DESC LIMIT 24", orgId);
     const [usage, invoices] = await Promise.all([usageSummary(db, orgId),
       all(db, 'SELECT id, number, status, total_cents, tax_cents, currency, period_start, period_end, hosted_url, pdf_url, created_at FROM invoices WHERE org_id = ? ORDER BY created_at DESC LIMIT 24', orgId)]);
     return json({ id: org.id, name: org.name, role: link.role, account: publicAccount(org), members, headcount, prices: estimate(members), ...plansInfo(),
       billing: { mode: billingMode(env), connected: !!org.stripe_customer_id, status: org.billing_status || null, billedQuantity: org.billed_quantity ?? null,
         details: { name: org.billing_name || '', email: org.billing_email || '', abn: org.billing_abn || '', address: org.billing_address || '' } },
+      svInvoices: svInvoices.map((i) => ({ id: i.id, number: i.number, status: i.status, total: i.total_cents / 100, issuedOn: i.issued_on, dueOn: i.due_on, paidOn: i.paid_on, overdue: i.status === 'sent' && i.due_on < todayBrisbane() })),
       usage, invoices: invoices.map((i) => ({ id: i.id, number: i.number, status: i.status, total: i.total_cents / 100, tax: (i.tax_cents || 0) / 100, currency: (i.currency || 'aud').toUpperCase(),
         periodStart: i.period_start, periodEnd: i.period_end, url: i.hosted_url, pdf: i.pdf_url, createdAt: i.created_at })) });
   }

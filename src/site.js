@@ -23,7 +23,7 @@ export async function siteApi(request, env, p) {
 export async function adminEnquiries(request, env, person, p) {
   if (p === '/admin/enquiries' && request.method === 'GET') {
     const rows = await all(env.DB, 'SELECT * FROM enquiries ORDER BY handled_at IS NOT NULL, created_at DESC LIMIT 200');
-    return json(rows.map((r) => ({ id: r.id, name: r.name, email: r.email, organisation: r.organisation, people: r.people, message: r.message, createdAt: r.created_at, handledAt: r.handled_at })));
+    return json(rows.map((r) => ({ id: r.id, name: r.name, email: r.email, organisation: r.organisation, people: r.people, message: r.message, createdAt: r.created_at, handledAt: r.handled_at, stage: r.stage || 'new', notes: r.notes || null })));
   }
   const m = p.match(/^\/admin\/enquiries\/([\w-]+)$/);
   if (m && request.method === 'POST') {

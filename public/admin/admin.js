@@ -27,6 +27,18 @@ async function api(path, opts = {}) {
 
 // ------------------------------------------------------------ shared bits
 const ICON = {
+  plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="m15 5-7 7 7 7"/>', down: '<path d="M12 4v12M6 11l6 6 6-6M5 20h14"/>',
+  home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  building: '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4"/>',
+  flow: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>', key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+  check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>', card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5 5h14l3 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>', users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+  mega: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a3 3 0 0 1 0 6M19 6a7 7 0 0 1 0 12"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  report: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  tasks: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 15l2 2 4-4"/>',
   ok: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
   exit: '<path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/>',
   zoom: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M11 8v6M8 11h6"/>', ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -105,9 +117,62 @@ async function start() {
   render();
 }
 
-const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['licences', 'Licence keys'], ['enquiries', 'Website enquiries'], ['reports', 'Reports'], ['system', 'System']];
+// The Control Centre's sections, grouped. The phone bar shows the essentials; everything is under More.
+const NAV_GROUPS = [
+  ['Overview', [['today', 'Today', 'home'], ['business', 'Business', 'chart']]],
+  ['Customers', [['orgs', 'Customers', 'building'], ['pipeline', 'Pipeline', 'flow'], ['invoices', 'Invoices', 'receipt'], ['licences', 'Licence keys', 'key']]],
+  ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['requests', 'Qualification requests', 'inbox']]],
+  ['People and messages', [['people', 'People', 'users'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
+  ['Insights', [['reports', 'Reports', 'report'], ['activity', 'Activity log', 'list'], ['system', 'System', 'gear']]],
+];
+const NAV = NAV_GROUPS.flatMap(([, items]) => items);
+const PHONE_BAR = [['today', 'Today', 'home'], ['queue', 'Queue', 'check'], ['search', 'Search', 'search'], ['orgs', 'Customers', 'building'], ['more', 'More', 'more']];
 // Pages reached from another page (kept highlighted under their parent in the menu)
 const SUB = { person: 'people', org: 'orgs' };
+// Search everything (Ctrl/Cmd + K): people, customers, licence keys, invoices, and jump to any section
+let searchTimer = null;
+function openSearch() {
+  if (document.getElementById('ccpal')) return;
+  const w = document.createElement('div');
+  w.className = 'cc-pal-back'; w.id = 'ccpal';
+  w.innerHTML = `<div class="cc-pal glass" role="dialog" aria-modal="true" aria-label="Search"><div class="cc-pal-in">${svg('search', 18, 2.4)}<input id="palq" placeholder="Search people, customers, invoices, keys, or a page…" autocomplete="off"><kbd>Esc</kbd></div><div id="palres" class="cc-pal-res"></div></div>`;
+  const close = () => { w.remove(); document.removeEventListener('keydown', key); };
+  const key = (e) => {
+    if (e.key === 'Escape') close();
+    const items = [...w.querySelectorAll('.pal-item')], i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); (items[i + 1] || items[0])?.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) w.querySelector('#palq').focus(); else items[i - 1].focus(); }
+  };
+  document.addEventListener('keydown', key);
+  w.onclick = (e) => { if (e.target === w) close(); const a = e.target.closest('a.pal-item'); if (a) close(); };
+  document.body.appendChild(w);
+  const q = w.querySelector('#palq'), res = w.querySelector('#palres');
+  const item = (href, ic, t, sub) => `<a class="pal-item" href="${href}">${svg(ic, 16, 2.2)}<span class="grow"><b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>`;
+  const draw = async () => {
+    const t = q.value.trim().toLowerCase();
+    const pages = NAV.filter(([, l]) => !t || l.toLowerCase().includes(t)).slice(0, t ? 4 : 8).map(([id, l, ic]) => item(`#/${id}`, ic, l, 'Go to page'));
+    if (t.length < 2) { res.innerHTML = `<div class="pal-h">Pages</div>${pages.join('')}`; return; }
+    let r = { people: [], organisations: [], licences: [], invoices: [] };
+    try { r = await api('/admin/search?q=' + encodeURIComponent(t)); } catch {}
+    if (q.value.trim().toLowerCase() !== t) return;
+    const sec = (h, list) => (list.length ? `<div class="pal-h">${h}</div>${list.join('')}` : '');
+    res.innerHTML = sec('Customers', r.organisations.map((o) => item(`#/org?id=${encodeURIComponent(o.id)}`, 'building', o.name, o.status)))
+      + sec('People', r.people.map((p) => item(`#/person?id=${encodeURIComponent(p.id)}`, 'users', p.name, `${p.email} · ${p.publicId}`)))
+      + sec('Invoices', r.invoices.map((i) => item('#/invoices', 'receipt', `${i.number} · $${i.total.toFixed(2)}`, `${i.org || ''} · ${i.status}`)))
+      + sec('Licence keys', r.licences.map((k) => item('#/licences', 'key', k.code, `${k.plan}${k.org ? ' · ' + k.org : ''}`)))
+      + sec('Pages', pages) || '<p class="muted small" style="padding:14px">Nothing found.</p>';
+  };
+  q.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(draw, 160); };
+  q.onkeydown = (e) => { if (e.key === 'Enter') { const a = res.querySelector('.pal-item'); if (a) { location.hash = a.getAttribute('href'); close(); } } };
+  draw(); q.focus();
+}
+document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); } });
+// Phone: every section, from the More button
+function openMore(active, n) {
+  const dr = sheet(`<h2>Control Centre</h2>${NAV_GROUPS.map(([g, items]) => `<div class="cc-group">${esc(g)}</div><div class="more-grid">${items.map(([id, label, ic]) => `<a href="#/${id}" class="${id === active ? 'on' : ''}" data-close>${svg(ic, 20, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</div>`).join('')}
+    <a class="exit-org" href="/" style="margin-top:14px"><span class="exit-ic">${svg('exit', 18)}</span><span><b>Exit Control Centre</b><small>Go back to my passport</small></span></a>`);
+  return dr;
+}
 function shell(content, active) {
   const n = { queue: data.queue?.length, notices: data.notices?.filter((x) => x.open).length, requests: data.requests?.filter((x) => x.status === 'open').length };
   root.innerHTML = `
@@ -116,13 +181,18 @@ function shell(content, active) {
         <button type="button" class="theme-btn" id="themebtn" aria-label="Switch to ${document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'} mode">${document.documentElement.dataset.theme === 'light'
           ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'
           : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'}</button></div>
-      <nav class="navlist" aria-label="Sections">${NAV.map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${n[id] ? `<span class="badge-n">${n[id]}</span>` : ''}</a>`).join('')}
+      <button type="button" class="cc-search-btn" id="ccsearch">${svg('search', 16, 2.4)}<span>Search everything</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>
+      <nav class="navlist cc-nav" aria-label="Sections">${NAV_GROUPS.map(([g, items]) => `<div class="cc-group">${esc(g)}</div>${items.map(([id, label, ic]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${svg(ic, 17, 2)}<span class="grow">${label}</span>${n[id] ? `<span class="badge-n">${n[id]}</span>` : ''}</a>`).join('')}`).join('')}
         <a class="nav" href="/#/catalogue">Qualification list ${svg('ext', 13)}</a>
         <a class="nav" href="/org/?org=demo#/overview">Demo organisation ${svg('ext', 13)}</a></nav>
       <a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18)}</span><span><b>Exit Control Centre</b><small>Go back to my passport</small></span></a>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
-    <main class="content">${content}</main>`;
+    <main class="content">${content}</main>
+    <nav class="cc-tabbar" aria-label="Main">${PHONE_BAR.map(([id, label, ic]) => `<a class="${id === active || (id === 'more' && !PHONE_BAR.some((x) => x[0] === active)) ? 'on' : ''}" href="${id === 'search' || id === 'more' ? '#' : '#/' + id}" data-bar="${id}">${svg(ic, 21, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</nav>`;
+  document.getElementById('ccsearch').onclick = openSearch;
+  root.querySelector('[data-bar=search]').onclick = (e) => { e.preventDefault(); openSearch(); };
+  root.querySelector('[data-bar=more]').onclick = (e) => { e.preventDefault(); openMore(active, n); };
   document.getElementById('themebtn').onclick = () => {
     const light = document.documentElement.dataset.theme !== 'light';
     try { localStorage.setItem('sv-theme', light ? 'light' : 'dark'); } catch {}
@@ -156,10 +226,15 @@ async function render() {
     if (page === 'org') return drawOrg(params.get('id'));
     if (page === 'notices') return drawNotices();
     if (page === 'requests') return drawRequests();
-    if (page === 'orgs') return drawOrgs();
+    if (page === 'orgs') return drawCustomers(params);
     if (page === 'system') return drawSystem();
     if (page === 'reports') return drawReports();
     if (page === 'enquiries') return drawEnquiries();
+    if (page === 'business') return drawBusiness();
+    if (page === 'pipeline') return drawPipeline();
+    if (page === 'invoices') return drawInvoices(params);
+    if (page === 'announce') return drawAnnouncements();
+    if (page === 'activity') return drawActivity();
     if (page === 'licences') return drawLicences();
   } catch (e) { main().innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
@@ -522,7 +597,9 @@ const hrs = (h) => (h === null || h === undefined ? '—' : h < 1 ? `${Math.max(
 
 // ------------------------------------------------------------ Today
 async function drawToday() {
-  const t = await api('/admin/today');
+  const [t, tasks] = await Promise.all([api('/admin/today'), api('/admin/tasks').catch(() => [])]);
+  const todayIso = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  const dueTasks = tasks.filter((x) => !x.due_on || x.due_on <= new Date(Date.now() + 36e6 + 3 * 864e5).toISOString().slice(0, 10));
   const urgent = data.queue.filter((r) => r.urgentFor?.length).length;
   const n0 = (n) => Number(n || 0).toLocaleString('en-AU');
   // One tappable row: coloured count, what it is, a hint, and a chevron
@@ -556,6 +633,8 @@ async function drawToday() {
       ${needs.length ? `<ul class="cc-rows">${needs.join('')}</ul>`
         : `<div class="cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>All caught up</b><div class="small muted">Nothing waiting to be checked, and no open notices, requests or enquiries.</div></div></div>`}
     </section>
+    ${dueTasks.length ? `<section class="glass panel cc-card"><h2 class="cc-h">Your follow-ups</h2><ul class="note-list">${dueTasks.map((n) => `<li class="task"><input type="checkbox" data-tdone="${esc(n.id)}" aria-label="Done">
+      <div class="grow"><div class="note-body">${esc(n.body)}</div><div class="cc-sub">${n.org_name ? `<a href="#/org?id=${encodeURIComponent(n.org_id)}">${esc(n.org_name)}</a> · ` : ''}${n.due_on ? `<b class="${n.due_on < todayIso ? 'bad-text' : ''}">Due ${day(n.due_on + 'T00:00:00+10:00')}</b>` : 'No due date'}</div></div></li>`).join('')}</ul></section>` : ''}
     <div class="cc-pair">
       <section class="glass panel cc-card">
         <h2 class="cc-h">Checking this week</h2>
@@ -580,6 +659,261 @@ async function drawToday() {
       ${grouped.length ? `<ul class="cc-feed">${grouped.slice(0, 8).map((a) => `<li><span class="cc-dot"></span><div class="grow"><div><b>${esc(a.by || 'SportsVIA')}</b> ${esc(actionWord(a.action))}${a.detail?.decision ? ` · ${esc(a.detail.decision)}` : ''}${a.times > 1 ? ` <span class="cc-times">×${a.times}</span>` : ''}</div>
         <div class="cc-sub">${ago(a.at) === '0 min' ? 'Just now' : esc(ago(a.at)) + ' ago'}</div></div></li>`).join('')}</ul>` : '<p class="muted small">Nothing yet.</p>'}
     </section>`;
+  main().querySelectorAll('[data-tdone]').forEach((c) => c.onchange = async () => { await api(`/admin/notes/${c.dataset.tdone}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) }); c.closest('li').classList.toggle('done', c.checked); flash(c.checked ? 'Done' : 'Not done'); });
+}
+
+// ------------------------------------------------------------ shared bits for the business pages
+const aud = (n, dp = 0) => (n == null ? '—' : '$' + Number(n).toLocaleString('en-AU', { minimumFractionDigits: dp, maximumFractionDigits: dp }));
+const STAGE = { trial: ['info', 'Free trial'], paying: ['ok', 'Paying'], managed: ['ok', 'Managed'], trial_ended: ['warn', 'Trial ended'], ending: ['warn', 'Ending'], deactivated: ['bad', 'Deactivated'], closed: ['none', 'Closed'] };
+const stagePill = (st) => { const [t, l] = STAGE[st] || ['none', st]; return `<span class="st-pill t-${t}">${l}</span>`; };
+const monthLabel = (m) => new Date(m + '-01T00:00:00Z').toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' });
+const healthBar = (h) => `<span class="hbar" title="Health ${h} of 100"><i style="width:${h}%" class="${h >= 70 ? 'ok' : h >= 40 ? 'warn' : 'bad'}"></i></span><span class="hnum">${h}</span>`;
+const flagPills = (f) => f.map((x) => `<span class="flag ${/risk|overdue|Never/i.test(x) ? 'bad' : /Likely/.test(x) ? 'ok' : 'warn'}">${esc(x)}</span>`).join('');
+const quiet = (c) => (c.daysQuiet === null ? 'Never' : c.daysQuiet === 0 ? 'Today' : `${c.daysQuiet} day${c.daysQuiet === 1 ? '' : 's'} ago`);
+// Bars for up to two series over the months, drawn with plain elements (works on any screen)
+function barsChart(months, a, b = null, { money = false, labels = [] } = {}) {
+  const max = Math.max(1, ...a, ...(b || []));
+  return `<div class="bz">${months.map((m, i) => `<div class="bz-col" title="${monthLabel(m)}: ${money ? aud(a[i]) : a[i]}${b ? ` / ${money ? aud(b[i]) : b[i]}` : ''}"><div class="bz-bars">
+    <i class="s1" style="height:${(a[i] / max) * 100}%"></i>${b ? `<i class="s2" style="height:${(b[i] / max) * 100}%"></i>` : ''}</div><span>${monthLabel(m)}</span></div>`).join('')}</div>
+    ${labels.length ? `<div class="bz-key">${labels.map((l, i) => `<span><i class="s${i + 1}"></i>${esc(l)}</span>`).join('')}</div>` : ''}`;
+}
+
+// ------------------------------------------------------------ Business: the dashboard
+async function drawBusiness() {
+  const b = await api('/admin/business');
+  const kpi = (v, l, sub = '', tone = '', href = '') => `<${href ? 'a' : 'div'} class="glass kpi ${tone ? 't-' + tone : ''}"${href ? ` href="${href}"` : ''}><span class="kl">${esc(l)}</span><b>${v}</b>${sub ? `<span class="ks">${sub}</span>` : ''}</${href ? 'a' : 'div'}>`;
+  const c = b.counts;
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">SportsVIA as a business</div><h1>Business</h1></div>
+    <div class="kpis">
+      ${kpi(aud(b.mrr), 'Monthly revenue (est.)', `${aud(b.arr)} a year · ex GST`, 'ok')}
+      ${kpi(b.billedMembers.toLocaleString('en-AU'), 'Members billed', `${b.allMembers.toLocaleString('en-AU')} active members in all`)}
+      ${kpi(aud(b.pipeline), 'Trial pipeline', `${c.trial} trial${c.trial === 1 ? '' : 's'} · ${b.trialsEndingThisWeek} ending this week`, b.trialsEndingThisWeek ? 'warn' : '', '#/pipeline')}
+      ${kpi(b.conversion90 === null ? '—' : b.conversion90 + '%', 'Trials that bought', `of ${b.trialsStarted90} started in 90 days`)}
+      ${kpi(aud(b.invoices.outstanding, 2), 'Invoices outstanding', b.invoices.overdue ? `<b class="bad-text">${aud(b.invoices.overdue, 2)} overdue</b>` : `${b.invoices.count} sent, none overdue`, b.invoices.overdue ? 'bad' : '', '#/invoices')}
+      ${kpi(b.atRisk, 'Customers needing a nudge', 'At risk, quiet or never signed in', b.atRisk ? 'warn' : '', '#/orgs?f=risk')}
+    </div>
+    <div class="cc-pair">
+      <section class="glass panel cc-card"><h2 class="cc-h">Customers</h2>
+        <div class="stage-row">${[['paying', c.paying], ['managed', c.managed], ['trial', c.trial], ['trial_ended', c.trialEnded], ['ending', c.ending], ['deactivated', c.deactivated]].map(([s, n]) => `<a href="#/orgs?f=${s}" class="stage-chip">${stagePill(s)}<b>${n}</b></a>`).join('')}</div>
+        <div class="cc-h" style="margin-top:16px">Plans</div><div class="plan-mix">${b.plans.map((p) => `<div><span>${esc(p.name)}</span><b>${p.count}</b></div>`).join('')}</div>
+        <div class="cc-h" style="margin-top:16px">People</div><p class="small" style="margin:0"><b>${b.people.toLocaleString('en-AU')}</b> passports · <b>${b.newPeople30}</b> new in 30 days</p></section>
+      <section class="glass panel cc-card"><h2 class="cc-h">Biggest customers</h2>
+        ${b.topCustomers.length ? `<ul class="cc-rows">${b.topCustomers.map((t) => `<li><a class="cc-row" href="#/org?id=${encodeURIComponent(t.id)}"><span class="grow"><span class="cc-lab">${esc(t.name)}</span><span class="cc-sub">${esc(t.planName || 'Basic')} · ${t.members} members</span></span><b>${aud(t.monthly)}</b><span class="cc-go">›</span></a></li>`).join('')}</ul>` : '<p class="small muted">No paying customers yet.</p>'}</section>
+    </div>
+    <div class="cc-pair">
+      <section class="glass panel cc-card"><h2 class="cc-h">New customers and sales, by month</h2>${barsChart(b.months, b.series.newOrgs, b.series.conversions, { labels: ['New organisations', 'Bought a plan'] })}</section>
+      <section class="glass panel cc-card"><h2 class="cc-h">Active members, by month</h2>${barsChart(b.months, b.series.members, null, { labels: ['Average active members across all customers'] })}</section>
+    </div>
+    <section class="glass panel cc-card"><h2 class="cc-h">Invoiced and paid, by month (incl. GST)</h2>${barsChart(b.months, b.series.invoiced, b.series.paid, { money: true, labels: ['Invoiced', 'Paid'] })}</section>
+    <p class="small muted">Monthly revenue is estimated from each paying or managed customer’s plan and today’s active members (with the plan minimum), before GST. Invoices are the ones made in the Control Centre.</p>`;
+}
+
+// ------------------------------------------------------------ Customers: every organisation, with health
+let custFilter = 'all', custSort = 'health', custQ = '';
+async function drawCustomers(params) {
+  if (params?.get('f')) custFilter = params.get('f');
+  const list = await api('/admin/customers');
+  const filters = [['all', 'All'], ['trial', 'Trials'], ['paying', 'Paying'], ['managed', 'Managed'], ['risk', 'Needs a nudge'], ['trial_ended', 'Trial ended'], ['ending', 'Ending'], ['deactivated', 'Deactivated']];
+  const pick = (c) => custFilter === 'all' ? c.stage !== 'closed' : custFilter === 'risk' ? c.flags.some((f) => /risk|Quiet|Never|overdue/i.test(f)) : c.stage === custFilter;
+  const sorters = { health: (a, b) => b.health - a.health, members: (a, b) => b.members - a.members, value: (a, b) => (b.monthly ?? b.potential ?? 0) - (a.monthly ?? a.potential ?? 0), name: (a, b) => a.name.localeCompare(b.name), quiet: (a, b) => (b.daysQuiet ?? 9999) - (a.daysQuiet ?? 9999), newest: (a, b) => (a.createdAt < b.createdAt ? 1 : -1) };
+  const draw = () => {
+    const t = custQ.toLowerCase();
+    const rows = list.filter(pick).filter((c) => !t || c.name.toLowerCase().includes(t) || (c.owners || '').toLowerCase().includes(t)).sort(sorters[custSort]);
+    document.getElementById('custbody').innerHTML = rows.map((c) => `<tr data-o="${esc(c.id)}" tabindex="0">
+      <td><div class="title">${esc(c.name)}</div><div class="meta">${c.state ? esc(c.state) + ' · ' : ''}${c.owners ? esc(c.owners.split(',')[0]) : 'No owner'}</div>${c.flags.length ? `<div class="flags">${flagPills(c.flags)}</div>` : ''}</td>
+      <td>${stagePill(c.stage)}<div class="meta">${c.planName ? esc(c.planName) : ''}${c.trialEndsAt ? ` ends ${day(c.trialEndsAt)}` : c.planEndsAt ? ` to ${day(c.planEndsAt)}` : ''}</div></td>
+      <td class="num">${c.members}${c.membersMonthAgo !== null && c.members !== c.membersMonthAgo ? `<div class="meta ${c.members > c.membersMonthAgo ? 'ok-text' : 'bad-text'}">${c.members > c.membersMonthAgo ? '+' : ''}${c.members - c.membersMonthAgo} in 30d</div>` : ''}<div class="meta">${c.invited ? `${c.invited} invited` : ''}</div></td>
+      <td class="num hide-sm">${c.monthly != null ? aud(c.monthly) : c.potential != null ? `<span class="muted">${aud(c.potential)}</span><div class="meta">if they buy</div>` : '—'}</td>
+      <td class="hide-sm">${healthBar(c.health)}</td>
+      <td class="hide-sm"><span class="${c.daysQuiet === null || c.daysQuiet > 21 ? 'warn-text' : ''}">${quiet(c)}</span>${c.openTasks ? `<div class="meta">${c.openTasks} task${c.openTasks === 1 ? '' : 's'}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted small" style="padding:18px">No customers match.</td></tr>';
+    document.querySelectorAll('#custbody tr[data-o]').forEach((tr) => { const go = () => { location.hash = '#/org?id=' + encodeURIComponent(tr.dataset.o); }; tr.onclick = go; tr.onkeydown = (e) => { if (e.key === 'Enter') go(); }; });
+    document.getElementById('custn').textContent = `${rows.length} shown`;
+  };
+  const counts = Object.fromEntries(filters.map(([f]) => [f, list.filter((c) => (f === 'all' ? c.stage !== 'closed' : f === 'risk' ? c.flags.some((x) => /risk|Quiet|Never|overdue/i.test(x)) : c.stage === f)).length]));
+  main().innerHTML += `<div class="cc-head cc-head-row"><div><div class="cc-kicker">Every organisation, with how they’re going</div><h1>Customers</h1></div>
+      <div class="head-btns"><button class="btn ghost" id="custcsv">${svg('down', 16, 2.4)} Spreadsheet</button><button class="btn" id="newlic2">${svg('key', 16, 2.2)} Licence key</button></div></div>
+    <div class="chips cust-chips">${filters.map(([f, l]) => `<button class="chip ${custFilter === f ? 'on' : ''}" data-f="${f}">${l} <b>${counts[f]}</b></button>`).join('')}</div>
+    <div class="tools" style="margin-top:0"><input type="search" id="custq" placeholder="Search name or owner email" value="${esc(custQ)}">
+      <select id="custsort" aria-label="Sort">${[['health', 'Healthiest first'], ['value', 'Most valuable'], ['members', 'Most members'], ['quiet', 'Quietest first'], ['newest', 'Newest'], ['name', 'Name']].map(([v, l]) => `<option value="${v}" ${custSort === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="muted small" id="custn"></span></div>
+    <section class="glass panel" style="padding:6px 8px"><table class="otable cust-table"><thead><tr><th>Customer</th><th>Stage</th><th class="num">Members</th><th class="num hide-sm">Per month</th><th class="hide-sm">Health</th><th class="hide-sm">Admin last in</th></tr></thead><tbody id="custbody"></tbody></table></section>
+    <p class="small muted">Health (out of 100) adds up setup (address, roles, people invited and linked), how recently an admin signed in, and growth in members.</p>`;
+  draw();
+  main().querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { custFilter = b.dataset.f; main().querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+  document.getElementById('custq').oninput = (e) => { custQ = e.target.value; draw(); };
+  document.getElementById('custsort').onchange = (e) => { custSort = e.target.value; draw(); };
+  document.getElementById('newlic2').onclick = () => licenceForm();
+  document.getElementById('custcsv').onclick = () => {
+    const rows = [['Name', 'Stage', 'Plan', 'Members', 'Invited', 'Per month (est.)', 'Health', 'Admin last signed in', 'Trial ends', 'Plan ends', 'Owners', 'Flags'],
+      ...list.map((c) => [c.name, (STAGE[c.stage] || [, c.stage])[1], c.planName || '', c.members, c.invited, c.monthly ?? '', c.health, c.lastAdminAt || '', (c.trialEndsAt || '').slice(0, 10), (c.planEndsAt || '').slice(0, 10), c.owners, c.flags.join('; ')])];
+    const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `SportsVIA customers ${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  };
+}
+
+// ------------------------------------------------------------ Pipeline: leads → trials → paying, and referrals
+async function drawPipeline() {
+  const [list, leads, refs] = await Promise.all([api('/admin/customers'), api('/admin/enquiries'), api('/admin/referrals')]);
+  const LEAD = [['new', 'New'], ['contacted', 'Contacted'], ['demo', 'Demo booked'], ['trial', 'Started a trial'], ['won', 'Won'], ['lost', 'Lost']];
+  const open = leads.filter((l) => !['won', 'lost', 'trial'].includes(l.stage || 'new'));
+  const trials = list.filter((c) => c.stage === 'trial').sort((a, b) => (a.trialEndsAt < b.trialEndsAt ? -1 : 1));
+  const ended = list.filter((c) => c.stage === 'trial_ended');
+  const paying = list.filter((c) => c.stage === 'paying').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 12);
+  const card = (c, extra = '') => `<a class="pl-card" href="#/org?id=${encodeURIComponent(c.id)}"><b>${esc(c.name)}</b><span class="meta">${c.members} members · ${extra}</span>${healthBar(c.health)}${c.flags.length ? `<div class="flags">${flagPills(c.flags)}</div>` : ''}</a>`;
+  const daysLeft = (c) => Math.max(0, Math.ceil((Date.parse(c.trialEndsAt) - Date.now()) / 864e5));
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">From first contact to paying customer</div><h1>Pipeline</h1></div>
+    <div class="pipeline">
+      <section class="pl-col"><h2>Leads <span>${open.length}</span></h2>${open.map((l) => `<div class="pl-card lead"><b>${esc(l.organisation || l.name)}</b><span class="meta">${esc(l.name)} · <a href="mailto:${esc(l.email)}">${esc(l.email)}</a>${l.people ? ` · ${esc(l.people)} people` : ''}</span>
+        ${l.message ? `<p class="small">${esc(l.message.slice(0, 160))}${l.message.length > 160 ? '…' : ''}</p>` : ''}<select data-lead="${esc(l.id)}" aria-label="Stage">${LEAD.map(([v, t]) => `<option value="${v}" ${(l.stage || 'new') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`).join('') || '<p class="small muted">No open leads. Website enquiries land here.</p>'}</section>
+      <section class="pl-col"><h2>Trials <span>${trials.length}</span></h2>${trials.map((c) => card(c, `<b class="${daysLeft(c) <= 3 ? 'bad-text' : ''}">${daysLeft(c)} day${daysLeft(c) === 1 ? '' : 's'} left</b>`)).join('') || '<p class="small muted">No trials running.</p>'}
+        ${ended.length ? `<h3 class="pl-sub">Trial ended, no plan yet</h3>${ended.map((c) => card(c, 'read-only')).join('')}` : ''}</section>
+      <section class="pl-col"><h2>Paying <span>${list.filter((c) => c.stage === 'paying').length}</span></h2>${paying.map((c) => card(c, `${esc(c.planName || 'Basic')} · ${aud(c.monthly)}/mo`)).join('') || '<p class="small muted">No paying customers yet.</p>'}</section>
+    </div>
+    <h2 class="sect">Staff who brought in customers</h2>
+    <section class="glass panel">${refs.length ? `<ul class="cc-rows">${refs.map((r, i) => `<li><a class="cc-row" href="#/person?id=${encodeURIComponent(r.id)}"><span class="cc-num ${r.paying ? 't-ok' : 't-warn'}">${i + 1}</span><span class="grow"><span class="cc-lab">${esc(r.name)}</span><span class="cc-sub">${esc(r.names || '')}</span></span><span class="small"><b>${r.organisations}</b> brought in · <b>${r.paying}</b> paying</span></a></li>`).join('')}</ul>`
+      : '<p class="small muted">When passport holders share SportsVIA and their workplace starts a trial, they show here.</p>'}</section>`;
+  main().querySelectorAll('[data-lead]').forEach((s) => s.onchange = async () => {
+    try { await api(`/admin/enquiries/${s.dataset.lead}/stage`, { method: 'POST', body: JSON.stringify({ stage: s.value }) }); flash('Lead updated'); } catch (e) { flash(e.message, 'bad'); }
+  });
+}
+
+// ------------------------------------------------------------ Invoices: sent outside Stripe (licences, enterprise)
+let invFilter = 'open';
+async function drawInvoices(params) {
+  const [list, biz, orgs] = await Promise.all([api('/admin/invoices'), api('/admin/settings'), api('/admin/organisations').catch(() => [])]);
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  const sum = (xs) => xs.reduce((n, i) => n + i.total, 0);
+  const sent = list.filter((i) => i.status === 'sent'), overdue = sent.filter((i) => i.overdue), paidMonth = list.filter((i) => i.status === 'paid' && (i.paidOn || '').slice(0, 7) === today.slice(0, 7));
+  const filters = [['open', 'Draft and sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['all', 'All']];
+  const pick = (i) => invFilter === 'all' ? true : invFilter === 'open' ? ['draft', 'sent'].includes(i.status) : invFilter === 'overdue' ? i.overdue : i.status === invFilter;
+  const st = (i) => i.overdue ? '<span class="st-pill t-bad">Overdue</span>' : `<span class="st-pill t-${{ draft: 'none', sent: 'warn', paid: 'ok', void: 'none' }[i.status]}">${{ draft: 'Draft', sent: 'Sent', paid: 'Paid', void: 'Cancelled' }[i.status]}</span>`;
+  const missing = !biz.business_name || !biz.bank_name;
+  main().innerHTML += `<div class="cc-head cc-head-row"><div><div class="cc-kicker">Billing outside online payments</div><h1>Invoices</h1></div>
+      <div class="head-btns"><button class="btn ghost" id="bizbtn">${svg('gear', 16, 2.2)} Business details</button><button class="btn" id="newinv">${svg('plus', 16, 2.6)} New invoice</button></div></div>
+    ${missing ? `<div class="notice" style="margin-bottom:14px"><b>Add your business details</b> (name, ABN, bank account) so they print on invoices. Without an ABN, invoices say “Invoice”, not “Tax invoice”. <button class="link" id="bizbtn2">Add them</button></div>` : ''}
+    <div class="kpis kpis-3">
+      <div class="glass kpi t-warn"><span class="kl">Outstanding</span><b>${aud(sum(sent), 2)}</b><span class="ks">${sent.length} sent, not paid</span></div>
+      <div class="glass kpi ${overdue.length ? 't-bad' : ''}"><span class="kl">Overdue</span><b>${aud(sum(overdue), 2)}</b><span class="ks">${overdue.length} past their due date</span></div>
+      <div class="glass kpi t-ok"><span class="kl">Paid this month</span><b>${aud(sum(paidMonth), 2)}</b><span class="ks">${paidMonth.length} invoice${paidMonth.length === 1 ? '' : 's'}</span></div>
+    </div>
+    <div class="chips cust-chips">${filters.map(([f, l]) => `<button class="chip ${invFilter === f ? 'on' : ''}" data-f="${f}">${l}</button>`).join('')}</div>
+    <section class="glass panel" style="padding:6px 8px"><table class="otable"><thead><tr><th>Invoice</th><th>Customer</th><th class="num">Total</th><th class="hide-sm">Due</th><th></th></tr></thead><tbody>
+      ${list.filter(pick).map((i) => `<tr><td><b>${esc(i.number)}</b><div class="meta">${day(i.issuedOn)}</div></td><td>${i.orgId ? `<a href="#/org?id=${encodeURIComponent(i.orgId)}">${esc(i.orgName || '')}</a>` : esc((i.billTo || '').split('\n')[0])}<div class="meta">${st(i)}</div></td>
+        <td class="num"><b>${aud(i.total, 2)}</b><div class="meta">incl. ${aud(i.gst, 2)} GST</div></td><td class="hide-sm">${i.status === 'paid' ? `Paid ${day(i.paidOn)}` : day(i.dueOn)}</td>
+        <td class="inv-actions"><a class="btn ghost sm" href="/api/admin/invoices/${esc(i.id)}.pdf" download>PDF</a>
+          ${i.status === 'draft' ? `<button class="btn sm" data-inv="${esc(i.id)}" data-to="sent">Mark sent</button>` : ''}${i.status === 'sent' ? `<button class="btn sm" data-inv="${esc(i.id)}" data-to="paid">Mark paid</button>` : ''}
+          ${['draft', 'sent'].includes(i.status) ? `<button class="link danger-text" data-inv="${esc(i.id)}" data-to="void">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted small" style="padding:18px">No invoices here.</td></tr>'}
+    </tbody></table></section>`;
+  main().querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { invFilter = b.dataset.f; render(); });
+  main().querySelectorAll('[data-inv]').forEach((b) => b.onclick = async () => {
+    if (b.dataset.to === 'void' && !(await confirmBox('Cancel this invoice?', 'It stays in the list as cancelled, and isn’t counted as owing.', 'Cancel invoice', true))) return;
+    try { await api(`/admin/invoices/${b.dataset.inv}/${b.dataset.to}`, { method: 'POST', body: '{}' }); flash({ sent: 'Marked as sent', paid: 'Marked as paid', void: 'Cancelled' }[b.dataset.to]); render(); } catch (e) { flash(e.message, 'bad'); }
+  });
+  document.getElementById('newinv').onclick = () => invoiceForm({ orgs, biz, orgId: params?.get('org') || null });
+  for (const id of ['bizbtn', 'bizbtn2']) document.getElementById(id)?.addEventListener('click', () => businessForm(biz));
+  if (params?.get('new')) invoiceForm({ orgs, biz, orgId: params.get('org') });
+}
+function businessForm(biz) {
+  const f = (k, l, ph = '', type = 'text') => `<label class="field">${l}<input name="${k}" type="${type}" value="${esc(biz[k] || '')}" placeholder="${esc(ph)}"></label>`;
+  const dr = sheet(`<h2>Business details</h2><p class="small muted" style="margin-top:-4px">Printed on every invoice.</p><form id="bizf" class="stack">
+    ${f('business_name', 'Business name', 'SportsVIA Pty Ltd')}${f('abn', 'ABN', '11 digits')}
+    <label class="field">Address<textarea name="address" rows="2">${esc(biz.address || '')}</textarea></label>${f('email', 'Accounts email', 'accounts@…', 'email')}${f('phone', 'Phone')}
+    ${f('bank_name', 'Bank account name')}${f('bsb', 'BSB', '000-000')}${f('account_number', 'Account number')}${f('payment_terms_days', 'Payment terms (days)', '14', 'number')}
+    <label class="field">Note on every invoice (optional)<textarea name="invoice_note" rows="2" placeholder="e.g. Thank you for choosing SportsVIA.">${esc(biz.invoice_note || '')}</textarea></label>
+    <button class="btn block">Save</button></form>`);
+  dr.querySelector('#bizf').onsubmit = async (e) => { e.preventDefault();
+    try { await api('/admin/settings', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) }); closeSheet(); flash('Business details saved'); render(); } catch (err) { flash(err.message, 'bad'); } };
+}
+function invoiceForm({ orgs, biz, orgId = null }) {
+  const lines = [{ description: '', quantity: 1, unitPrice: '' }];
+  const dr = sheet(`<h2>New invoice</h2><form id="invf" class="stack">
+    <label class="field">Customer<select name="org"><option value="">Someone else (type below)</option>${orgs.filter((o) => !o.isDemo).map((o) => `<option value="${esc(o.id)}" ${o.id === orgId ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
+    <label class="field">Bill to <small class="muted">(name, ABN, address; filled from their billing details if left empty)</small><textarea name="billTo" rows="2"></textarea></label>
+    <div class="field"><span>Lines</span><div id="invlines"></div><button type="button" class="btn ghost sm" id="addline">${svg('plus', 14, 2.6)} Add a line</button>
+      <div class="quick-lines"><span class="small muted">Quick:</span>${['basic', 'plus', 'pro'].map((p) => `<button type="button" class="chip" data-quick="${p}">${PLAN_NAMES[p]} licence</button>`).join('')}</div></div>
+    <div class="two-col"><label class="field">Issued<input type="date" name="issuedOn" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label><label class="field">Payment terms (days)<input type="number" name="terms" value="${esc(biz.payment_terms_days || '14')}" min="0"></label></div>
+    <label class="check-line"><input type="checkbox" name="noGst"> No GST on this invoice</label>
+    <label class="field">Note (optional)<input name="notes" maxlength="1000" placeholder="e.g. Licence SV-XXXX-XXXX-XXXX, 6 months"></label>
+    <div class="inv-total" id="invtotal"></div>
+    <button class="btn block">Create invoice</button></form>`);
+  const box = dr.querySelector('#invlines'), f = dr.querySelector('#invf');
+  const total = () => { const sub = lines.reduce((n, l) => n + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0), gst = f.noGst.checked ? 0 : sub * 0.1;
+    dr.querySelector('#invtotal').innerHTML = `<span>Subtotal ${aud(sub, 2)} · GST ${aud(gst, 2)}</span><b>Total ${aud(sub + gst, 2)}</b>`; };
+  const drawLines = () => { box.innerHTML = lines.map((l, i) => `<div class="inv-line"><input data-k="description" data-i="${i}" value="${esc(l.description)}" placeholder="Description"><input data-k="quantity" data-i="${i}" type="number" min="0" step="any" value="${esc(l.quantity)}" aria-label="Quantity"><input data-k="unitPrice" data-i="${i}" type="number" min="0" step="0.01" value="${esc(l.unitPrice)}" placeholder="Unit $ ex GST" aria-label="Unit price"><button type="button" class="link" data-rm="${i}" aria-label="Remove line">×</button></div>`).join('');
+    box.querySelectorAll('input').forEach((x) => x.oninput = () => { lines[x.dataset.i][x.dataset.k] = x.value; total(); });
+    box.querySelectorAll('[data-rm]').forEach((x) => x.onclick = () => { if (lines.length > 1) { lines.splice(Number(x.dataset.rm), 1); drawLines(); } }); total(); };
+  drawLines();
+  f.noGst.onchange = total;
+  dr.querySelector('#addline').onclick = () => { lines.push({ description: '', quantity: 1, unitPrice: '' }); drawLines(); };
+  // A licence line: the plan's monthly rate × members × months
+  dr.querySelectorAll('[data-quick]').forEach((b) => b.onclick = () => {
+    const months = Number(prompt('How many months?', '6')) || 0, members = Number(prompt('How many members?', '20')) || 0;
+    if (!months || !members) return;
+    const rate = { basic: 3, plus: 4.5, pro: 6 }[b.dataset.quick];
+    const blank = lines.findIndex((l) => !l.description);
+    const line = { description: `SportsVIA ${PLAN_NAMES[b.dataset.quick]} licence, ${months} months, up to ${members} members`, quantity: months, unitPrice: (Math.max(rate * members, rate * 10)).toFixed(2) };
+    if (blank >= 0) lines[blank] = line; else lines.push(line); drawLines();
+  });
+  f.onsubmit = async (e) => { e.preventDefault();
+    try { await api('/admin/invoices', { method: 'POST', body: JSON.stringify({ orgId: f.org.value || null, billTo: f.billTo.value, lines, issuedOn: f.issuedOn.value, termsDays: Number(f.terms.value), noGst: f.noGst.checked, notes: f.notes.value }) });
+      closeSheet(); flash('Invoice created as a draft. Download the PDF, send it, then mark it sent.'); location.hash = '#/invoices'; render(); }
+    catch (err) { flash(err.message, 'bad'); } };
+}
+
+// ------------------------------------------------------------ Announcements
+async function drawAnnouncements() {
+  const list = await api('/admin/announcements');
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">Tell everyone something at once</div><h1>Announcements</h1></div>
+    <section class="glass panel cc-card"><h2 class="cc-h">New announcement</h2>
+      <form id="annf" class="stack">
+        <label class="field">Who it’s for<select name="audience"><option value="admins">Organisation owners and admins (in their portal)</option><option value="everyone">Everyone with a passport (in their app)</option></select></label>
+        <label class="field">Title<input name="title" maxlength="120" required placeholder="e.g. New: checklists for opening and closing"></label>
+        <label class="field">Message<textarea name="body" rows="4" maxlength="1000" placeholder="A few short sentences."></textarea></label>
+        <label class="field">Link (optional)<input name="link" placeholder="/org/#/inspections"></label>
+        <button class="btn">Send announcement</button></form>
+      <p class="small muted">It appears under the bell, straight away. It isn’t emailed.</p></section>
+    <h2 class="sect">Sent</h2><section class="glass panel">${list.length ? `<ul class="cc-feed">${list.map((a) => `<li><span class="cc-dot"></span><div class="grow"><div><b>${esc(a.title)}</b> <span class="cc-times">${a.audience === 'everyone' ? 'Everyone' : 'Admins'} · ${a.sent_to}</span></div>${a.body ? `<div class="small muted">${esc(a.body)}</div>` : ''}<div class="cc-sub">${esc(ago(a.created_at))} ago</div></div></li>`).join('')}</ul>` : '<p class="small muted">Nothing sent yet.</p>'}</section>`;
+  document.getElementById('annf').onsubmit = async (e) => { e.preventDefault(); const f = e.target;
+    if (!(await confirmBox('Send this announcement?', f.audience.value === 'everyone' ? 'Everyone with a SportsVIA Passport will see it.' : 'Every organisation’s owners and admins will see it.', 'Send', false))) return;
+    try { const r = await api('/admin/announcements', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(f))) }); flash(`Sent to ${r.sentTo} people`); render(); } catch (err) { flash(err.message, 'bad'); } };
+}
+
+// ------------------------------------------------------------ Activity log: everything that happened, searchable
+let actQ = '';
+async function drawActivity() {
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">Everything that happened, newest first</div><h1>Activity log</h1></div>
+    <div class="tools" style="margin-top:0"><input type="search" id="actq" placeholder="Search a name, email or what happened (e.g. licence, invoice, approved)" value="${esc(actQ)}"></div>
+    <section class="glass panel"><ul class="cc-feed" id="actlist"></ul><button class="btn ghost block" id="actmore" hidden>Show older</button></section>`;
+  let last = null;
+  const load = async (more) => {
+    const rows = await api(`/admin/activity?q=${encodeURIComponent(actQ)}${more && last ? `&before=${last}` : ''}`);
+    const ul = document.getElementById('actlist');
+    const html = rows.map((a) => `<li><span class="cc-dot"></span><div class="grow"><div><b>${esc(a.by || 'SportsVIA')}</b> ${esc(actionWord(a.action))}${a.detail?.name || a.detail?.title || a.detail?.number || a.detail?.code ? ` <span class="muted">· ${esc(a.detail.name || a.detail.title || a.detail.number || a.detail.code)}</span>` : ''}</div>
+      <div class="cc-sub">${esc(when(a.at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }))}${a.entity === 'organisation' && a.entityId ? ` · <a href="#/org?id=${encodeURIComponent(a.entityId)}">open organisation</a>` : ''}</div></div></li>`).join('');
+    if (more) ul.insertAdjacentHTML('beforeend', html); else ul.innerHTML = html || '<li class="muted small">Nothing found.</li>';
+    last = rows.length ? rows[rows.length - 1].id : last;
+    document.getElementById('actmore').hidden = rows.length < 60;
+  };
+  let t = null;
+  document.getElementById('actq').oninput = (e) => { actQ = e.target.value; clearTimeout(t); t = setTimeout(() => load(false), 250); };
+  document.getElementById('actmore').onclick = () => load(true);
+  load(false);
+}
+
+// ------------------------------------------------------------ Notes and follow-up tasks (on an organisation, or general)
+async function notesPanel(orgId) {
+  const box = document.getElementById('notesbox'); if (!box) return;
+  let list = [];
+  try { list = await api(`/admin/organisations/${encodeURIComponent(orgId)}/notes`); } catch {}
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  box.innerHTML = `<form id="notef" class="note-form"><textarea name="body" rows="2" maxlength="2000" placeholder="Add a note, or a follow-up task (e.g. Call about renewal)"></textarea>
+      <div class="note-btns"><label class="check-line"><input type="checkbox" name="task"> Task, due <input type="date" name="due" value="${new Date(Date.now() + 36e6 + 7 * 864e5).toISOString().slice(0, 10)}"></label><button class="btn sm">Save</button></div></form>
+    <ul class="note-list">${list.map((n) => `<li class="${n.kind} ${n.done_at ? 'done' : ''}">${n.kind === 'task' ? `<input type="checkbox" data-done="${esc(n.id)}" ${n.done_at ? 'checked' : ''} aria-label="Done">` : `<span class="note-ic">${svg('doc', 14, 2.2)}</span>`}
+      <div class="grow"><div class="note-body">${esc(n.body)}</div><div class="cc-sub">${n.kind === 'task' && n.due_on ? `<b class="${!n.done_at && n.due_on < today ? 'bad-text' : ''}">Due ${day(n.due_on + 'T00:00:00+10:00')}</b> · ` : ''}${esc(n.by_name || '')} · ${esc(ago(n.created_at))} ago</div></div>
+      <button class="link" data-del="${esc(n.id)}" aria-label="Delete">×</button></li>`).join('')}</ul>`;
+  box.querySelector('#notef').onsubmit = async (e) => { e.preventDefault(); const f = e.target;
+    try { await api('/admin/notes', { method: 'POST', body: JSON.stringify({ orgId, body: f.body.value, kind: f.task.checked ? 'task' : 'note', dueOn: f.due.value }) }); notesPanel(orgId); } catch (err) { flash(err.message, 'bad'); } };
+  box.querySelectorAll('[data-done]').forEach((c) => c.onchange = async () => { await api(`/admin/notes/${c.dataset.done}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) }); notesPanel(orgId); });
+  box.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (await confirmBox('Delete this?', 'It can’t be brought back.', 'Delete', true)) { await api(`/admin/notes/${b.dataset.del}`, { method: 'POST', body: JSON.stringify({ delete: true }) }); notesPanel(orgId); } });
 }
 
 // ------------------------------------------------------------ Website enquiries
@@ -823,7 +1157,9 @@ async function drawOrg(id) {
     </div>
     <h2 class="sect">Setup</h2>
     <section class="glass panel"><div class="steps">${steps.map(([l, done]) => `<span class="stepchip ${done ? 'done' : ''}">${done ? svg('ok', 13, 3) : ''}${esc(l)}</span>`).join('')}</div></section>
-    <h2 class="sect">Subscription</h2><section class="glass panel" id="subbox">${subPanel(d)}</section>
+    <div class="cc-pair org-pair"><div><h2 class="sect">Subscription</h2><section class="glass panel" id="subbox">${subPanel(d)}
+      <div class="row-btns" style="justify-content:flex-start;margin-top:10px"><a class="btn ghost sm" href="#/invoices?org=${encodeURIComponent(id)}&new=1">${svg('receipt', 14, 2.2)} New invoice</a><a class="btn ghost sm" href="#/activity" id="orgact">${svg('list', 14, 2.2)} Their activity</a></div></section></div>
+      <div><h2 class="sect">Notes and tasks</h2><section class="glass panel" id="notesbox"><p class="small muted">Loading…</p></section></div></div>
     <h2 class="sect">Their team (portal access)</h2>
     <section class="glass panel"><ul class="alist">${d.team.map((t) => `<li class="arow"><div class="grow"><a class="title" href="#/person?id=${encodeURIComponent(t.personId)}">${esc(t.name)}</a><div class="meta">${esc([{ owner: 'Owner', admin: 'Admin', approver: 'Approver' }[t.role] || t.role, t.place, t.email].filter(Boolean).join(' · '))}</div></div></li>`).join('') || '<li class="muted small">No one yet. Give someone access on the Organisations page.</li>'}</ul></section>
     <h2 class="sect">People</h2>
@@ -834,5 +1170,7 @@ async function drawOrg(id) {
     ${d.invited.length ? `<p class="small muted" style="margin:8px 4px">Invited, not accepted: ${esc(d.invited.map((x) => `${x.name || x.email} (${dmy(x.invitedAt)})`).join(', '))}</p>` : ''}
     <h2 class="sect">Activity</h2><section class="glass panel">${activityList(d.activity)}</section>`;
   bindSubPanel(d, id);
+  notesPanel(id);
+  document.getElementById('orgact').onclick = (e) => { e.preventDefault(); actQ = d.org.name; location.hash = '#/activity'; };
   for (const tr of main().querySelectorAll('[data-p]')) { const go = () => { location.hash = '#/person?id=' + encodeURIComponent(tr.dataset.p); }; tr.onclick = go; tr.onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
 }

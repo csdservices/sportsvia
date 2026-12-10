@@ -24,6 +24,7 @@ import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
 import { siteApi, adminEnquiries } from './site.js';
 import { adminLicenceApi, subscriptionInfo } from './licences.js';
+import { businessApi } from './business.js';
 import { wrapDb, encField, encryptExisting, runBackup, runRetention } from './protect.js';
 // The database as the app sees it: dates of birth and licence numbers decrypted (see protect.js)
 const protectEnv = (env) => (env.DB?.__protected ? env : { ...env, DB: wrapDb(env.DB, env) });
@@ -460,6 +461,7 @@ async function api(request, env, url) {
         FROM organisations o ORDER BY o.name`));
     }
     // ---- Today: what needs SportsVIA now, and how quickly checks are going
+    if (/^\/admin\/(business|customers|search|activity|tasks|notes|referrals|settings|invoices|announcements)(\/|$|\.)/.test(p) || /^\/admin\/organisations\/[^/]+\/notes$/.test(p) || /^\/admin\/enquiries\/[\w-]+\/stage$/.test(p)) { const r = await businessApi(request, env, person, p); if (r) return r; }
     if (p.startsWith('/admin/licences') || /^\/admin\/organisations\/[^/]+\/(subscription|deactivate|reactivate)$/.test(p)) { const r = await adminLicenceApi(request, env, person, p); if (r) return r; }
     if (p.startsWith('/admin/enquiries')) { const r = await adminEnquiries(request, env, person, p); if (r) return r; }
     if (p === '/admin/today' && m === 'GET') {
