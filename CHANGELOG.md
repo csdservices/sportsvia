@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.45.0 — 2026-12-11
+- **Document icons**: organisations can give each document a **colour** (10 to choose from) and an **emoji** (quick picks, or type your own), so staff can tell documents apart at a glance. Shown in the passport (Organisation tab, documents list, reader) and the portal's document list. Documents without one keep the file type badge. Migration 0038.
+- **Equipment checks** on the Organisation tab are now clear full-width rows: photo (or a status-coloured icon), name, place, status, and a **Check** button when one is due.
+
 ## 0.44.0 — 2026-12-11
 - **Date of birth is now required** in staff details, because Blue Cards and other Working with Children Checks are checked against it. New people enter it when setting up their passport; everyone else is asked once ("One more thing") next time they open the app. It can be changed on Me → Edit (changes are audited).
 - Shown to: organisations the person is linked to (member page), SportsVIA checkers in the verification queue ("check it matches the card"), and filled in on the **ACT staff list** for Access Canberra.

@@ -1005,11 +1005,12 @@ function viewMyOrg() {
         : `<div class="all-done">${dot('ok')}<span>Nothing waiting. You’re up to date with ${esc(org.orgName)}.</span></div>`}
     </section>
     ${checks.length ? `<section class="glass card"><div class="org-sect-h"><h2>Equipment checks</h2><a class="more-link" href="#/checks">All ${icon('chev', 14)}</a></div>
-      <div class="eq-tiles">${tiles.slice(0, 6).map((c) => { const [t, l] = checkState(c); return `<a class="eq-tile ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
-        <span class="eq-img">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 28)}</span>
-        <span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || ' ')}</span>${pill(t, l)}</a>`; }).join('')}</div></section>` : ''}
+      <ul class="eq-list">${tiles.slice(0, 6).map((c) => { const [t, l] = checkState(c); return `<li><a class="eq-row t-${t} ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
+        <span class="eq-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 24, 2)}</span>
+        <span class="grow eq-txt"><span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || 'Equipment check')}</span>${pill(t, l)}</span>
+        ${['warn', 'bad'].includes(t) && !c.outOfService ? '<span class="eq-go">Check</span>' : icon('chev', 18)}</a></li>`; }).join('')}</ul></section>` : ''}
     ${docs.length ? `<section class="glass card"><div class="org-sect-h"><h2>Policies and documents</h2><a class="more-link" href="#/docs">All ${icon('chev', 14)}</a></div>
-      <ul class="list">${docsSorted.slice(0, 6).map((d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${typeTag(d.type)}<div class="grow"><div class="title">${esc(d.title)}</div>
+      <ul class="list">${docsSorted.slice(0, 6).map((d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${docIcon(d)}<div class="grow"><div class="title">${esc(d.title)}</div>
         <div class="meta">${esc(d.categoryWord)}${d.place ? ` · ${esc(d.place)}` : ''}</div></div>${docToRead(d) ? pill('warn', 'To read') : d.readAt ? pill('ok', 'Read') : icon('chev', 18)}</a></li>`).join('')}</ul></section>` : ''}
     <section class="glass card"><div class="org-sect-h"><h2>Your roles</h2></div>
       ${roles.map((r) => { const [t, l] = rolePill(r); return `<div class="role-line"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc([r.place, r.upcoming ? `starts ${fmt(r.startDate)}` : '', r.endDate ? `ends ${fmt(r.endDate)}` : ''].filter(Boolean).join(' · ') || 'Whole organisation')}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
@@ -1025,6 +1026,8 @@ const docToRead = (d) => d.mustRead && !d.readAt;
 const DOC_ORDER = ['policy', 'procedure', 'form', 'guide', 'other'];
 const DOC_PLURAL = { policy: 'Policies', procedure: 'Procedures', form: 'Forms', guide: 'Guides', other: 'Other documents' };
 const typeTag = (t) => `<span class="doc-tag t-${esc(t)}">${esc(String(t).toUpperCase())}</span>`;
+// The organisation's chosen colour and emoji for a document, or the file type if they haven't chosen one
+const docIcon = (d) => d.iconColor || d.iconEmoji ? `<span class="doc-ico c-${esc(d.iconColor || 'grey')}${d.iconEmoji ? '' : ' txt'}" aria-hidden="true">${d.iconEmoji ? esc(d.iconEmoji) : esc(String(d.type).toUpperCase())}</span>` : typeTag(d.type);
 function docsCard(s) {
   const list = s.documents || [];
   if (!list.length) return '';
@@ -1038,7 +1041,7 @@ function docsCard(s) {
 function viewDocs() {
   const list = me.documents || [];
   const toRead = list.filter(docToRead);
-  const row = (d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${typeTag(d.type)}<div class="grow"><div class="title">${esc(d.title)}</div>
+  const row = (d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${docIcon(d)}<div class="grow"><div class="title">${esc(d.title)}</div>
     <div class="meta">${esc(d.orgName)}${d.place ? ` · ${esc(d.place)}` : ''}</div>
     <div class="meta">${docToRead(d) ? '<b class="due">Please read and confirm</b>' : d.readAt ? 'You’ve confirmed you’ve read this' : `Updated ${fmt(d.updatedAt.slice(0, 10))}`}</div></div>${icon('chev', 18)}</a></li>`;
   show(`
@@ -1055,7 +1058,7 @@ function viewDoc(id) {
   const size = d.size > 1048576 ? `${(d.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(d.size / 1024))} KB`;
   show(`
     ${topbar(d.categoryWord, '#/docs')}
-    <section class="glass card doc-hero">${typeTag(d.type)}<div class="label" style="margin-top:14px">${esc(d.orgName)}${d.place ? ` · ${esc(d.place)}` : ''}</div>
+    <section class="glass card doc-hero">${docIcon(d)}<div class="label" style="margin-top:14px">${esc(d.orgName)}${d.place ? ` · ${esc(d.place)}` : ''}</div>
       <h2 style="margin:4px 0 6px;font-size:22px">${esc(d.title)}</h2>
       ${d.description ? `<p class="muted" style="margin:0 0 10px">${esc(d.description)}</p>` : ''}
       <div class="meta">${esc(d.filename)} · ${size} · updated ${fmt(d.updatedAt.slice(0, 10))}${d.version > 1 ? ` · version ${d.version}` : ''}</div>

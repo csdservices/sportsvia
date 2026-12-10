@@ -674,6 +674,7 @@ function drawComplianceHub() {
 // ------------------------------------------------------------ Policies and documents
 const DOC_CATS = [['policy', 'Policy'], ['procedure', 'Procedure'], ['form', 'Form'], ['guide', 'Guide'], ['other', 'Other']];
 const fileSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const docIcon = (x) => x.iconColor || x.iconEmoji ? `<span class="doc-ico c-${esc(x.iconColor || 'grey')}${x.iconEmoji ? '' : ' txt'}" aria-hidden="true">${x.iconEmoji ? esc(x.iconEmoji) : esc(String(x.type).toUpperCase())}</span>` : typeBadge(x.type);
 const typeBadge = (t) => `<span class="doc-type t-${esc(t)}">${esc(String(t).toUpperCase())}</span>`;
 function drawDocuments() {
   const d = cache.documents, main = document.querySelector('main');
@@ -682,7 +683,7 @@ function drawDocuments() {
   const outstanding = needRead.reduce((n, x) => n + (x.audience - x.confirmed), 0);
   const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
   const reviewDue = docs.filter((x) => x.reviewDate && x.reviewDate <= today);
-  const row = (x) => `<li><button type="button" class="orow doc-row" data-doc="${esc(x.id)}">${typeBadge(x.type)}
+  const row = (x) => `<li><button type="button" class="orow doc-row" data-doc="${esc(x.id)}">${docIcon(x)}
     <div class="grow"><div class="title">${esc(x.title)}</div><div class="meta">${esc([x.place || 'Whole organisation', x.positions.length ? `${x.positions.length} role${x.positions.length === 1 ? '' : 's'}` : 'Everyone', `updated ${ago(x.updatedAt)}`].join(' · '))}</div>
       ${x.mustRead ? `<div class="read-bar"><span style="width:${x.audience ? Math.round((x.confirmed / x.audience) * 100) : 0}%"></span></div><div class="meta">${x.confirmed} of ${x.audience} confirmed they’ve read it</div>` : ''}</div>
     ${x.reviewDate && x.reviewDate <= today ? '<span class="soon-pill warn">Review due</span>' : ''}<span class="org-status-go">›</span></button></li>`;
@@ -723,6 +724,8 @@ async function documentSheet(id) {
     box.innerHTML = rows.map((r) => `<li class="orow">${orb(r.readAt ? 'ok' : 'none', 24)}<div class="grow"><div class="title">${esc(r.name)}</div><div class="meta">${r.readAt ? `Confirmed ${ago(r.readAt)}` : 'Not yet'}</div></div></li>`).join('') || '<li class="muted small">Nobody is in this audience yet.</li>';
   } catch {}
 }
+const ICON_COLORS = ['blue', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'purple', 'teal', 'grey'];
+const DOC_EMOJIS = ['🧑', '👶', '🛟', '🏊', '🩹', '🔥', '⚠️', '🧹', '📋', '🔒', '💰', '📞'];
 function documentForm(x = null) {
   const d = cache.documents;
   let file = null;
@@ -732,6 +735,10 @@ function documentForm(x = null) {
         <span class="rep-ic">${svg('doc', 22, 2)}</span><span class="grow" id="dropname">${x ? `<b>${esc(x.filename)}</b><small>Choose a file to upload a new version. Everyone who must read it will be asked again.</small>` : '<b>Choose a file</b><small>PDF, image or text file, up to 10 MB. For a Word, Excel or PowerPoint file, save it as a PDF first. Staff read it inside SportsVIA and can’t download it.</small>'}</span></label>
       <label class="field">Title<input name="title" required maxlength="120" value="${esc(x?.title || '')}" placeholder="e.g. Child Safe Policy"></label>
       <div class="field"><span>Type</span><div class="seg-theme wrap" role="group">${DOC_CATS.map(([v, l]) => `<button type="button" data-c="${v}" class="${(x?.category || 'policy') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="field"><span>Icon <span class="muted">(optional)</span></span><div class="small muted" style="margin:-2px 0 8px">Pick a colour and an emoji so staff can tell documents apart.</div>
+        <div class="icon-pick"><span class="doc-ico big c-${esc(x?.iconColor || 'grey')}${x?.iconEmoji ? '' : ' txt'}" id="icoprev">${esc(x?.iconEmoji || '') || 'PDF'}</span>
+          <div class="grow"><div class="swatches" role="radiogroup" aria-label="Colour">${['', ...ICON_COLORS].map((c) => `<button type="button" class="swatch ${c ? 'c-' + c : 'none'} ${(x?.iconColor || '') === c ? 'on' : ''}" data-col="${c}" aria-label="${c || 'No colour'}"></button>`).join('')}</div>
+            <div class="emojis">${DOC_EMOJIS.map((e) => `<button type="button" data-em="${e}" class="${x?.iconEmoji === e ? 'on' : ''}">${e}</button>`).join('')}<input name="iconEmoji" maxlength="16" placeholder="Other" aria-label="Your own emoji" value="${esc(x?.iconEmoji && !DOC_EMOJIS.includes(x.iconEmoji) ? x.iconEmoji : '')}"></div></div></div></div>
       <label class="field">Short description (optional)<textarea name="description" rows="2" maxlength="600" placeholder="What it covers, in a sentence">${esc(x?.description || '')}</textarea></label>
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(x ? x.unitId : currentOrg().unitId)}</select></label>` : ''}
       <div class="field"><span>Who sees it</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, or leave empty for everyone with a role at this place.</div>
@@ -762,6 +769,15 @@ function documentForm(x = null) {
     else if (!rvIn.value) rvIn.showPicker?.();
     showRv();
   };
+  // Icon: colour swatches, quick emojis, or type your own
+  const icon = { color: x?.iconColor || '', emoji: x?.iconEmoji || '' };
+  const prev = dr.querySelector('#icoprev'), other = dr.querySelector('[name=iconEmoji]');
+  const drawIcon = () => { prev.className = `doc-ico big c-${icon.color || 'grey'}${icon.emoji ? '' : ' txt'}`; prev.textContent = icon.emoji || (x ? String(x.type).toUpperCase() : 'PDF');
+    dr.querySelectorAll('[data-col]').forEach((y) => y.classList.toggle('on', y.dataset.col === icon.color));
+    dr.querySelectorAll('[data-em]').forEach((y) => y.classList.toggle('on', y.dataset.em === icon.emoji)); };
+  dr.querySelectorAll('[data-col]').forEach((y) => y.onclick = () => { icon.color = y.dataset.col; drawIcon(); });
+  dr.querySelectorAll('[data-em]').forEach((y) => y.onclick = () => { icon.emoji = icon.emoji === y.dataset.em ? '' : y.dataset.em; other.value = ''; drawIcon(); });
+  other.oninput = () => { icon.emoji = other.value.trim(); drawIcon(); };
   for (const b of dr.querySelectorAll('[data-c]')) b.onclick = () => { cat = b.dataset.c; for (const y of dr.querySelectorAll('[data-c]')) y.classList.toggle('on', y === b); };
   dr.querySelector('#docfile').onchange = (ev) => {
     file = ev.target.files[0] || null;
@@ -774,7 +790,7 @@ function documentForm(x = null) {
     const f = ev.target, btn = f.querySelector('[type=submit]');
     if (!x && !file) return flash('Choose a file to upload', 'bad');
     const fd = new FormData();
-    fd.set('title', f.title.value); fd.set('category', cat); fd.set('description', f.description.value);
+    fd.set('title', f.title.value); fd.set('category', cat); fd.set('description', f.description.value); fd.set('iconColor', icon.color); fd.set('iconEmoji', icon.emoji);
     fd.set('unitId', f.unitId ? f.unitId.value : currentOrg().unitId || ''); fd.set('mustRead', f.mustRead.checked ? '1' : '0'); fd.set('reviewDate', f.reviewDate.value);
     fd.set('positions', JSON.stringify([...f.querySelectorAll('[name=pos]:checked')].map((y) => y.value)));
     if (file) fd.set('file', file);

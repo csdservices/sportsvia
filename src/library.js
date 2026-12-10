@@ -8,6 +8,17 @@ import { notify } from './notify.js';
 import { isAssigned } from './inspections.js';
 import { buildDocumentAudit } from './report.js';
 
+// Document icons: a colour from this palette and/or one emoji (organisations choose; staff see it in their passport)
+export const ICON_COLORS = ['blue', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'purple', 'teal', 'grey'];
+function cleanEmoji(v) {
+  const t = String(v || '').trim();
+  if (!t) return null;
+  // One emoji (including ones made of several characters, like flags or skin tones), no letters or digits
+  const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(t)].map((x) => x.segment) : [t];
+  const first = seg[0];
+  return /\p{Extended_Pictographic}/u.test(first) && first.length <= 16 ? first : null;
+}
+
 export const CATEGORIES = { policy: 'Policy', procedure: 'Procedure', form: 'Form', guide: 'Guide', other: 'Other' };
 const MAX_FILE = 10 * 1024 * 1024;
 const TYPES = {
@@ -52,7 +63,7 @@ export async function documentsFor(db, personId) {
   const reads = await all(db, `SELECT document_id, version, read_at FROM document_reads WHERE person_id = ? AND document_id IN (${mine.map(() => '?').join(',')})`, personId, ...mine.map((d) => d.id));
   return mine.map((d) => {
     const r = reads.find((x) => x.document_id === d.id && x.version === d.version);
-    return { id: d.id, orgId: d.org_id, orgName: mems.find((m) => m.org_id === d.org_id).org_name, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category] || 'Document',
+    return { id: d.id, orgId: d.org_id, orgName: mems.find((m) => m.org_id === d.org_id).org_name, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category] || 'Document', iconColor: d.icon_color || null, iconEmoji: d.icon_emoji || null,
       description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file', size: d.size, place: d.unit_id ? unitPath(unitsBy[d.org_id], d.unit_id) : null,
       updatedAt: d.updated_at, version: d.version, mustRead: !!d.must_read, readAt: r?.read_at || null, fileUrl: `/api/me/documents/${d.id}/file`, viewable: VIEWABLE.has(d.content_type), contentType: d.content_type };
   });
@@ -104,6 +115,8 @@ export async function orgDocumentsApi(ctx) {
     return new Map(docs.map((d) => [d.id, mems.filter((ms) => isAssigned(asAssignee(d), units, ms.id, appts.filter((a) => a.membership_id === ms.id)))]));
   };
   const readMetaFrom = (form) => {
+    const color = ICON_COLORS.includes(form.get('iconColor')) ? form.get('iconColor') : null;
+    const emoji = cleanEmoji(form.get('iconEmoji'));
     const title = String(form.get('title') || '').trim().slice(0, 120);
     if (title.length < 2) throw new HttpError(400, 'Give the document a title');
     const category = CATEGORIES[form.get('category')] ? form.get('category') : 'other';
@@ -113,7 +126,7 @@ export async function orgDocumentsApi(ctx) {
     const positions = (parseJSON(form.get('positions'), []) || []).map(String).slice(0, 50);
     const review = String(form.get('reviewDate') || '');
     return { title, category, unitId, positions, description: String(form.get('description') || '').trim().slice(0, 600) || null,
-      mustRead: form.get('mustRead') === '1' ? 1 : 0, reviewDate: /^\d{4}-\d{2}-\d{2}$/.test(review) ? review : null };
+      mustRead: form.get('mustRead') === '1' ? 1 : 0, reviewDate: /^\d{4}-\d{2}-\d{2}$/.test(review) ? review : null, iconColor: color, iconEmoji: emoji };
   };
   const tellStaff = async (d, people, updated) => {
     if (!d.must_read && !updated) return;
@@ -130,7 +143,7 @@ export async function orgDocumentsApi(ctx) {
     const positions = await all(db, 'SELECT id, name FROM positions WHERE org_id = ? AND active = 1 ORDER BY name', orgId);
     const list = docs.map((d) => {
       const people = aud.get(d.id), done = people.filter((ms) => reads.some((r) => r.document_id === d.id && r.person_id === ms.person_id && r.version === d.version));
-      return { id: d.id, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category], description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file',
+      return { id: d.id, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category], description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file', iconColor: d.icon_color || null, iconEmoji: d.icon_emoji || null,
         size: d.size, unitId: d.unit_id, place: d.unit_id ? unitPath(units, d.unit_id) : null, positions: parseJSON(d.audience_positions, []) || [], mustRead: !!d.must_read,
         version: d.version, reviewDate: d.review_date, updatedAt: d.updated_at, audience: people.length, confirmed: done.length,
         addedBy: [d.by_given, d.by_family].filter(Boolean).join(' ') || null, audit: auditState(d),
@@ -153,9 +166,9 @@ export async function orgDocumentsApi(ctx) {
     if (!file) throw new HttpError(400, 'Choose a file to upload');
     const id = newId(), key = `org-docs/${orgId}/${id}/1-${Date.now()}`;
     await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: file.type } });
-    await run(db, `INSERT INTO org_documents (id, org_id, unit_id, title, category, description, filename, content_type, size, storage_key, audience_positions, must_read, review_date, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, orgId, meta.unitId, meta.title, meta.category, meta.description, file.name, file.type, file.f.size, key,
-      JSON.stringify(meta.positions), meta.mustRead, meta.reviewDate, person.id);
+    await run(db, `INSERT INTO org_documents (id, org_id, unit_id, title, category, description, filename, content_type, size, storage_key, audience_positions, must_read, review_date, created_by, icon_color, icon_emoji)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, orgId, meta.unitId, meta.title, meta.category, meta.description, file.name, file.type, file.f.size, key,
+      JSON.stringify(meta.positions), meta.mustRead, meta.reviewDate, person.id, meta.iconColor, meta.iconEmoji);
     await audit(db, person.id, 'document_added', 'org_document', id, { orgId, title: meta.title });
     const d = await first(db, 'SELECT * FROM org_documents WHERE id = ?', id);
     await tellStaff(d, (await audienceOf([d])).get(id), false);
@@ -192,9 +205,9 @@ export async function orgDocumentsApi(ctx) {
         version = d.version + 1; key = `org-docs/${orgId}/${d.id}/${version}-${Date.now()}`; name = file.name; type = file.type; size = file.f.size;
         await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: type } });
       }
-      await run(db, `UPDATE org_documents SET unit_id = ?, title = ?, category = ?, description = ?, audience_positions = ?, must_read = ?, review_date = ?,
+      await run(db, `UPDATE org_documents SET unit_id = ?, title = ?, category = ?, description = ?, audience_positions = ?, must_read = ?, review_date = ?, icon_color = ?, icon_emoji = ?,
         filename = ?, content_type = ?, size = ?, storage_key = ?, version = ?, updated_at = datetime('now') WHERE id = ?`,
-        meta.unitId, meta.title, meta.category, meta.description, JSON.stringify(meta.positions), meta.mustRead, meta.reviewDate, name, type, size, key, version, d.id);
+        meta.unitId, meta.title, meta.category, meta.description, JSON.stringify(meta.positions), meta.mustRead, meta.reviewDate, meta.iconColor, meta.iconEmoji, name, type, size, key, version, d.id);
       await audit(db, person.id, file ? 'document_new_version' : 'document_updated', 'org_document', d.id, { orgId, title: meta.title, version });
       if (file) {
         const nd = await first(db, 'SELECT * FROM org_documents WHERE id = ?', d.id);

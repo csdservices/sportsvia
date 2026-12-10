@@ -821,3 +821,27 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .bill-steps b { color: var(--text); }
 .bill-eg { margin-top: 14px; padding: 14px 16px; border-radius: 16px; background: rgba(200,245,90,.08); border: 1px solid rgba(200,245,90,.25); }
 .bill-eg p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.6; }
+
+/* Document icons: colour + emoji chosen by the organisation (v0.45) */
+.doc-ico { flex: none; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 24px; line-height: 1; font-weight: 800; color: #fff; letter-spacing: .02em; }
+.doc-ico.big { width: 60px; height: 60px; border-radius: 18px; font-size: 30px; }
+.doc-ico.txt { font-size: 12px; }
+.c-blue { background: linear-gradient(160deg, #5aa2ff, #2f6fe0); }
+.c-green { background: linear-gradient(160deg, #4fd18b, #1f9b5c); }
+.c-lime { background: linear-gradient(160deg, #d9ff7a, #9ee03a); color: #0b1a10; }
+.c-amber { background: linear-gradient(160deg, #ffd36b, #f0a51c); color: #2e1e00; }
+.c-orange { background: linear-gradient(160deg, #ffa66b, #ef6c22); }
+.c-red { background: linear-gradient(160deg, #ff8379, #d9362b); }
+.c-pink { background: linear-gradient(160deg, #ff8fc8, #e0479a); }
+.c-purple { background: linear-gradient(160deg, #b8a2ff, #7a55e8); }
+.c-teal { background: linear-gradient(160deg, #5fe0d0, #13a596); }
+.c-grey { background: linear-gradient(160deg, #8fa095, #5c6d62); }
+.icon-pick { display: flex; gap: 14px; align-items: flex-start; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.swatch.none { background: transparent; border: 2px dashed var(--line); }
+.swatch.on { box-shadow: 0 0 0 2px var(--bg, #06140e), 0 0 0 4px var(--text); }
+.emojis { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.emojis button { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: rgba(var(--tint), .05); font-size: 20px; cursor: pointer; padding: 0; }
+.emojis button.on { border-color: var(--ok, #c8f55a); background: rgba(200,245,90,.15); }
+.emojis input { width: 80px; min-height: 40px; }
