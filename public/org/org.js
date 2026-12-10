@@ -497,7 +497,7 @@ function drawOverview(members, approvals) {
         [docs.length && !docs.some((d2) => d2.reviewDate && d2.reviewDate <= new Date(Date.now() + 36e6).toISOString().slice(0, 10)), `Policies and documents up to date (${docs.length})`, '#/documents'],
       ].filter(([n]) => n);
       return `<div class="ov-groups">
-        <div class="ov-now">${todoHtml(now, { title: 'Needs you now', key: 'now', empty: 'Nothing needs you right now.' })}</div>
+        <div class="ov-now">${todoHtml(now, { title: 'Requires attention', key: 'now', empty: 'Nothing requires attention right now.' })}</div>
         <div class="ov-side">
           ${todoHtml(soon, { title: 'Coming up', key: 'soon', empty: 'Nothing coming up in the next 30 days.', calm: true })}
           <section class="glass panel ov-good"><h2>All good</h2>

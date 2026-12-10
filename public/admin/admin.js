@@ -488,7 +488,7 @@ async function drawToday() {
         t.queue && tile('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `oldest ${ago(t.oldest)}` : ''),
         t.requests && tile('#/requests', t.requests, 'qualification requests', 'warn'),
       ].filter(Boolean);
-      return `<h2 class="sect">Needs you now</h2>${needs.length ? `<div class="tiles">${needs.join('')}</div>`
+      return `<h2 class="sect">Requires attention</h2>${needs.length ? `<div class="tiles">${needs.join('')}</div>`
         : `<section class="glass panel cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>All caught up.</b><div class="small muted">Nothing waiting to be checked, no open notices or requests.</div></div></section>`}`; })()}
     <h2 class="sect">How checking is going</h2>
     <div class="tiles">

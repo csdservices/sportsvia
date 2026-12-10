@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.41.2 — 2026-12-11
+- Organisation overview and Control Centre Today: **Needs you now** is now **Requires attention**.
+
 ## 0.41.1 — 2026-12-11
 - The once-a-day pop-up now says **Outstanding tasks for your organisation** (or **Overdue tasks…** when something's late) instead of "Your workplace needs you".
 
