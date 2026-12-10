@@ -43,6 +43,7 @@ const I = {
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bang: '<path d="M12 7v6M12 17h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', dots: '<path d="M8 12h.01M12 12h.01M16 12h.01"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   building: '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 14h2"/>',
@@ -407,7 +408,7 @@ function confirmSheet({ title, text, ok = 'Confirm', cancel = 'Cancel', danger =
 const DATA_POINTS = [
   ['lock', 'Your passport is yours', 'What you add here is stored in your SportsVIA Passport, under your control. You choose what to upload, and you can keep using it even if you never join an organisation.'],
   ['check', 'SportsVIA checks what you upload', 'SportsVIA reviewers, helped by automated assistants, look at your documents to confirm they’re genuine and current. A person makes the final decision.'],
-  ['link', 'Organisations see only what they need', 'When you accept an invitation, that organisation can see your name, email, mobile and the qualifications its roles require or desire — nothing else in your passport. You choose whether to accept each one.'],
+  ['link', 'Organisations see only what they need', 'When you accept an invitation, that organisation can see your name, email, date of birth, mobile and the qualifications its roles require or desire — nothing else in your passport. You choose whether to accept each one.'],
   ['doc', 'Linked organisations keep records', 'Once linked, the organisation holds copies of what it reviews as part of its own records and can include them in reports, such as Blue Card checks. If you unlink, it keeps those copies for 7 years, then they expire.'],
   ['qr', 'Your Digital ID shows a summary', 'Anyone who scans your live QR code sees your name, roles and verified qualifications — not your documents.'],
 ];
@@ -548,7 +549,7 @@ function homeHeader(active) {
       <a class="avatar avatar-link" href="#/me" aria-label="My details">${faceHtml(s.person)}</a>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
       <div class="top-btns">
-        <a class="icon-btn idbtn ${active === 'id' ? 'on' : ''}" href="${active === 'id' ? '#/' : '#/id'}" aria-label="${active === 'id' ? 'Close Digital ID' : 'Digital ID'}" ${active === 'id' ? 'aria-current="page"' : ''}>${icon(active === 'id' ? 'x' : 'qr', 18, 2.2)}<span>ID</span></a>
+        <a class="icon-btn bell idbtn ${active === 'id' ? 'on' : ''}" href="${active === 'id' ? '#/' : '#/id'}" aria-label="${active === 'id' ? 'Close Digital ID' : 'Digital ID'}" ${active === 'id' ? 'aria-current="page"' : ''}>${icon(active === 'id' ? 'x' : 'qr', 22, 2)}</a>
         <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
       </div>
     </div>`;
@@ -663,21 +664,24 @@ function viewWelcome() {
   const [ig, ...ifam] = invited.split(/\s+/);
   const given = me.person.givenName || ig || '', family = me.person.familyName || ifam.join(' ');
   show(`
-    <div class="login-hero" style="margin-top:30px"><h1>Welcome</h1><p class="muted">Let’s set up your SportsVIA Passport.</p></div>
+    ${me.person.givenName && me.person.familyName && !me.person.dateOfBirth
+      ? '<div class="login-hero" style="margin-top:30px"><h1>One more thing</h1><p class="muted">Please add your date of birth. It’s needed to check your Blue Card and other Working with Children Checks.</p></div>'
+      : '<div class="login-hero" style="margin-top:30px"><h1>Welcome</h1><p class="muted">Let’s set up your SportsVIA Passport.</p></div>'}
     <form class="glass card" id="f">
       <div class="two">
         <label class="field">First name<input name="g" autocomplete="given-name" required value="${esc(given)}"></label>
         <label class="field">Last name<input name="f" autocomplete="family-name" required value="${esc(family)}"></label>
       </div>
-      <label class="field">Mobile <span class="hint">optional</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0412 345 678"></label>
-      <p class="small muted">Use the name on your Blue Card and certificates so they can be matched.</p>
+      <label class="field">Date of birth<input name="dob" type="date" required autocomplete="bday" max="${new Date(Date.now() - 10 * 365.25 * 864e5).toISOString().slice(0, 10)}" value="${esc(me.person.dateOfBirth || '')}"></label>
+      <label class="field">Mobile <span class="hint">optional</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0412 345 678" value="${esc(me.person.phone || '')}"></label>
+      <p class="small muted">Use the name on your Blue Card and certificates so they can be matched. Your date of birth is needed to check your Blue Card and other Working with Children Checks.</p>
       <button class="btn block" style="margin-top:8px">Continue</button><div id="out"></div>
     </form>`, { nav: false });
   const f = document.getElementById('f');
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     try {
-      await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: f.g.value, familyName: f.f.value, phone: f.phone.value }) });
+      await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: f.g.value, familyName: f.f.value, phone: f.phone.value, dateOfBirth: f.dob.value }) });
       await refresh(); go('#/');
     } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
@@ -1830,15 +1834,17 @@ function viewProfile() {
       <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>
         <div class="me-contact">${icon('mail', 14, 2.2)}<span>${esc(p.email)}</span></div>
         <div class="me-contact">${icon('phone', 14, 2.2)}${p.phone ? `<span>${esc(p.phone)}</span>` : '<span class="muted">No mobile added</span>'}</div>
+        <div class="me-contact">${icon('cal', 14, 2.2)}${p.dateOfBirth ? `<span>Born ${esc(fmt(p.dateOfBirth))}</span>` : '<span class="muted">No date of birth</span>'}</div>
         <div class="role-badges" id="myroles">${myRoleBadges([])}</div></div>
       <button class="link-btn me-edit" id="editname" aria-label="Edit your details">Edit</button></section>
     <form class="glass card" id="namef" hidden>
       <h2>Edit your details</h2>
       <div class="two"><label class="field">First name<input name="g" required autocomplete="given-name" value="${esc(p.givenName)}"></label>
       <label class="field">Last name<input name="f" required autocomplete="family-name" value="${esc(p.familyName)}"></label></div>
+      <label class="field">Date of birth<input name="dob" type="date" required autocomplete="bday" max="${new Date(Date.now() - 10 * 365.25 * 864e5).toISOString().slice(0, 10)}" value="${esc(p.dateOfBirth || '')}"></label>
       <label class="field">Mobile <span class="hint">optional</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0412 345 678" value="${esc(p.phone || '')}"></label>
       <div class="field"><span>Email <span class="hint">used to sign in</span></span><div class="readonly-val">${esc(p.email)}</div></div>
-      <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your mobile number so they can contact you.</p>
+      <p class="small muted">Use the name on your Blue Card and certificates. Organisations you’re linked to can see your date of birth (to check your Working with Children Check) and your mobile number.</p>
       <div class="two"><button type="button" class="btn ghost" id="cancelname">Cancel</button><button class="btn">Save</button></div><div id="nameout"></div>
     </form>
     ${p.isAdmin || p.adminStep ? `<div class="label me-label">SportsVIA staff</div>
@@ -1898,7 +1904,7 @@ function viewProfile() {
   document.getElementById('cancelname').onclick = () => { nf.hidden = true; document.getElementById('details').hidden = false; };
   nf.onsubmit = async (ev) => {
     ev.preventDefault();
-    try { await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: nf.g.value, familyName: nf.f.value, phone: nf.phone.value }) }); await refresh(); toast('Details saved'); render(); }
+    try { await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: nf.g.value, familyName: nf.f.value, phone: nf.phone.value, dateOfBirth: nf.dob.value }) }); await refresh(); toast('Details saved'); render(); }
     catch (e) { document.getElementById('nameout').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
   api('/my-organisations').then((o) => {

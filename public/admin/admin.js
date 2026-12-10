@@ -199,6 +199,7 @@ function reviewHtml(r) {
     <button type="button" class="link qback">${svg('back', 16)} All submissions</button>
     <div class="qhead"><div class="grow"><div class="qname">${esc(name)}</div>
         <div class="meta">${esc([r.public_id, r.email].filter(Boolean).join(' · '))}</div>
+        <div class="meta"><b>Born ${r.date_of_birth ? esc(r.date_of_birth.split('-').reverse().join('/')) : 'not given'}</b> · check it matches the card</div>
         <div class="meta">${r.orgs.length ? esc(r.orgs.join(', ')) : 'Not in an organisation yet'}</div></div>
       <div class="qwhen"><div class="small muted">Submitted</div><b>${esc(when(r.created_at).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</b><div class="small muted">${ago(r.created_at)} ago</div></div></div>
     <div class="qqual"><h2>${esc(r.qual_name)}</h2>

@@ -31,7 +31,7 @@ async function signIn(email, given, family, { notice = true } = {}) {
   const v = await call(u.pathname + u.search);
   assert.equal(v.status, 302);
   const cookie = v.headers.get('set-cookie').split(';')[0];
-  if (given) await post('/api/profile', cookie, { givenName: given, familyName: family });
+  if (given) await post('/api/profile', cookie, { givenName: given, familyName: family, dateOfBirth: '1995-04-12' });
   if (notice) assert.equal((await post('/api/data-notice', cookie, {})).status, 200);
   return cookie;
 }
@@ -68,7 +68,13 @@ test('no session -> 401', async () => {
 
 // ---------------------------------------------------------------- free passport
 test('a free user has a passport, no organisation and no compliance verdict', async () => {
-  await post('/api/profile', sam, { givenName: 'Sam', familyName: 'Taylor' });
+  // Date of birth is required, and has to be a real, sensible date
+  assert.equal((await post('/api/profile', sam, { givenName: 'Sam', familyName: 'Taylor' })).status, 400);
+  assert.equal((await get('/api/me', sam)).person.needsProfile, true);
+  assert.equal((await post('/api/profile', sam, { givenName: 'Sam', familyName: 'Taylor', dateOfBirth: '2030-01-01' })).status, 400);
+  assert.equal((await post('/api/profile', sam, { givenName: 'Sam', familyName: 'Taylor', dateOfBirth: '31/01/1990' })).status, 400);
+  assert.equal((await post('/api/profile', sam, { givenName: 'Sam', familyName: 'Taylor', dateOfBirth: '1990-01-31' })).status, 200);
+  assert.equal((await get('/api/me', sam)).person.dateOfBirth, '1990-01-31');
   await post('/api/data-notice', sam, {});
   const me = await get('/api/me', sam);
   assert.equal(me.overall, null);

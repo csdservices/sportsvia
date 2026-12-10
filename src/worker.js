@@ -151,7 +151,7 @@ async function api(request, env, url) {
     }
     const data = {
       exported_at: new Date().toISOString(), note: 'Everything SportsVIA holds about you, as at this time. Documents are in the documents folder.',
-      you: { name: `${person.given_name} ${person.family_name}`.trim(), email: person.email, phone: person.phone || null, sportsvia_id: person.public_id, created_at: person.created_at, data_notice_agreed: person.data_notice_at },
+      you: { name: `${person.given_name} ${person.family_name}`.trim(), email: person.email, phone: person.phone || null, date_of_birth: person.date_of_birth || null, sportsvia_id: person.public_id, created_at: person.created_at, data_notice_agreed: person.data_notice_at },
       qualifications: records.map((r) => ({ ...r, decisions_by_organisations: approvals.filter((a) => a.record_id === r.id).map(({ record_id, ...x }) => x) })),
       organisations: memberships, roles: appointments, notifications: notes, activity,
     };
@@ -183,7 +183,7 @@ async function api(request, env, url) {
     const closedEmail = `closed-${person.id}@closed.sportsvia.invalid`;
     if (person.photo_key) await env.DOCS.delete(person.photo_key).catch(() => {});
     await db.batch([
-      db.prepare(`UPDATE people SET email = ?, phone = NULL, totp_secret = NULL, totp_enabled_at = NULL, recovery_codes = NULL, email_reminders = 0, is_platform_admin = 0, photo_key = NULL, closed_at = datetime('now') WHERE id = ?`).bind(closedEmail, person.id),
+      db.prepare(`UPDATE people SET email = ?, phone = NULL, totp_secret = NULL, totp_enabled_at = NULL, recovery_codes = NULL, email_reminders = 0, is_platform_admin = 0, photo_key = NULL, date_of_birth = NULL, closed_at = datetime('now') WHERE id = ?`).bind(closedEmail, person.id),
       db.prepare('DELETE FROM notifications WHERE person_id = ?').bind(person.id),
       db.prepare('DELETE FROM ai_reads WHERE person_id = ?').bind(person.id),
       db.prepare('DELETE FROM org_users WHERE person_id = ?').bind(person.id),
@@ -255,7 +255,12 @@ async function api(request, env, url) {
       phone = normalisePhone(body.phone);
       if (phone === false) throw new HttpError(400, 'Please check your phone number, e.g. 0412 345 678');
     }
-    await run(db, 'UPDATE people SET given_name = ?, family_name = ?, phone = ? WHERE id = ?', given, family, phone, person.id);
+    // Date of birth: required (Blue Cards and other Working with Children Checks are checked against it)
+    let dob = person.date_of_birth ?? null;
+    if (body.dateOfBirth !== undefined) dob = checkDob(body.dateOfBirth);
+    if (!dob) throw new HttpError(400, 'Please enter your date of birth');
+    await run(db, 'UPDATE people SET given_name = ?, family_name = ?, phone = ?, date_of_birth = ? WHERE id = ?', given, family, phone, dob, person.id);
+    if (dob !== person.date_of_birth) await audit(db, person.id, 'date_of_birth_changed', 'person', person.id, null);
     return json({ ok: true });
   }
 
@@ -556,7 +561,7 @@ async function api(request, env, url) {
       await audit(db, person.id, 'support_person_viewed', 'person', pe.id, {});
       const rawOf = Object.fromEntries(raw.map((r) => [r.id, r]));
       return json({
-        person: { id: pe.id, publicId: pe.public_id, email: pe.email, name: `${pe.given_name} ${pe.family_name}`.trim(), phone: pe.phone || null, joined: pe.created_at, closed: pe.closed_at || null, isAdmin: !!pe.is_platform_admin, emailReminders: !!pe.email_reminders, dataNoticeAt: pe.data_notice_at || null },
+        person: { id: pe.id, publicId: pe.public_id, email: pe.email, name: `${pe.given_name} ${pe.family_name}`.trim(), phone: pe.phone || null, dateOfBirth: pe.date_of_birth || null, joined: pe.created_at, closed: pe.closed_at || null, isAdmin: !!pe.is_platform_admin, emailReminders: !!pe.email_reminders, dataNoticeAt: pe.data_notice_at || null },
         overall: summary.overall, organisations: summary.organisations, invitations: summary.invitations,
         records: summary.records.map((r) => ({ ...r, submittedAt: rawOf[r.id]?.created_at, reviewedAt: rawOf[r.id]?.reviewed_at, reviewNote: rawOf[r.id]?.review_note,
           reviewedBy: rawOf[r.id]?.rv_given ? `${rawOf[r.id].rv_given} ${rawOf[r.id].rv_family}`.trim() : null, documents: docs.filter((d) => d.record_id === r.id) })),
@@ -751,7 +756,7 @@ async function api(request, env, url) {
         person: { name: `${r.given_name} ${r.family_name}`.trim(), email: r.email }, card: cards.find((c) => c.person_id === r.person_id) || null })));
     }
     if (p === '/admin/queue' && m === 'GET') {
-      const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, p.public_id, t.name AS qual_name, t.evidence, t.evidence_documents, t.allows_provisional, t.wwcc_state,
+      const rows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, p.public_id, p.date_of_birth, t.name AS qual_name, t.evidence, t.evidence_documents, t.allows_provisional, t.wwcc_state,
           t.approved_providers, t.expiry_rule
         FROM qualification_records r JOIN people p ON p.id = r.person_id JOIN qualification_types t ON t.id = r.qual_type_id
         WHERE r.status = 'submitted' ORDER BY r.created_at`);
@@ -921,6 +926,15 @@ const trialCapMessage = () => `The free trial covers up to ${TRIAL_MEMBER_CAP} p
 
 // After signing in, go back to the sign-up pages if that's where they came from (never anywhere else)
 // Where to go after signing in: the sign-up pages, or an equipment QR code
+// A date of birth: a real date, at least 10 and under 100 years ago
+function checkDob(v) {
+  const d = String(v || '').trim();
+  if (!d) return null;
+  if (!isDate(d)) throw new HttpError(400, 'Please check your date of birth');
+  const age = (Date.now() - Date.parse(d + 'T00:00:00Z')) / (365.25 * 864e5);
+  if (age < 10 || age >= 100) throw new HttpError(400, 'Please check your date of birth');
+  return d;
+}
 const safeNext = (v) => (typeof v === 'string' && (/^\/start\/[\w\-/#?=&.%]*$/.test(v) || /^\/#\/q\/[A-Za-z0-9_-]{8,64}$/.test(v)) && !v.includes('//') ? v : null);
 
 async function requestLogin(request, env, url) {
@@ -1369,14 +1383,14 @@ async function orgApi(request, env, person, orgId, p) {
   // Everyone in the organisation (or the admin's part) with their compliance for each role
   const buildMembersList = async () => {
     const inScope = await scopeSet();
-    const mems = (await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id, pe.phone FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
+    const mems = (await all(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id, pe.phone, pe.date_of_birth FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
       WHERE m.org_id = ? AND m.status IN ('invited','active') ORDER BY pe.family_name, m.email`, orgId)).filter((x) => !inScope || inScope.has(x.id));
     const catalogue = await loadCatalogue(db);
     const positionNames = Object.fromEntries((await all(db, 'SELECT id, name FROM positions WHERE org_id = ?', orgId)).map((x) => [x.id, x.name]));
     const bulk = await loadPeopleBulk(db, mems.filter((x) => x.status === 'active').map((x) => x.person_id), today);
     const out = [];
     for (const mem of mems) {
-      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: (mem.person_id ? `${mem.given_name || ''} ${mem.family_name || ''}`.trim() : '') || mem.invited_name || null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null, since: mem.responded_at || null, invitedAt: mem.invited_at || null, inspections: mem.inspections_enabled !== 0 };
+      const base = { membershipId: mem.id, status: mem.status, email: mem.email, name: (mem.person_id ? `${mem.given_name || ''} ${mem.family_name || ''}`.trim() : '') || mem.invited_name || null, publicId: mem.public_id, phone: mem.status === 'active' ? mem.phone : null, dateOfBirth: mem.status === 'active' ? mem.date_of_birth || null : null, since: mem.responded_at || null, invitedAt: mem.invited_at || null, inspections: mem.inspections_enabled !== 0 };
       if (mem.status !== 'active') {
         out.push({ ...base, invitedTo: proposals(mem).map((x) => ({ positionName: positionNames[x.positionId] || x.positionId, unitId: x.unitId, place: x.unitId ? unitPath(units, x.unitId) : null })) });
         continue;

@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.44.0 — 2026-12-11
+- **Date of birth is now required** in staff details, because Blue Cards and other Working with Children Checks are checked against it. New people enter it when setting up their passport; everyone else is asked once ("One more thing") next time they open the app. It can be changed on Me → Edit (changes are audited).
+- Shown to: organisations the person is linked to (member page), SportsVIA checkers in the verification queue ("check it matches the card"), and filled in on the **ACT staff list** for Access Canberra.
+- The **ID** button is now a round button the same size as the bell (QR icon; × when the Digital ID is open).
+- The line under the orb now wraps onto a second line instead of being cut off.
+- Privacy notice updated (version 2), so everyone is asked to agree again; Privacy Policy updated 11 December 2026. Closing an account removes the date of birth. Migration 0037.
+
 ## 0.43.0 — 2026-12-11
 - Passport home: the **My status / Organisation / Digital ID** switch is gone. **Digital ID** is now a round **ID** button next to notifications (tap again, or ×, to close). **Organisation** moved to the bottom bar (Home · Organisation · + · Me) with its waiting count, for anyone linked to an organisation.
 - The orb is **amber, "Compliant · Needs updating"** when you're only compliant because something was accepted provisionally (e.g. a Blue Card application), with "Compliant for now: add your actual card once it arrives" underneath.

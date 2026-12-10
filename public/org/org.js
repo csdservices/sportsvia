@@ -1421,7 +1421,7 @@ function drawWwcc(w) {
       ${past.length ? `<details class="sub-details"><summary>Ended or removed (${past.length})</summary><ul class="olist">${past.map((e) => exRow(e, true)).join('')}</ul></details>` : ''}
     </section>
     ${w.act.length ? `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">ACT staff list</h2><button class="btn sm ghost" id="actcsv">${svg('down', 14, 2.6)} Download for Access Canberra</button></div>
-      <p class="muted small" style="margin-top:0">Access Canberra asks organisations for their staff’s names, dates of birth, WWVP registration numbers and expiry dates. SportsVIA doesn’t hold dates of birth, so add them to the file before sending it.</p>
+      <p class="muted small" style="margin-top:0">Access Canberra asks organisations for their staff’s names, dates of birth, WWVP registration numbers and expiry dates. Dates of birth come from each person’s passport.</p>
       <ul class="olist">${w.act.map((a) => `<li><div class="orow"><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${a.registration ? `WWVP ${esc(a.registration)}${a.expiry ? ` · expires ${dmy(a.expiry)}` : ''}${a.checked ? '' : ' · being checked'}` : 'No WWVP registration added yet'}</div></div></div></li>`).join('')}</ul></section>` : ''}
     ${doneList.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0)})</summary><ul class="olist">${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div></div>
       ${canManage() ? `<button class="link small" data-undo="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}">Undo</button>` : ''}</div></li>`).join('')).join('')}</ul></details></section>` : ''}
@@ -1933,7 +1933,7 @@ function drawPerson(m, ap) {
       <span class="oavatar big">${esc(initialsOf(m.name))}</span>
       <div class="grow"><h1>${esc(m.name || m.email)}</h1>
         <div class="meta">${esc([m.publicId, m.since ? `member since ${dmy(m.since)}` : ''].filter(Boolean).join(' · '))}</div>
-        <div class="pcontact"><a href="mailto:${esc(m.email)}">${esc(m.email)}</a>${m.phone ? `<a href="tel:${esc(m.phone.replace(/\s/g, ''))}">${esc(m.phone)}</a>` : ''}</div></div>
+        <div class="pcontact"><a href="mailto:${esc(m.email)}">${esc(m.email)}</a>${m.phone ? `<a href="tel:${esc(m.phone.replace(/\s/g, ''))}">${esc(m.phone)}</a>` : ''}${m.dateOfBirth ? `<span>Born ${dmy(m.dateOfBirth)}</span>` : ''}</div></div>
       <div class="pstatus">${orbLabel(...memberPill(m))}</div>
     </section>
     ${canManage() ? `<div class="pactions">

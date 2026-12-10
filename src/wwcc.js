@@ -38,7 +38,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
   const appts = await all(db, `SELECT a.id, a.membership_id, a.person_id, a.unit_id, a.start_date, a.end_date, m.status AS mstatus,
       COALESCE(u.effective_state, o.address_state) AS state,
       (SELECT group_concat(pr.rule, ' ') FROM position_requirements pr WHERE pr.position_id = a.position_id AND pr.level = 'mandatory') AS reqs,
-      p.given_name, p.family_name, p.email
+      p.given_name, p.family_name, p.email, p.date_of_birth
     FROM appointments a JOIN memberships m ON m.id = a.membership_id JOIN people p ON p.id = a.person_id
     JOIN organisations o ON o.id = a.org_id LEFT JOIN org_units u ON u.id = a.unit_id
     WHERE a.org_id = ? AND (a.end_date IS NULL OR a.end_date > ?)`, orgId, since);
@@ -98,7 +98,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
       ORDER BY COALESCE(expiry_date, '') DESC`, ...actPeople) : [];
   const act = actPeople.map((pid) => {
     const a = mine.find((x) => x.person_id === pid), r = actRecs.find((x) => x.person_id === pid);
-    return { name: nameOf(a), email: a.email, registration: r?.licence_number || null, expiry: r?.expiry_date || null, checked: r?.status === 'verified' };
+    return { name: nameOf(a), email: a.email, dateOfBirth: a.date_of_birth || null, registration: r?.licence_number || null, expiry: r?.expiry_date || null, checked: r?.status === 'verified' };
   }).sort((x, y) => x.name.localeCompare(y.name));
 
   const dueCount = people.reduce((n, p) => n + p.due.length, 0), overdue = people.reduce((n, p) => n + p.due.filter((d) => d.overdue).length, 0);
@@ -177,7 +177,7 @@ export async function orgWwccApi(ctx) {
     const { act } = await wwccOverview(db, { orgId, scope, today });
     const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
     const rows = [['Name', 'Date of birth', 'WWVP registration number', 'Expiry', 'Email', 'Checked by SportsVIA'],
-      ...act.map((a) => [a.name, '', a.registration || 'Not added yet', a.expiry || '', a.email, a.checked ? 'Yes' : 'No'])];
+      ...act.map((a) => [a.name, a.dateOfBirth ? a.dateOfBirth.split('-').reverse().join('/') : 'Not added yet', a.registration || 'Not added yet', a.expiry || '', a.email, a.checked ? 'Yes' : 'No'])];
     await audit(db, person.id, 'wwcc_act_list', 'organisation', orgId, { people: act.length });
     return new Response('﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), { headers: {
       'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store',

@@ -787,9 +787,9 @@ body.syncing::before { content: ''; position: fixed; top: 0; left: 0; right: 0; 
 
 /* v0.43 Home: Digital ID button next to the bell; Organisation in the bottom bar */
 .home-top .top-btns { margin-left: auto; display: flex; gap: 10px; align-items: center; }
-.home-top .idbtn { width: auto; height: 38px; padding: 0 14px 0 11px; border-radius: 19px; gap: 6px; font-weight: 800; font-size: 14px; color: var(--text); display: inline-flex; align-items: center; }
 .home-top .idbtn.on { background: var(--ok); color: var(--ok-ink); border-color: transparent; }
-.home-top .idbtn svg { width: 18px; height: 18px; }
+/* The line under the orb wraps (up to two lines) rather than being cut off */
+.orb-caption { white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; max-width: 340px; margin-left: auto; margin-right: auto; }
 nav.tabbar.four { padding: 0 8px; gap: 4px; }
 nav.tabbar.four a.tab { flex-direction: column; gap: 2px; height: 54px; border-radius: 20px; font-size: 11.5px; position: relative; min-width: 0; }
 nav.tabbar.four a.tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
