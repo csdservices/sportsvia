@@ -845,3 +845,18 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .emojis button { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: rgba(var(--tint), .05); font-size: 20px; cursor: pointer; padding: 0; }
 .emojis button.on { border-color: var(--ok, #c8f55a); background: rgba(200,245,90,.15); }
 .emojis input { width: 80px; min-height: 40px; }
+.cl-hint { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+
+/* v0.46 Structure: one Add button, clearer admin rows, actions in Options */
+.struct-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap; }
+.struct-head .btn { flex: none; }
+.team-row { gap: 12px; align-items: center; padding: 6px 0; }
+.tm-av { flex: none; width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; font-weight: 800; font-size: 15px; background: rgba(var(--tint), .1); color: var(--text); }
+.tm-who { display: flex; flex-direction: column; min-width: 0; }
+.tm-who b { font-size: 14.5px; }
+.tm-who .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-you { font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: rgba(200,245,90,.16); color: var(--ok-text, #c8f55a); margin-left: 4px; vertical-align: 1px; }
+.team-row .tag { flex: none; font-size: 11px; font-weight: 800; letter-spacing: .02em; padding: 3px 9px; border-radius: 999px; background: rgba(var(--tint), .08); color: var(--muted); }
+.unit-actions .chip { min-height: 40px; }
+.unit-actions .ghost-chip { margin-left: auto; }
+.pick-list .orow { width: 100%; text-align: left; }

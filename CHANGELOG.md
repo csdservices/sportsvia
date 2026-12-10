@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.46.0 — 2026-12-11
+- **Checklists**: organisations can push a flow of tasks to staff, like an **Opening** or **Closing** checklist. Inspections → **+ Checklist**, with ready-made Opening, Closing, Pool opening and Shift handover lists. They use everything equipment checks have: chosen days, due-by time and reminders, assigning to roles, places or people, QR codes, working offline, history and the inspection log.
+  - New step type **Task to tick off**: staff tap **Done**, or **Couldn’t do it** and say why. A task not done is flagged to the organisation with the reason (no separate note needed). Checklists can mix in readings, yes/no, photos and written answers.
+  - Passport: checklists have their own section on the Organisation tab with a **Start** button, and show in Up next by name. Migration 0039.
+- **Structure page tidied**: one **+ Add** button (choose site, sport or club), a shorter intro with the Setup guide link, admins shown as name over email with their role as a small tag, and each card's rename/archive moved into **Options**.
+
 ## 0.45.0 — 2026-12-11
 - **Document icons**: organisations can give each document a **colour** (10 to choose from) and an **emoji** (quick picks, or type your own), so staff can tell documents apart at a glance. Shown in the passport (Organisation tab, documents list, reader) and the portal's document list. Documents without one keep the file type badge. Migration 0038.
 - **Equipment checks** on the Organisation tab are now clear full-width rows: photo (or a status-coloured icon), name, place, status, and a **Check** button when one is due.

@@ -314,3 +314,21 @@ test('a check done with no signal keeps the time it was done and counts in that 
   assert.ok(row1.synced_at, 'marked as sent later');
   assert.equal(row1.submitted_at.slice(0, 16), taken.toISOString().slice(0, 16).replace('T', ' '));
 });
+
+test('checklists: a flow of tasks pushed to staff; a task not done is flagged with its reason', async () => {
+  const r = await post(`/api/org/${orgId}/equipment`, owner, { kind: 'checklist', name: 'Opening checklist', frequency: 'daily', positions: ['lg'],
+    questions: [{ kind: 'task', text: 'Unlock the doors' }, { kind: 'task', text: 'Lights on' }, { kind: 'text', text: 'Handover notes' }] });
+  assert.equal(r.status, 201);
+  const id = (await r.json()).id;
+  const mine = (await get('/api/me', staff)).checks.find((c) => c.id === id);
+  assert.equal(mine.kind, 'checklist', 'staff see it as a checklist');
+  const qs = (await get(`/api/me/checks/${id}`, staff)).questions;
+  const send = (answers, note) => { const f = new FormData(); f.set('answers', JSON.stringify(answers)); if (note) f.set('note', note); return call(`/api/me/checks/${id}`, { cookie: staff, method: 'POST', form: f }); };
+  assert.equal((await send({ [qs[0].id]: 'done' })).status, 400, 'every task must be ticked off');
+  const ok = await send({ [qs[0].id]: 'done', [qs[1].id]: { notDone: true, why: 'Power out in the foyer' } });
+  assert.equal(ok.status, 201, 'the reason is enough; no separate note needed');
+  const insp = row('SELECT flags, answers FROM inspections WHERE id = ?', (await ok.json()).id);
+  assert.equal(insp.flags, 1);
+  assert.match(insp.answers, /Not done: Power out in the foyer/);
+  assert.equal((await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id).kind, 'checklist');
+});

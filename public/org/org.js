@@ -804,9 +804,21 @@ function documentForm(x = null) {
 // ------------------------------------------------------------ Site inspections
 const EQ_STATUS = { out: ['bad', 'Out of service'], problem: ['bad', 'Problem found'], overdue: ['bad', 'Overdue'], missed: ['warn', 'Missed last time'], due: ['none', 'Due'], off: ['none', 'No check today'], done: ['ok', 'Checked'] };
 const FREQ = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']];
-const Q_KINDS = [['yesno', 'Yes / No'], ['number', 'Reading'], ['choice', 'Choice'], ['photo', 'Photo'], ['date', 'Expiry date'], ['text', 'Written answer']];
+const Q_KINDS = [['task', 'Task to tick off'], ['yesno', 'Yes / No'], ['number', 'Reading'], ['choice', 'Choice'], ['photo', 'Photo'], ['date', 'Expiry date'], ['text', 'Written answer']];
 const yn = (text, good = 'yes') => ({ kind: 'yesno', text, good });
 // Ready-made checklists. Adjust them to your equipment, the manufacturer's instructions and local guidelines.
+const tk = (text) => ({ kind: 'task', text });
+// Ready-made checklists of tasks (opening, closing …). Adjust them to your venue.
+const CHECKLIST_TEMPLATES = [
+  { id: 'open', name: 'Opening checklist', frequency: 'daily', dueTime: '06:00', questions: [tk('Turn off the alarm and unlock the doors'), tk('Lights, air conditioning and music on'), tk('Walk through the facility: anything damaged or unsafe?'),
+    tk('Check the first aid kit and defibrillator are in place'), tk('Set up reception: till, EFTPOS and phones on'), tk('Bathrooms clean and stocked'), { kind: 'text', text: 'Anything to hand over to the next shift?' }] },
+  { id: 'close', name: 'Closing checklist', frequency: 'daily', dueTime: '21:00', questions: [tk('Check every area is clear of people, including change rooms'), tk('Equipment packed away and stored safely'), tk('Bins emptied'),
+    tk('Till counted and takings secured'), tk('Lights, air conditioning and music off'), tk('Doors and windows locked'), tk('Alarm set'), { kind: 'text', text: 'Anything the opening shift needs to know?' }] },
+  { id: 'poolopen', name: 'Pool opening', frequency: 'daily', dueTime: '05:30', questions: [tk('Walk the pool deck: clear of hazards and slip risks'), tk('Rescue equipment in place (tubes, spinal board, first aid)'),
+    { kind: 'number', text: 'Free chlorine', unit: 'mg/L', min: 1, max: 3 }, { kind: 'number', text: 'pH', unit: '', min: 7.2, max: 7.8 }, yn('Is the water clear enough to see the bottom at the deep end?'),
+    tk('Lane ropes and signage set up for the first session'), tk('Lifeguard roster checked and first shift on deck')] },
+  { id: 'handover', name: 'Shift handover', frequency: 'daily', questions: [tk('Incidents or first aid this shift logged'), tk('Equipment problems reported'), tk('Next shift briefed'), { kind: 'text', text: 'Notes for the next shift' }] },
+];
 const TEMPLATES = [
   { id: 'aed', name: 'Defibrillator (AED)', frequency: 'daily', questions: [yn('Is the status indicator showing ready (green / OK)?'), yn('Is the AED in its cabinet or bag, easy to reach and signposted?'),
     { kind: 'date', text: 'Electrode pads expiry date', warnDays: 30 }, { kind: 'date', text: 'Battery expiry date', warnDays: 30 }, yn('Are spare pads (adult and child) with it?'), yn('Is the rescue kit there (razor, scissors, gloves, face shield)?')] },
@@ -860,21 +872,25 @@ function drawInspections() {
         <small class="eq-last">${e.last ? `Last checked ${ago(e.last.at)} by ${esc(e.last.by)}` : 'Not checked yet'}</small></span></button>`; };
   const order = { out: 0, problem: 1, overdue: 2, missed: 3, due: 4, done: 5, off: 6 };
   main.innerHTML = `
-    <div class="page-head insp-head"><div><h1>Inspections</h1><div class="muted small">Equipment your staff check, and what they found.</div></div>
+    <div class="page-head insp-head"><div><h1>Inspections</h1><div class="muted small">Checklists and equipment your staff work through, and what they found.</div></div>
       <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} Inspection log</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} Print QR codes</button>` : ''}
-      ${canManage() ? `<button class="btn" id="addeq">${svg('plus', 16, 2.6)} Add equipment</button>` : ''}</div></div>
+      ${canManage() ? `<button class="btn ghost" id="addcl">${svg('plus', 16, 2.6)} Checklist</button><button class="btn" id="addeq">${svg('plus', 16, 2.6)} Equipment</button>` : ''}</div></div>
     ${eqs.length ? `<div class="tiles insp-tiles">
       ${[[done + ' of ' + eqs.length, 'Checked this period', 'ok'], [eqs.filter((e) => e.status === 'out' || e.status === 'problem' || e.openFlagId).length, 'With a problem or out of service', eqs.some((e) => e.status === 'out' || e.openFlagId) ? 'bad' : 'none'],
         [counts.overdue + counts.missed, 'Overdue or missed', counts.overdue + counts.missed ? 'warn' : 'none'], [counts.due, 'Still due', 'none']].map(([v, l, t]) => `<div class="glass tile t-${t}"><div class="n">${v}</div><div class="l">${l}</div></div>`).join('')}</div>` : ''}
     ${d.problems.length ? `<section class="glass panel insp-problems"><div class="todo-head"><h2>Problems to fix</h2></div><ul class="olist">${d.problems.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb('bad', 30)}
       <div class="grow"><div class="title">${esc(x.equipmentName)}${eqs.find((e) => e.id === x.equipmentId)?.status === 'out' ? ' <span class="eq-out-pill">Out of service</span>' : ''}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.note ? ` · “${esc(x.note)}”` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
-    ${eqs.length ? `<h2 class="sect">Equipment</h2><div class="eq-grid">${[...eqs].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map(card).join('')}</div>`
+    ${(() => { const sorted = [...eqs].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)), cls = sorted.filter((e) => e.kind === 'checklist');
+      return cls.length ? `<h2 class="sect">Checklists</h2><div class="eq-grid">${cls.map(card).join('')}</div>` : canManage() && eqs.length ? `<section class="glass panel cl-hint"><div class="grow"><b>Checklists</b><div class="small muted">Push a flow of tasks to staff, like an opening or closing checklist, on the days you choose.</div></div><button class="btn ghost sm" id="addcl2">${svg('plus', 14, 2.6)} Add a checklist</button></section>` : ''; })()}
+    ${eqs.some((e) => e.kind !== 'checklist') ? `<h2 class="sect">Equipment</h2><div class="eq-grid">${[...eqs].filter((e) => e.kind !== 'checklist').sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map(card).join('')}</div>`
+      : eqs.length ? ''
       : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Set up your first piece of equipment</h2>
         <p class="muted">Start from a ready-made checklist (defibrillator, first aid kit, pool water test and more), add a photo and choose how often it’s checked. The staff responsible see it in their SportsVIA Passport, can scan its QR code to start, and anything wrong is flagged to you straight away.</p>
-        ${canManage() ? `<button class="btn" id="addeq2">${svg('plus', 16, 2.6)} Add equipment</button>` : ''}</section>`}
+        ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="addeq2">${svg('plus', 16, 2.6)} Add equipment</button><button class="btn ghost" id="addcl3">${svg('plus', 16, 2.6)} Add a checklist</button></div>` : ''}</section>`}
     ${d.recent.length ? `<h2 class="sect">Recent inspections</h2><section class="glass panel"><ul class="olist">${d.recent.slice(0, 15).map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">
       ${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 26)}<div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ''}${x.scanned ? ' · scanned' : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}`;
   for (const id of ['addeq', 'addeq2']) { const b = document.getElementById(id); if (b) b.onclick = () => equipmentForm(); }
+  for (const id of ['addcl', 'addcl2', 'addcl3']) { const b = document.getElementById(id); if (b) b.onclick = () => equipmentForm(null, 'checklist'); }
   document.getElementById('logpdf')?.addEventListener('click', () => logForm());
   document.getElementById('qrall')?.addEventListener('click', () => printQr(eqs));
   for (const b of main.querySelectorAll('[data-eq]')) b.onclick = () => equipmentSheet(b.dataset.eq);
@@ -1014,20 +1030,20 @@ async function inspectionSheet(id) {
     flash('Marked as fixed'); fresh(); if (location.hash.includes('?i=')) history.replaceState(null, '', '#/inspections'); render();
   });
 }
-function equipmentForm(e = null) {
-  const d = cache.equipment;
+function equipmentForm(e = null, kind = e?.kind || 'equipment') {
+  const d = cache.equipment, cl = kind === 'checklist', TPL = cl ? CHECKLIST_TEMPLATES : TEMPLATES;
   const copyQs = (list) => list.map((q, i) => ({ id: q.id || 'n' + Date.now() + i, ...q, options: q.options ? [...q.options] : undefined, bad: q.bad ? [...q.bad] : undefined }));
   let qs = e ? copyQs(e.questions) : [];
-  let photo = null, freq = e?.frequency || 'weekly';
-  const dr = modal(`<div class="meta">${e ? 'Edit equipment' : 'New equipment'}</div><h2>${e ? esc(e.name) : 'Add equipment'}</h2>
+  let photo = null, freq = e?.frequency || (cl ? 'daily' : 'weekly');
+  const dr = modal(`<div class="meta">${cl ? (e ? 'Edit checklist' : 'New checklist') : e ? 'Edit equipment' : 'New equipment'}</div><h2>${e ? esc(e.name) : cl ? 'Add a checklist' : 'Add equipment'}</h2>
     <form id="eqf" class="eq-form">
-      ${e ? '' : `<div class="field"><span>Start from a ready-made checklist</span><div class="tpl-grid">${TEMPLATES.map((t) => `<button type="button" class="tpl" data-tpl="${t.id}">${esc(t.name)}<small>${t.questions.length} questions · ${t.frequency}</small></button>`).join('')}<button type="button" class="tpl" data-tpl="">Blank<small>Write your own</small></button></div>
-        <div class="small muted" style="margin-top:6px">Adjust any checklist to your equipment, the manufacturer’s instructions and your local guidelines.</div></div>`}
-      <div class="eq-photo-pick"><span class="eq-photo big" id="eqprev">${e?.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="">` : svg('camera', 28, 1.8)}</span>
-        <div><b>Photo</b><div class="small muted">So staff know exactly what to check.</div><label class="btn ghost sm" style="margin-top:8px;cursor:pointer">${e?.photoUrl ? 'Change photo' : 'Add a photo'}<input type="file" id="eqfile" accept="image/*" hidden></label></div></div>
-      <label class="field">Name<input name="name" required maxlength="100" value="${esc(e?.name || '')}" placeholder="e.g. Defibrillator, Main pool water, Spinal board"></label>
+      ${e ? '' : `<div class="field"><span>Start from a ready-made checklist</span><div class="tpl-grid">${TPL.map((t) => `<button type="button" class="tpl" data-tpl="${t.id}">${esc(t.name)}<small>${t.questions.length} ${cl ? 'tasks' : 'questions'} · ${t.frequency}</small></button>`).join('')}<button type="button" class="tpl" data-tpl="">Blank<small>Write your own</small></button></div>
+        <div class="small muted" style="margin-top:6px">${cl ? 'Adjust any checklist to your venue and how you work.' : 'Adjust any checklist to your equipment, the manufacturer’s instructions and your local guidelines.'}</div></div>`}
+      ${cl ? '' : `<div class="eq-photo-pick"><span class="eq-photo big" id="eqprev">${e?.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="">` : svg('camera', 28, 1.8)}</span>
+        <div><b>Photo</b><div class="small muted">So staff know exactly what to check.</div><label class="btn ghost sm" style="margin-top:8px;cursor:pointer">${e?.photoUrl ? 'Change photo' : 'Add a photo'}<input type="file" id="eqfile" accept="image/*" hidden></label></div></div>`}
+      <label class="field">Name<input name="name" required maxlength="100" value="${esc(e?.name || '')}" placeholder="${cl ? 'e.g. Opening checklist, Closing checklist' : 'e.g. Defibrillator, Main pool water, Spinal board'}"></label>
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(e ? e.unitId : currentOrg().unitId)}</select></label>` : ''}
-      <label class="field">Where exactly (optional)<input name="location" maxlength="120" value="${esc(e?.location || '')}" placeholder="e.g. First aid room, beside the door"></label>
+      <label class="field">${cl ? 'Where (optional)' : 'Where exactly (optional)'}<input name="location" maxlength="120" value="${esc(e?.location || '')}" placeholder="${cl ? 'e.g. Front desk' : 'e.g. First aid room, beside the door'}"></label>
       <div class="field"><span>How often</span><div class="seg-theme" role="group" id="freqs">${FREQ.map(([v, l]) => `<button type="button" data-f="${v}" class="${freq === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div id="dailywrap" ${freq === 'daily' ? '' : 'hidden'}>
         <div class="field"><span>Which days</span><div class="day-pick" role="group" aria-label="Which days">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((l, i) => `<button type="button" data-day="${i + 1}" class="${!e?.days || e.days.includes(i + 1) ? 'on' : ''}" aria-pressed="${!e?.days || e.days.includes(i + 1)}">${l}</button>`).join('')}</div>
@@ -1035,14 +1051,14 @@ function equipmentForm(e = null) {
         <label class="field">Due by (optional)<input type="time" name="dueTime" value="${esc(e?.dueTime || '')}" step="900">
           <small class="muted">Leave empty for any time that day. If you set a time, staff are reminded 30 minutes before, and you’re told if it isn’t done by then.</small></label>
       </div>
-      <div class="field"><span>Who checks it</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, people, or leave both empty for everyone with a role at this place.</div>
+      <div class="field"><span>${cl ? 'Who does it' : 'Who checks it'}</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, people, or leave both empty for everyone with a role at this place.</div>
         ${d.positions.length ? `<div class="chips">${d.positions.map((p) => `<label class="chip"><input type="checkbox" name="pos" value="${esc(p.id)}" ${e?.positions.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>` : ''}
         <details class="eq-people" ${e?.people.length ? 'open' : ''}><summary>Choose people${e?.people.length ? ` (${e.people.length})` : ''}</summary>
           <div class="chips">${d.people.map((p) => `<label class="chip"><input type="checkbox" name="ppl" value="${esc(p.membershipId)}" ${e?.people.includes(p.membershipId) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('') || '<span class="muted small">Nobody linked yet</span>'}</div></details></div>
-      <div class="field"><span>Checklist</span><div class="small muted" style="margin:-2px 0 6px">Answers that aren’t right (a No, a reading outside the safe range, a flagged choice, an expired date) flag the inspection to you.</div>
+      <div class="field"><span>${cl ? 'Tasks, in order' : 'Checklist'}</span><div class="small muted" style="margin:-2px 0 6px">${cl ? 'Staff work through the tasks in order and tick each one off. Anything marked not done (with a reason), or an answer that isn’t right, is flagged to you.' : 'Answers that aren’t right (a No, a reading outside the safe range, a flagged choice, an expired date) flag the inspection to you.'}</div>
         <ol class="eq-qedit" id="qlist"></ol>
-        <div class="add-q"><select id="addkind" aria-label="Type of question">${Q_KINDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button type="button" class="btn ghost sm" id="addq">${svg('plus', 14, 2.6)} Add question</button></div></div>
-      <button class="btn block" type="submit">${e ? 'Save changes' : 'Add equipment'}</button>
+        <div class="add-q"><select id="addkind" aria-label="Type of question">${Q_KINDS.filter(([v]) => cl || v !== 'task').map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button type="button" class="btn ghost sm" id="addq">${svg('plus', 14, 2.6)} ${cl ? 'Add' : 'Add question'}</button></div></div>
+      <button class="btn block" type="submit">${e ? 'Save changes' : cl ? 'Add checklist' : 'Add equipment'}</button>
     </form>`, { wide: true });
   const setFreq = (f) => { freq = f; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x.dataset.f === f); dr.querySelector('#dailywrap').hidden = f !== 'daily'; };
   for (const b of dr.querySelectorAll('[data-day]')) b.onclick = () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); };
@@ -1079,10 +1095,10 @@ function equipmentForm(e = null) {
   };
   drawQs();
   for (const b of dr.querySelectorAll('[data-tpl]')) b.onclick = () => {
-    const t = TEMPLATES.find((x) => x.id === b.dataset.tpl);
+    const t = TPL.find((x) => x.id === b.dataset.tpl);
     for (const y of dr.querySelectorAll('[data-tpl]')) y.classList.toggle('on', y === b);
     qs = t ? copyQs(t.questions) : [];
-    if (t) { const nm = dr.querySelector('[name=name]'); if (!nm.value) nm.value = t.name; setFreq(t.frequency); }
+    if (t) { const nm = dr.querySelector('[name=name]'); if (!nm.value) nm.value = t.name; setFreq(t.frequency); if (t.dueTime) dr.querySelector('[name=dueTime]').value = t.dueTime; }
     drawQs();
   };
   dr.querySelector('#addq').onclick = () => {
@@ -1090,14 +1106,14 @@ function equipmentForm(e = null) {
     qs.push({ id: 'n' + Date.now(), kind, text: '', ...(kind === 'yesno' ? { good: 'yes' } : kind === 'number' ? { min: null, max: null, unit: '' } : kind === 'choice' ? { options: [], bad: [] } : kind === 'date' ? { warnDays: 30 } : {}) });
     drawQs(); qlist.lastElementChild.querySelector('.qtext').focus();
   };
-  dr.querySelector('#eqfile').onchange = async (ev) => {
+  if (dr.querySelector('#eqfile')) dr.querySelector('#eqfile').onchange = async (ev) => {
     const f = ev.target.files[0]; if (!f) return;
     try { photo = await jpegFrom(f); dr.querySelector('#eqprev').innerHTML = `<img src="${URL.createObjectURL(photo)}" alt="">`; } catch (err) { flash(err.message, 'bad'); }
   };
   dr.querySelector('#eqf').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target, btn = f.querySelector('[type=submit]');
-    const body = { id: e?.id, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '', days: freq === 'daily' ? chosenDays() : null,
+    const body = { id: e?.id, kind, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '', days: freq === 'daily' ? chosenDays() : null,
       positions: [...f.querySelectorAll('[name=pos]:checked')].map((x) => x.value), people: [...f.querySelectorAll('[name=ppl]:checked')].map((x) => x.value), questions: qs.filter((q) => q.text.trim()) };
     if (freq === 'daily' && !body.days.length) { flash('Choose at least one day for the check', 'bad'); return; }
     btn.disabled = true;
@@ -2796,8 +2812,8 @@ function compChip(u) {
 }
 function teamList(team, manage) {
   if (!team.length) return '<div class="meta">No admins here yet</div>';
-  return team.map((t) => `<div class="team-row"><span class="tag">${esc(ROLE_NAME[t.role].toUpperCase())}</span><span class="grow">${esc(t.name || t.email)}${t.name ? `<span class="meta"> · ${esc(t.email)}</span>` : ''}</span>
-    ${t.personId === cache.units?.me ? '<span class="meta">You</span>' : manage && t.role !== 'owner' ? `<button class="link" data-rmteam="${esc(t.personId)}" data-name="${esc(t.name || t.email)}">Remove</button>` : ''}</div>`).join('');
+  return team.map((t) => `<div class="team-row"><span class="tm-av">${esc(((t.name || t.email || '?').trim()[0] || '?').toUpperCase())}</span><span class="grow tm-who"><b>${esc(t.name || t.email)}${t.personId === cache.units?.me ? ' <span class="tm-you">You</span>' : ''}</b>${t.name ? `<span class="meta">${esc(t.email)}</span>` : ''}</span><span class="tag">${esc(ROLE_NAME[t.role])}</span>
+    ${t.personId === cache.units?.me ? '' : manage && t.role !== 'owner' ? `<button class="link" data-rmteam="${esc(t.personId)}" data-name="${esc(t.name || t.email)}">Remove</button>` : ''}</div>`).join('');
 }
 function drawStructure(tree) {
   const manage = canManage();
@@ -2812,10 +2828,9 @@ function drawStructure(tree) {
           <div class="meta">${u.address ? esc(fmtAddress(u.address)) : ''}${u.state ? `${u.address ? ' · ' : ''}<span class="st">${esc(u.state)}</span>${u.stateFrom === 'above' ? ' (from the part above)' : u.stateFrom === 'organisation' ? ' (from your organisation’s address)' : ''}` : '<span class="st warn">No state yet: add an address</span>'}</div></div>${compChip(u)}</div>
         <div class="unit-team">${teamList(u.team, manage)}</div>
         ${manage ? `<div class="unit-actions">
+          <button class="chip" data-addteam="${esc(u.id)}">+ Admin</button>
           ${canAddHere ? CHILD_KINDS[u.kind].map((k) => `<button class="chip" data-add="${k}" data-parent="${esc(u.id)}">+ ${KIND[k]}</button>`).join('') : ''}
-          <button class="chip" data-addteam="${esc(u.id)}">+ Admin or approver</button>
-          <button class="chip" data-rename="${esc(u.id)}">Edit name and address</button>
-          ${u.id !== tree.myUnitId ? `<button class="chip" data-archive="${esc(u.id)}" data-name="${esc(u.name)}">Archive</button>` : ''}
+          <button class="chip ghost-chip" data-more="${esc(u.id)}" aria-label="More options for ${esc(u.name)}">Options</button>
         </div>` : ''}
       </div>
       ${kids.map((c) => card(c, depth + 1)).join('')}
@@ -2823,23 +2838,41 @@ function drawStructure(tree) {
   };
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head"><h1>Structure</h1>${isOrgAdmin() ? `<div class="row-btns" style="margin:0"><a class="btn ghost" href="#/setup">Setup guide</a>${['site', 'sport', 'club'].map((k) => `<button class="btn ${k === 'site' ? '' : 'ghost'}" data-add="${k}" data-parent="">+ ${KIND[k]}</button>`).join('')}</div>` : ''}</div>
+    <div class="page-head struct-head"><h1>Structure</h1>${isOrgAdmin() ? `<button class="btn" id="addunit">${svg('plus', 16, 2.6)} Add</button><span hidden>${['site', 'sport', 'club'].map((k) => `<button class="btn ${k === 'site' ? '' : 'ghost'}" data-add="${k}" data-parent="">+ ${KIND[k]}</button>`).join('')}</div>` : ''}</div>
     <p class="small muted" style="margin:-6px 0 14px">${tree.orgLevel
-      ? 'Set up your sites, sports and clubs, and choose who looks after each one. Admins only see the people with roles in their part, and can invite, approve and report for them. Roles and staff training are set for the whole organisation.'
+      ? `Your sites, sports and clubs, and who looks after each. Admins only see the people with roles in their part. <a href="#/setup">Setup guide</a>`
       : `You look after ${esc(currentOrg().scopeName)}. You can add sports or clubs inside it and choose who helps you run it.`}</p>
     ${tree.orgLevel && !tree.orgState ? `<div class="glass summary" style="margin-bottom:14px"><div class="grow"><div class="big">Add your organisation’s address</div>
       <div class="small muted">Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Sites, sports and clubs can have their own.</div></div>${isOrgAdmin() ? '<button class="btn" id="orgaddr2">Add address</button>' : ''}</div>` : ''}
     ${tree.whole ? `<div class="glass unit-card whole">
       <div class="unit-top"><span class="kind org">ORGANISATION</span><div class="grow"><div class="title" style="font-size:16px">${esc(currentOrg().name)}</div>
-        <div class="meta">${tree.orgAddress ? `${esc(fmtAddress(tree.orgAddress))} · <span class="st">${esc(tree.orgState || '')}</span>` : '<span class="st warn">No address yet</span>'} · Organisation admins see everything</div></div>${compChip(tree.whole)}</div>
+        <div class="meta">${tree.orgAddress ? `${esc(fmtAddress(tree.orgAddress))} · <span class="st">${esc(tree.orgState || '')}</span>` : '<span class="st warn">No address yet</span>'}</div><div class="meta">Admins here see everything</div></div>${compChip(tree.whole)}</div>
       <div class="unit-team">${teamList(tree.whole.team, isOrgAdmin())}</div>
-      ${isOrgAdmin() ? `<div class="unit-actions"><button class="chip" data-addteam="">+ Organisation admin or approver</button><button class="chip" id="orgaddr">${tree.orgAddress ? 'Edit address' : '+ Address'}</button></div>` : ''}
+      ${isOrgAdmin() ? `<div class="unit-actions"><button class="chip" data-addteam="">+ Admin</button><button class="chip" id="orgaddr">${tree.orgAddress ? 'Edit address' : '+ Address'}</button></div>` : ''}
     </div>` : ''}
     <div class="tree">${roots.sort(byKind).map((u) => card(u, tree.orgLevel ? 0 : 0)).join('') || (tree.orgLevel ? `<div class="glass soon-card"><h2 style="margin-top:0">No sites, sports or clubs yet</h2><p class="muted">If your organisation runs everything in one place, you don’t need any. Add them when you want different people to look after different parts.</p></div>` : '')}</div>
     ${archived.length ? `<details class="glass panel" style="margin-top:14px"><summary class="title" style="cursor:pointer">Archived (${archived.length})</summary>
       <ul class="olist">${archived.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow">${esc(u.path)}</div>${manage ? `<button class="link" data-restore="${esc(u.id)}">Restore</button>` : ''}</li>`).join('')}</ul></details>` : ''}`;
   const reload = (msg) => { fresh(); flash(msg); render(); };
   for (const b of main.querySelectorAll('[data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
+  // One Add button: choose a site, sport or club
+  document.getElementById('addunit')?.addEventListener('click', () => {
+    const dr = modal(`<div class="meta">Structure</div><h2>Add a part</h2><ul class="olist pick-list">${['site', 'sport', 'club'].map((k) => `<li><button type="button" class="orow" data-pick="${k}"><span class="kind ${k}">${KIND[k].toUpperCase()}</span><div class="grow"><div class="title">${KIND[k]}</div><div class="meta">${esc(KIND_HELP[k])}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul>`);
+    for (const b of dr.querySelectorAll('[data-pick]')) b.onclick = () => { unitForm(b.dataset.pick, null, tree, reload); };
+  });
+  // Options for a part: rename, address, archive
+  for (const b of main.querySelectorAll('[data-more]')) b.onclick = () => {
+    const u = tree.units.find((x) => x.id === b.dataset.more);
+    const dr = modal(`<div class="meta">${KIND[u.kind]}</div><h2>${esc(u.name)}</h2><ul class="olist pick-list">
+      <li><button type="button" class="orow" data-o="rename"><div class="grow"><div class="title">Edit name and address</div></div><span class="org-status-go">›</span></button></li>
+      ${u.id !== tree.myUnitId ? `<li><button type="button" class="orow" data-o="archive"><div class="grow"><div class="title bad-text">Archive</div><div class="meta">Hide it from new roles. You can restore it later.</div></div><span class="org-status-go">›</span></button></li>` : ''}</ul>`);
+    dr.querySelector('[data-o=rename]').onclick = () => unitForm(u.kind, u.parentId, tree, reload, u);
+    dr.querySelector('[data-o=archive]')?.addEventListener('click', async () => {
+      closeDrawer(true);
+      if (!(await confirmBox(`Archive ${u.name}?`, 'It won’t be offered as a place for new roles. You can restore it later. Anything inside it must be archived first, and no one can hold a role there.', 'Archive', true))) return;
+      try { await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(u.id)}/archive`, { method: 'POST', body: '{}' }); reload('Archived'); } catch (err) { flash(err.message, 'bad'); }
+    });
+  };
   for (const b of main.querySelectorAll('[data-addteam]')) b.onclick = () => teamForm(b.dataset.addteam || null, tree, reload);
   for (const b of main.querySelectorAll('[data-rename]')) b.onclick = () => { const u = tree.units.find((x) => x.id === b.dataset.rename); unitForm(u.kind, u.parentId, tree, reload, u); };
   for (const id of ['orgaddr', 'orgaddr2']) document.getElementById(id)?.addEventListener('click', () => orgAddressForm(tree.orgAddress, reload));

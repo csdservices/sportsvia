@@ -17,7 +17,7 @@ import { qrSVG } from '../public/qr.js';
 import { escapeHtml } from './util.js';
 
 export const FREQUENCIES = ['daily', 'weekly', 'monthly'];
-const KINDS = ['yesno', 'number', 'choice', 'photo', 'date', 'text'];
+const KINDS = ['task', 'yesno', 'number', 'choice', 'photo', 'date', 'text'];
 const MAX_PHOTO = 2 * 1024 * 1024;
 
 // ---------------------------------------------------------------- periods and times (Brisbane)
@@ -91,6 +91,12 @@ const fmtNum = (n) => String(Math.round(n * 1000) / 1000);
 export const rangeWord = (q) => (q.min !== null && q.max !== null ? `${fmtNum(q.min)}–${fmtNum(q.max)}` : q.min !== null ? `at least ${fmtNum(q.min)}` : q.max !== null ? `no more than ${fmtNum(q.max)}` : '') + (q.unit && (q.min !== null || q.max !== null) ? ` ${q.unit}` : '');
 // Check one answer against its question: { a, ok, why }
 function judge(q, raw, today) {
+  // A task in a checklist: done, or not done (which is reported like a problem, with the reason)
+  if (q.kind === 'task') {
+    if (raw === 'done') return { a: 'done', ok: true, why: null };
+    if (raw && typeof raw === 'object' && raw.notDone) { const why = String(raw.why || '').trim().slice(0, 300); return { a: 'not_done', ok: false, why: why ? `Not done: ${why}` : 'Not done' }; }
+    throw new HttpError(400, `Please tick off: ${q.text}`);
+  }
   if (q.kind === 'yesno') {
     if (raw !== 'yes' && raw !== 'no') throw new HttpError(400, `Please answer: ${q.text}`);
     return { a: raw, ok: raw === q.good, why: raw === q.good ? null : `Answered ${raw === 'yes' ? 'Yes' : 'No'}` };
@@ -167,7 +173,7 @@ export async function checksFor(db, personId, day = todayBrisbane(), now = brisb
   return mine.map((e) => {
     const d = done.find((x) => x.equipment_id === e.id && x.period === periodKey(e.frequency, day));
     const org = mems.find((m) => m.org_id === e.org_id);
-    return { id: e.id, orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null,
+    return { id: e.id, kind: e.kind || 'equipment', orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null,
       frequency: e.frequency, dueTime: e.frequency === 'daily' ? e.due_time : null, due: checkDay(e, day) ? dueLabel(e.frequency, e.due_time) : 'Not needed today', overdue: isOverdue(e, d, now), dayOff: !checkDay(e, day),
       questionCount: (parseJSON(e.questions, []) || []).length, photoUrl: photoUrlMe(e), outOfService: outOfService(e),
       done: d ? { at: d.submitted_at, by: d.person_id === personId ? 'You' : personName(d), flags: d.flags } : null };
@@ -228,7 +234,9 @@ export async function personChecksApi(request, env, person, p) {
     });
     const flags = answers.filter((a) => !a.ok).length;
     const note = String(form.get('note') || '').trim().slice(0, 1000) || null;
-    if (flags && !note) throw new HttpError(400, 'Please say what’s wrong, so it can be fixed');
+    // Tasks marked not done carry their own reason; anything else that's wrong needs a note
+    const unexplained = answers.filter((a) => !a.ok && !(a.kind === 'task' && a.why && a.why !== 'Not done')).length;
+    if (unexplained && !note) throw new HttpError(400, 'Please say what’s wrong, so it can be fixed');
     const extra = photoFrom('file');
     const photoKey = extra ? `inspections/${e.org_id}/${id}.jpg` : null;
     if (extra) uploads.push([photoKey, extra]);
@@ -296,7 +304,7 @@ export async function orgInspectionsApi(ctx) {
       const openFlag = mine.find((i) => i.equipment_id === e.id && i.flags > 0 && !i.resolved_at);
       const existedLastPeriod = e.frequency === 'daily' ? brisbaneDay(e.created_at) <= prevKey : brisbaneDay(e.created_at) < periodStart(e.frequency, day);
       const status = e.out_of_service_at ? 'out' : openFlag ? 'problem' : isOverdue(e, cur, now) ? 'overdue' : cur ? 'done' : existedLastPeriod && !prev ? 'missed' : dayOff ? 'off' : 'due';
-      return { id: e.id, name: e.name, unitId: e.unit_id, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, frequency: e.frequency,
+      return { id: e.id, kind: e.kind || 'equipment', name: e.name, unitId: e.unit_id, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, frequency: e.frequency,
         frequencyWord: freqWord(e), days: e.frequency === 'daily' && e.days ? [...e.days].map(Number) : null, dueTime: e.due_time, due: dueLabel(e.frequency, e.due_time), questions: parseJSON(e.questions, []) || [],
         positions: parseJSON(e.assign_positions, []) || [], people: parseJSON(e.assign_people, []) || [], photoUrl: photoUrlOrg(orgId, e), status, checked: !!cur,
         outOfService: outOfService(e), hasQr: !!e.qr_token,
@@ -329,6 +337,7 @@ export async function orgInspectionsApi(ctx) {
       if (!set.length) throw new HttpError(400, 'Choose at least one day for the check');
       days = set.length === 7 ? null : set.join('');
     }
+    const kind = b.kind === 'checklist' ? 'checklist' : 'equipment';
     if (b.id) {
       const e = await getEq(b.id);
       await run(db, `UPDATE equipment SET name = ?, unit_id = ?, location = ?, frequency = ?, due_time = ?, days = ?, questions = ?, assign_positions = ?, assign_people = ?, updated_at = datetime('now') WHERE id = ?`,
@@ -337,9 +346,9 @@ export async function orgInspectionsApi(ctx) {
       return json({ id: e.id });
     }
     const id = newId();
-    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, frequency, due_time, days, questions, assign_positions, assign_people, created_by, qr_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, orgId, unitId, name, location, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12));
-    await audit(db, person.id, 'equipment_added', 'equipment', id, { orgId, name });
+    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, frequency, due_time, days, questions, assign_positions, assign_people, created_by, qr_token, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, orgId, unitId, name, location, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12), kind);
+    await audit(db, person.id, kind === 'checklist' ? 'checklist_added' : 'equipment_added', 'equipment', id, { orgId, name });
     return json({ id }, 201);
   }
 
@@ -380,7 +389,7 @@ export async function orgInspectionsApi(ctx) {
     }
     const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
     const pdf = await buildInspectionLog({ org, scopeName: ctx.scopeUnitId ? unitPath(units, ctx.scopeUnitId) : null, generatedBy: personName(person), from, to,
-      equipment: eqs.map((e) => ({ id: e.id, name: e.name, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, frequency: e.frequency,
+      equipment: eqs.map((e) => ({ id: e.id, kind: e.kind || 'equipment', name: e.name, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, frequency: e.frequency,
         frequencyWord: freqWord(e), dueTime: e.due_time ? timeWord(e.due_time) : null, outOfService: outOfService(e), removed: !!e.archived_at })),
       inspections, missed });
     await audit(db, person.id, 'inspection_log', 'organisation', orgId, { from, to, equipment: eqs.length });

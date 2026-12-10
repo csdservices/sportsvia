@@ -44,6 +44,7 @@ const I = {
   check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bang: '<path d="M12 7v6M12 17h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', dots: '<path d="M8 12h.01M12 12h.01M16 12h.01"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   building: '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 14h2"/>',
@@ -946,11 +947,11 @@ function viewChecks() {
   const savedHere = list.filter((c) => queuedIds.has(c.id));
   const due = list.filter(checkPending).sort((a, b) => b.overdue - a.overdue), done = list.filter((c) => c.done && !c.outOfService), out = list.filter((c) => c.outOfService);
   const item = (c) => `<li><a class="row check-row ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
-    <span class="check-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 22)}</span>
+    <span class="check-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon(c.kind === 'checklist' ? 'list' : 'clip', 22)}</span>
     <div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">${esc([c.place, c.location].filter(Boolean).join(' · ') || c.orgName)}</div>
       <div class="meta">${c.outOfService ? '<b class="late">Out of service: don’t use it</b>' : c.done ? `${c.done.flags ? '⚠︎ Problem reported' : 'Checked'} by ${esc(c.done.by)}` : c.overdue ? `<b class="late">Overdue · ${esc(c.due.replace(' today', ''))}</b>` : `<b class="due">${esc(c.due)}</b> · ${c.questionCount} question${c.questionCount === 1 ? '' : 's'}`}</div></div>${icon('chev', 18)}</a></li>`;
   show(`
-    ${topbar('Equipment checks')}
+    ${topbar(list.some((c) => c.kind === 'checklist') ? 'Checklists and checks' : 'Equipment checks')}
     ${queuedNote()}
     ${savedHere.length ? `<section class="glass card"><h2>Saved on your phone</h2><ul class="list">${savedHere.map((c) => `<li class="row check-row"><span class="check-thumb">${icon('clock', 20)}</span><div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">Done · waiting for signal to send</div></div></li>`).join('')}</ul></section>` : ''}
     <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone. Tip: scan the QR code on the equipment to go straight to its check.</p>
@@ -984,7 +985,7 @@ function viewMyOrg() {
   const [st, sl] = !roles.length ? ['none', 'No role yet'] : notOk ? ['bad', `Not compliant for ${notOk === roles.length ? (roles.length === 1 ? 'your role' : 'your roles') : `${notOk} of ${roles.length} roles`}`] : roles.every((r) => r.status === 'starting') ? ['info', 'Starting soon'] : ['ok', 'Compliant for every role'];
   const checkState = (c) => (c.outOfService ? ['bad', 'Out of service'] : c.done ? [c.done.flags ? 'warn' : 'ok', c.done.flags ? 'Problem reported' : 'Done'] : c.overdue ? ['bad', 'Overdue'] : ['warn', c.due]);
   const upNext = [
-    ...due.map((c) => ({ href: `#/check/${c.id}`, ic: 'clip', tone: c.overdue ? 'bad' : 'warn', t: `Check ${c.name}`, m: c.overdue ? `Overdue · ${c.due.replace(' today', '')}` : c.due })),
+    ...due.map((c) => ({ href: `#/check/${c.id}`, ic: c.kind === 'checklist' ? 'list' : 'clip', tone: c.overdue ? 'bad' : 'warn', t: c.kind === 'checklist' ? c.name : `Check ${c.name}`, m: c.overdue ? `Overdue · ${c.due.replace(' today', '')}` : c.due })),
     ...toRead.map((d) => ({ href: `#/doc/${d.id}`, ic: 'doc', tone: 'warn', t: `Read ${d.title}`, m: `${d.categoryWord} · confirm you’ve read it` })),
   ];
   const tiles = [...checks].sort((a, b) => (checkPending(b) - checkPending(a)) || (b.overdue - a.overdue) || a.name.localeCompare(b.name));
@@ -1004,11 +1005,11 @@ function viewMyOrg() {
       ${upNext.length ? `<ul class="up-next">${upNext.map((x) => `<li><a class="un-row t-${x.tone}" href="${x.href}"><span class="un-ic">${icon(x.ic, 20)}</span><div class="grow"><div class="title">${esc(x.t)}</div><div class="meta">${esc(x.m)}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul>`
         : `<div class="all-done">${dot('ok')}<span>Nothing waiting. You’re up to date with ${esc(org.orgName)}.</span></div>`}
     </section>
-    ${checks.length ? `<section class="glass card"><div class="org-sect-h"><h2>Equipment checks</h2><a class="more-link" href="#/checks">All ${icon('chev', 14)}</a></div>
-      <ul class="eq-list">${tiles.slice(0, 6).map((c) => { const [t, l] = checkState(c); return `<li><a class="eq-row t-${t} ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
-        <span class="eq-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 24, 2)}</span>
-        <span class="grow eq-txt"><span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || 'Equipment check')}</span>${pill(t, l)}</span>
-        ${['warn', 'bad'].includes(t) && !c.outOfService ? '<span class="eq-go">Check</span>' : icon('chev', 18)}</a></li>`; }).join('')}</ul></section>` : ''}
+    ${[['Checklists', tiles.filter((c) => c.kind === 'checklist')], ['Equipment checks', tiles.filter((c) => c.kind !== 'checklist')]].filter(([, list]) => list.length).map(([title, list]) => `<section class="glass card"><div class="org-sect-h"><h2>${title}</h2><a class="more-link" href="#/checks">All ${icon('chev', 14)}</a></div>
+      <ul class="eq-list">${list.slice(0, 6).map((c) => { const [t, l] = checkState(c); return `<li><a class="eq-row t-${t} ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
+        <span class="eq-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon(c.kind === 'checklist' ? 'list' : 'clip', 24, 2)}</span>
+        <span class="grow eq-txt"><span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || (c.kind === 'checklist' ? `${c.questionCount} tasks` : 'Equipment check'))}</span>${pill(t, l)}</span>
+        ${['warn', 'bad'].includes(t) && !c.outOfService ? `<span class="eq-go">${c.kind === 'checklist' ? 'Start' : 'Check'}</span>` : icon('chev', 18)}</a></li>`; }).join('')}</ul></section>`).join('')}
     ${docs.length ? `<section class="glass card"><div class="org-sect-h"><h2>Policies and documents</h2><a class="more-link" href="#/docs">All ${icon('chev', 14)}</a></div>
       <ul class="list">${docsSorted.slice(0, 6).map((d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${docIcon(d)}<div class="grow"><div class="title">${esc(d.title)}</div>
         <div class="meta">${esc(d.categoryWord)}${d.place ? ` · ${esc(d.place)}` : ''}</div></div>${docToRead(d) ? pill('warn', 'To read') : d.readAt ? pill('ok', 'Read') : icon('chev', 18)}</a></li>`).join('')}</ul></section>` : ''}
@@ -1189,21 +1190,24 @@ async function viewCheck(id) {
   let c;
   try { c = await api('/me/checks/' + encodeURIComponent(cid)); } catch (e) {
     const msg = e instanceof TypeError ? 'No signal, and this check hasn’t been saved on your phone yet. Open the app once with signal and your checks are saved for next time.' : e.message;
-    return show(`${topbar('Equipment check', '#/checks')}<div class="error">${esc(msg)}</div>`);
+    return show(`${topbar('Check', '#/checks')}<div class="error">${esc(msg)}</div>`);
   }
   const answers = {}, photos = {};
   let extra = null;
   // Is this answer a problem? (the same rules the server applies)
   const wrong = (q, a) => {
     if (a === undefined || a === '' || a === null) return false;
+    if (q.kind === 'task') return typeof a === 'object';
     if (q.kind === 'yesno') return a !== q.good;
     if (q.kind === 'number') { const v = Number(a); return (q.min != null && v < q.min) || (q.max != null && v > q.max); }
     if (q.kind === 'choice') return (q.bad || []).includes(a);
     if (q.kind === 'date') return a <= addDays(c.today, q.warnDays ?? 30);
     return false;
   };
-  const flagWord = (q, a) => (q.kind === 'number' ? (q.min != null && Number(a) < q.min ? `Below the safe range (${rangeText(q)})` : `Above the safe range (${rangeText(q)})`) : q.kind === 'date' ? (a < c.today ? 'Expired' : `Expires within ${q.warnDays ?? 30} days`) : 'Not right');
+  const flagWord = (q, a) => (q.kind === 'task' ? 'Not done' : q.kind === 'number' ? (q.min != null && Number(a) < q.min ? `Below the safe range (${rangeText(q)})` : `Above the safe range (${rangeText(q)})`) : q.kind === 'date' ? (a < c.today ? 'Expired' : `Expires within ${q.warnDays ?? 30} days`) : 'Not right');
   const input = (q) => ({
+    task: `<div class="task-q"><button type="button" class="task-done" data-a="done">${icon('check', 22, 3)} Done</button><button type="button" class="task-skip" data-skip="1">Couldn’t do it</button></div>
+      <textarea class="task-why" rows="2" maxlength="300" placeholder="Why not? (required)" hidden></textarea>`,
     yesno: `<div class="yn"><button type="button" data-a="yes">${icon('check', 22, 3)} Yes</button><button type="button" data-a="no">${icon('x', 22, 3)} No</button></div>`,
     number: `<div class="reading"><input type="number" inputmode="decimal" step="any" placeholder="Reading"><span>${esc(q.unit || '')}</span></div>${rangeText(q) ? `<div class="q-hint">Safe range: ${esc(rangeText(q))}</div>` : ''}`,
     choice: `<div class="choices">${(q.options || []).map((o) => `<button type="button" data-a="${esc(o)}">${esc(o)}</button>`).join('')}</div>`,
@@ -1227,11 +1231,11 @@ async function viewCheck(id) {
         <label class="check-line oos-line" id="ooswrap" hidden><input type="checkbox" id="oos"> Take it out of service until it’s fixed <small>Others will see a warning not to use it.</small></label>
         <div class="photo-add"><span class="check-thumb" id="pprev">${icon('camera', 22)}</span><div class="grow"><b>Photo</b><div class="meta">Optional. Useful if something’s wrong.</div></div>
           <label class="btn ghost small-btn">Add<input type="file" accept="image/*" capture="environment" id="pfile" hidden></label></div></section>
-      <div class="check-bar"><div class="check-prog"><b id="cprog">0 of ${c.questions.length}</b> answered<span class="cbar"><i id="cbar"></i></span></div>
+      <div class="check-bar"><div class="check-prog"><b id="cprog">0 of ${c.questions.length}</b> ${c.kind === 'checklist' ? 'done' : 'answered'}<span class="cbar"><i id="cbar"></i></span></div>
         <button class="btn" type="submit">Submit</button></div>
     </form>`, { nav: false });
   const form = document.getElementById('cf'), noteLabel = document.getElementById('notelabel');
-  const isDone = (q) => (q.kind === 'photo' ? !!photos[q.id] : q.kind === 'text' ? true : answers[q.id] !== undefined && answers[q.id] !== '');
+  const isDone = (q) => (q.kind === 'photo' ? !!photos[q.id] : q.kind === 'text' ? true : q.kind === 'task' ? answers[q.id] === 'done' || !!(answers[q.id] && answers[q.id].why) : answers[q.id] !== undefined && answers[q.id] !== '');
   const progress = () => {
     const n = c.questions.filter(isDone).length;
     document.getElementById('cprog').textContent = `${n} of ${c.questions.length}`;
@@ -1247,7 +1251,7 @@ async function viewCheck(id) {
   };
   const update = () => {
     progress();
-    const bad = c.questions.filter((q) => wrong(q, answers[q.id])).length;
+    const bad = c.questions.filter((q) => q.kind !== 'task' && wrong(q, answers[q.id])).length;
     noteLabel.textContent = bad ? 'What’s wrong? (required)' : 'Anything to add? (optional)';
     document.getElementById('notewrap').classList.toggle('need', !!bad);
     document.getElementById('ooswrap').hidden = !bad || !!c.outOfService;
@@ -1264,7 +1268,12 @@ async function viewCheck(id) {
     for (const b of sec.querySelectorAll('[data-a]')) b.onclick = () => { for (const x of sec.querySelectorAll('[data-a]')) x.classList.toggle('on', x === b); set(b.dataset.a); if (!wrong(q, b.dataset.a)) next(sec); };
     const n = sec.querySelector('.reading input'); if (n) n.oninput = () => set(n.value === '' ? undefined : n.value);
     const d = sec.querySelector('.q-date'); if (d) d.onchange = () => set(d.value || undefined);
-    const t = sec.querySelector('textarea'); if (t) t.oninput = () => { answers[q.id] = t.value; };
+    const t = sec.querySelector('textarea:not(.task-why)'); if (t) t.oninput = () => { answers[q.id] = t.value; };
+    // A task that couldn't be done: say why (that's flagged to the organisation)
+    const skip = sec.querySelector('[data-skip]'), why = sec.querySelector('.task-why');
+    if (skip) skip.onclick = () => { for (const x of sec.querySelectorAll('[data-a],[data-skip]')) x.classList.toggle('on', x === skip); why.hidden = false; why.focus(); set({ notDone: true, why: why.value.trim() }); };
+    if (why) why.oninput = () => { answers[q.id] = { notDone: true, why: why.value.trim() }; progress(); };
+    if (skip) for (const b of sec.querySelectorAll('[data-a]')) b.addEventListener('click', () => { skip.classList.remove('on'); why.hidden = true; });
     const f = sec.querySelector('.photo-q input');
     if (f) f.onchange = async () => {
       const file = f.files[0]; if (!file) return;
@@ -1279,8 +1288,8 @@ async function viewCheck(id) {
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const missing = c.questions.find((q) => (q.kind === 'photo' ? !photos[q.id] : q.kind !== 'text' && (answers[q.id] === undefined || answers[q.id] === '')));
-    if (missing) { toast(missing.kind === 'photo' ? 'Please take the photo' : 'Please answer every question', 'bad'); form.querySelector(`[data-q="${missing.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    const missing = c.questions.find((q) => (q.kind === 'photo' ? !photos[q.id] : q.kind === 'task' ? !isDone(q) : q.kind !== 'text' && (answers[q.id] === undefined || answers[q.id] === '')));
+    if (missing) { toast(missing.kind === 'photo' ? 'Please take the photo' : missing.kind === 'task' ? (answers[missing.id] ? 'Please say why it couldn’t be done' : 'Please tick off every task') : 'Please answer every question', 'bad'); form.querySelector(`[data-q="${missing.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const fd = new FormData(); fd.set('answers', JSON.stringify(answers)); fd.set('note', form.note.value);
     if (scanned) fd.set('scanned', '1');
     if (document.getElementById('oos').checked && !document.getElementById('ooswrap').hidden) fd.set('outOfService', '1');
