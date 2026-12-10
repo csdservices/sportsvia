@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.49.0 — 2026-12-11
+- **Grow through staff**: people using the passport without an organisation see a **Share your passport with your workplace** card on Me, and once a short pop-up explaining how sharing works (get linked by your organisation; not on SportsVIA yet? send them our link, free 14-day trial). **Share SportsVIA with them** opens the phone's share sheet with a ready-made message and the website link (or copies it).
+- **Referrals**: the shared link carries the person's SportsVIA ID; if that workplace starts a trial, the organisation records who shared it (`organisations.referred_by`, migration 0040), shown on the organisation's page in the Control Centre.
+
 ## 0.48.2 — 2026-12-11
 - Home: more space above and below the orb, and around the line under it.
 - Bottom bar renamed: **Home → Me** (person icon) and **Me → Settings** (gear icon); the Settings page title matches.

@@ -153,7 +153,8 @@ async function viewCreate() {
     const btn = f.querySelector('button'); btn.disabled = true;
     try {
       if (needName) await post('/profile', { givenName: f.g.value, familyName: f.fam.value, phone: p.phone || '' });
-      const org = await post('/start/organisations', { name: f.name.value, agree: f.agree.checked });
+      let ref = null; try { ref = localStorage.getItem('sv-ref'); } catch {}
+      const org = await post('/start/organisations', { name: f.name.value, agree: f.agree.checked, ref });
       sessionStorage.removeItem('sv_start_next');
       location.hash = `#/ready?org=${encodeURIComponent(org.id)}`;
     } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; }

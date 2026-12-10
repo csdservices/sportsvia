@@ -707,7 +707,7 @@ async function drawOrg(id) {
   const steps = [['Address', s.address], ['Places', s.places > 0], ['Roles', s.roles > 0], ['Owner', s.owner], ['People invited', s.members + s.invited > 0], ['People linked', s.members > 0]];
   main().innerHTML += `<a class="backlink" href="#/orgs">‹ Organisations</a>
     <section class="glass panel phead">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-big">` : `<span class="oavatar big">${esc(o.name.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`}
-      <div class="grow"><h1>${esc(o.name)}</h1><div class="meta">${esc([o.isDemo ? 'Demo' : '', `created ${dmy(o.createdAt)}`, o.address?.state ? [o.address.suburb, o.address.state].filter(Boolean).join(' ') : 'no address yet'].filter(Boolean).join(' · '))}</div></div>
+      <div class="grow"><h1>${esc(o.name)}</h1><div class="meta">${esc([o.isDemo ? 'Demo' : '', `created ${dmy(o.createdAt)}`, o.address?.state ? [o.address.suburb, o.address.state].filter(Boolean).join(' ') : 'no address yet'].filter(Boolean).join(' · '))}</div>${d.referredBy ? `<div class="meta"><b>Shared by ${esc(d.referredBy.name)}</b> (${esc(d.referredBy.publicId)}), a passport holder</div>` : ''}</div>
       <a class="btn" href="/org/?org=${encodeURIComponent(o.id)}#/overview">Open their portal</a></section>
     <p class="small muted" style="margin:8px 4px 0">“Open their portal” shows exactly what their owners see, read-only. Opening it is recorded.</p>
     <div class="tiles" style="margin-top:14px">

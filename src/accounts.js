@@ -47,7 +47,9 @@ export async function startApi(request, env, person, p, { uniqueId }) {
     }
     const id = await uniqueId(name);
     const cols = trialColumns(person.id);
-    await run(db, 'INSERT INTO organisations (id, name, account_status, trial_ends_at, signup_by) VALUES (?, ?, ?, ?, ?)', id, name, cols.account_status, cols.trial_ends_at, cols.signup_by);
+    // Shared by a passport holder? (their public ID came with the website link)
+    const ref = /^[A-Z0-9-]{4,20}$/i.test(String(body.ref || '')) ? await first(db, 'SELECT id FROM people WHERE public_id = ?', String(body.ref).toUpperCase()) : null;
+    await run(db, 'INSERT INTO organisations (id, name, account_status, trial_ends_at, signup_by, referred_by) VALUES (?, ?, ?, ?, ?, ?)', id, name, cols.account_status, cols.trial_ends_at, cols.signup_by, ref && ref.id !== person.id ? ref.id : null);
     await run(db, "INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, 'owner')", id, person.id);
     await audit(db, person.id, 'trial_started', 'organisation', id, { name, trialEndsAt: cols.trial_ends_at });
     return json({ id, name, account: publicAccount({ ...cols }) }, 201);

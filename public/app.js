@@ -482,6 +482,52 @@ function installSheet() {
   draw(kind);
   document.body.appendChild(wrap);
 }
+// ------------------------------------------------------------ not linked yet: share SportsVIA with your workplace
+// Staff using the passport on their own are shown how to share it with an organisation, and can send
+// their workplace a link to SportsVIA (with their ID, so SportsVIA can see who brought them in).
+const unlinked = (s) => !s.organisations.length && !(s.invitations || []).length;
+const shareUrl = () => `${location.origin}/site/?ref=${encodeURIComponent(me.person.publicId || '')}`;
+const shareText = () => `Hi! I keep my qualifications in SportsVIA. If you link me there, you’ll see my verified certificates straight away, and you can track everyone’s compliance in one place. There’s a free 14-day trial: ${shareUrl()}`;
+async function shareSportsVIA() {
+  try {
+    if (navigator.share) { await navigator.share({ title: 'SportsVIA', text: shareText() }); return; }
+    await navigator.clipboard.writeText(shareText()); toast('Message copied. Paste it to your manager.');
+  } catch (e) { if (e?.name !== 'AbortError') toast('Couldn’t share. Try again.', 'bad'); }
+}
+const shareCard = (s) => unlinked(s) ? `<section class="glass card share-card"><div class="share-top"><span class="share-ic">${icon('link', 22, 2.2)}</span>
+    <div class="grow"><div class="title">Share your passport with your workplace</div><div class="meta">Ask your club, pool or employer to link you on SportsVIA. They’ll see your verified qualifications straight away, with no paperwork.</div></div></div>
+    <div class="share-btns"><button class="btn" id="sharesv">Share SportsVIA with them</button><button class="btn ghost" id="sharehow">How it works</button></div></section>` : '';
+function shareSheet() {
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-backdrop';
+  wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="sh-t">
+    <div class="share-hero">${icon('link', 30, 2.2)}</div>
+    <h2 id="sh-t">Share your qualifications in one tap</h2>
+    <ol class="share-steps">
+      <li><b>Your passport is yours.</b> Everything you add is checked by SportsVIA and stays with you, whichever club or job you’re at.</li>
+      <li><b>Get linked.</b> Ask your organisation to invite you on SportsVIA. Once you accept, they see the qualifications your role needs, already checked.</li>
+      <li><b>Not on SportsVIA yet?</b> Send them our link. They can try it free for 14 days, and it makes keeping everyone compliant easy.</li>
+    </ol>
+    <button class="btn block" id="sh-share">Share SportsVIA with my workplace</button>
+    <button class="btn ghost block" data-close style="margin-top:8px">Maybe later</button></div>`;
+  const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
+  wrap.onclick = (e) => { if (e.target === wrap || e.target.closest('[data-close]')) close(); };
+  wrap.querySelector('#sh-share').onclick = () => { shareSportsVIA(); close(); };
+  document.body.appendChild(wrap);
+}
+function bindShareCard() {
+  document.getElementById('sharesv')?.addEventListener('click', shareSportsVIA);
+  document.getElementById('sharehow')?.addEventListener('click', shareSheet);
+  // Once, the first time an unlinked person opens their passport (after the data notice)
+  if (me && unlinked(me) && me.person.dataNoticeAt) {
+    let seen = false; try { seen = localStorage.getItem('sv_share_intro') === '1'; } catch {}
+    if (!seen) setTimeout(() => {
+      if (document.querySelector('.sheet-backdrop') || !document.getElementById('sharesv')) return;
+      try { localStorage.setItem('sv_share_intro', '1'); } catch {}
+      shareSheet();
+    }, 1200);
+  }
+}
 function bindInstallCard() {
   const c = document.getElementById('installcard');
   if (!c) return;
@@ -791,6 +837,7 @@ function viewHome() {
       <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('shield', 24)}</span>
       <div class="grow"><div class="title" style="font-size:16px">My qualifications</div><div class="meta">${s.records.length ? `${nVerified} current${nPending ? ` · ${nPending} being checked` : ''}` : 'Nothing added yet'}</div></div>${icon('chev')}
     </a>
+    ${shareCard(s)}
     ${installCard()}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
     ${waiting.length ? `<section class="glass card"><h2>Waiting on others</h2><p class="small muted" style="margin:-4px 0 6px">Nothing for you to do. We’ll let you know when it’s done.</p><ul class="list">${waiting.map(attentionRow).join('')}</ul></section>` : ''}
@@ -798,7 +845,7 @@ function viewHome() {
       : dated.length ? `<section class="glass card"><h2>Renewals coming up</h2><p class="muted" style="margin:0">Nothing expires in the next ${RENEW_DAYS} days. We’ll remind you when a renewal gets close.</p></section>` : ''}
     ${!s.records.length ? `<a class="btn block" style="margin-top:16px" href="#/add">Add your first qualification</a>` : ''}
   `, { tone: o.tone });
-  bindInstallCard();
+  bindInstallCard(); bindShareCard();
   bindInvitations();
   document.getElementById('orbinfo')?.addEventListener('click', orbInfoSheet);
   workSheetOnce(s);

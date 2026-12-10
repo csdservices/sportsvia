@@ -4,6 +4,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const money = (n) => '$' + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '');
 
 $('#yr').textContent = new Date().getFullYear();
+// Shared by someone with a SportsVIA Passport: remember who, for when this organisation starts a trial
+try { const ref = new URLSearchParams(location.search).get('ref'); if (ref && /^[A-Z0-9-]{4,20}$/i.test(ref)) localStorage.setItem('sv-ref', ref); } catch {}
 const nav = $('#nav');
 addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 8), { passive: true });
 

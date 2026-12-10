@@ -622,6 +622,7 @@ async function api(request, env, url) {
       const withRoles = people.filter((x) => !['no_roles', 'starting'].includes(x.overall));
       const units = await loadUnits(db, org.id);
       return json({
+        referredBy: org.referred_by ? await first(db, 'SELECT given_name, family_name, public_id FROM people WHERE id = ?', org.referred_by).then((r) => r && { name: `${r.given_name} ${r.family_name}`.trim(), publicId: r.public_id }) : null,
         org: { id: org.id, name: org.name, createdAt: org.created_at, isDemo: !!org.is_demo, address: addrOut(org), ...brand(org) },
         team: team.map((t) => ({ personId: t.id, name: `${t.given_name} ${t.family_name}`.trim() || t.email, email: t.email, role: t.role, place: t.unit_id ? unitPath(units, t.unit_id) : null })),
         setup: { address: !!org.address_state, places: unitsN[0].n, roles: roles[0].n, members: active.length, invited: mems.filter((x) => x.status === 'invited').length, owner: team.some((t) => t.role === 'owner') },

@@ -842,3 +842,15 @@ nav.tabbar.four a.tab svg { width: 21px; height: 21px; }
 /* v0.48.2 More breathing room around the orb on Home */
 .orb-wrap { margin-top: 40px; margin-bottom: 14px; }
 .orb-caption { margin-top: 18px; margin-bottom: 26px; }
+
+/* Share SportsVIA with your workplace (unlinked staff) */
+.share-card { border-color: rgba(200,245,90,.35); background: linear-gradient(150deg, rgba(200,245,90,.12), rgba(var(--tint), .04)); }
+.share-top { display: flex; gap: 14px; align-items: flex-start; }
+.share-ic { flex: none; width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; background: var(--ok); color: var(--ok-ink); }
+.share-card .title { font-size: 16px; font-weight: 800; }
+.share-card .meta { margin-top: 4px; line-height: 1.45; }
+.share-btns { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.share-btns .btn:first-child { flex: 1 1 200px; }
+.share-hero { width: 64px; height: 64px; border-radius: 22px; display: grid; place-items: center; background: var(--ok); color: var(--ok-ink); margin: 4px auto 12px; }
+.share-steps { margin: 6px 0 16px; padding-left: 20px; display: grid; gap: 10px; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.share-steps b { color: var(--text); }

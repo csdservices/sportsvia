@@ -151,3 +151,15 @@ test('download and leave: read-only for 30 days with a full download, then it cl
   assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'org_closed' AND title LIKE 'Bayside%'"), 'linked people are told');
   assert.equal((await call(`/api/org/${id}/members`, { cookie: c })).status, 403);
 });
+
+test('a trial started from a passport holder’s shared link remembers who shared it', async () => {
+  const sharer = (await signIn('sharer@club.test')).cookie;
+  await post('/api/profile', sharer, { givenName: 'Sha', familyName: 'Rer', dateOfBirth: '1990-01-01' });
+  const pub = row("SELECT public_id FROM people WHERE email = 'sharer@club.test'").public_id;
+  const boss = (await signIn('boss@newclub.test')).cookie;
+  const r = await (await post('/api/start/organisations', boss, { name: 'Newtown Aquatics', agree: true, ref: pub })).json();
+  assert.equal(row('SELECT referred_by FROM organisations WHERE id = ?', r.id).referred_by, row("SELECT id FROM people WHERE email = 'sharer@club.test'").id);
+  const other = (await signIn('x2@other.test')).cookie;
+  const r2 = await (await post('/api/start/organisations', other, { name: 'Other Club', agree: true, ref: 'nonsense!!' })).json();
+  assert.equal(row('SELECT referred_by FROM organisations WHERE id = ?', r2.id).referred_by, null);
+});
