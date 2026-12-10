@@ -68,7 +68,10 @@ async function route(request, env) {
       const origin = request.headers.get('origin');
       if (origin && origin !== url.origin) throw new HttpError(403, 'Bad origin');
     }
-    return api(request, env, url);
+    // Every API answer says which version is live, so open apps can reload after an update
+    const res = await api(request, env, url);
+    try { res.headers.set('x-sv-version', VERSION); } catch {}
+    return res;
   }
   if (pathname === '/auth/verify') return verifyLogin(request, env, url);
   if (pathname.startsWith('/v/')) return verifyIdPage(request, env, url, decodeURIComponent(pathname.slice(3)));

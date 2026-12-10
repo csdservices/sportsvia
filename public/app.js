@@ -24,9 +24,21 @@ let offlineSince = null; // set when showing a saved copy because there's no sig
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 window.addEventListener('online', () => { if (offlineSince !== null) { me = null; render(); } });
 const offlineNote = () => offlineSince === null ? '' : `<div class="offline-note">${icon('clock', 15)} <span>No signal. Showing your passport as it was ${offlineSince ? `at ${esc(new Date(offlineSince).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}` : 'when you were last online'}.</span></div>`;
+// After an update goes live, an app that was already open reloads itself (once per version),
+// so nobody is left using an old screen against a newer server.
+let svBootVersion = null;
+function checkVersion(res) {
+  const v = res.headers.get('x-sv-version');
+  if (!v || res.headers.get('x-sv-offline')) return;
+  if (!svBootVersion) { svBootVersion = v; return; }
+  if (v === svBootVersion) return;
+  try { if (sessionStorage.getItem('sv-reloaded') === v) return; sessionStorage.setItem('sv-reloaded', v); } catch {}
+  location.reload();
+}
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts,
     headers: opts.body && !(opts.body instanceof FormData) ? { 'content-type': 'application/json', ...(opts.headers || {}) } : opts.headers });
+  checkVersion(res);
   if (res.status === 401) { me = null; if (/^#\/q\//.test(location.hash)) try { sessionStorage.setItem('sv-after', location.hash); } catch {} go('#/login'); throw new Error('Please sign in'); }
   // Offline: the service worker gave us the last saved copy of your passport
   if (path === '/me') offlineSince = res.headers.get('x-sv-offline') ? res.headers.get('x-sv-synced') || '' : null;

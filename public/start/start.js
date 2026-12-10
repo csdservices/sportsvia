@@ -13,8 +13,20 @@ const rateMoney = (n) => '$' + n.toFixed(2);
 const date = (iso) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Australia/Brisbane' });
 
 class SignInNeeded extends Error {}
+// After an update goes live, an app that was already open reloads itself (once per version),
+// so nobody is left using an old screen against a newer server.
+let svBootVersion = null;
+function checkVersion(res) {
+  const v = res.headers.get('x-sv-version');
+  if (!v || res.headers.get('x-sv-offline')) return;
+  if (!svBootVersion) { svBootVersion = v; return; }
+  if (v === svBootVersion) return;
+  try { if (sessionStorage.getItem('sv-reloaded') === v) return; sessionStorage.setItem('sv-reloaded', v); } catch {}
+  location.reload();
+}
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts, headers: opts.body ? { 'content-type': 'application/json' } : {} });
+  checkVersion(res);
   if (res.status === 401) throw new SignInNeeded('Please sign in');
   const d = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(d.error || 'Something went wrong. Please try again.');

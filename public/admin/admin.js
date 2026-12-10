@@ -5,8 +5,20 @@ const root = document.getElementById('org');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BC_CHECKER = 'https://www.qld.gov.au/law/laws-regulated-industries-and-accountability/queensland-laws-and-regulations/regulated-industries-and-licensing/blue-card/organisations/valid';
 
+// After an update goes live, an app that was already open reloads itself (once per version),
+// so nobody is left using an old screen against a newer server.
+let svBootVersion = null;
+function checkVersion(res) {
+  const v = res.headers.get('x-sv-version');
+  if (!v || res.headers.get('x-sv-offline')) return;
+  if (!svBootVersion) { svBootVersion = v; return; }
+  if (v === svBootVersion) return;
+  try { if (sessionStorage.getItem('sv-reloaded') === v) return; sessionStorage.setItem('sv-reloaded', v); } catch {}
+  location.reload();
+}
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts, headers: opts.body && !(opts.body instanceof FormData) ? { 'content-type': 'application/json' } : {} });
+  checkVersion(res);
   if (res.status === 401) { location.href = '/#/login'; throw new Error('Please sign in'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Something went wrong');

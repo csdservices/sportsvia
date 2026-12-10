@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.48.1 — 2026-12-11
+- **Apps reload themselves after an update.** Every API answer now carries the live version (`x-sv-version`); an app that was already open when a new version went live reloads once, so nobody is left on an old screen (e.g. the setup screen without the date of birth field) talking to a newer server. Passport, portal, Control Centre and sign-up pages.
+
 ## 0.48.0 — 2026-12-11
 - **Field encryption**: with the `DATA_KEY` secret set, dates of birth and licence/card numbers are stored encrypted (AES-256-GCM) and decrypted only inside the app. The same value always encrypts the same way, so the duplicate-certificate check still works. Older values are encrypted each morning (or now, from the Control Centre).
 - **Weekly encrypted backups** to R2 every Sunday (last 12 kept), plus **Make a backup now** in Control Centre → System, and `scripts/restore-backup.js` to read one.

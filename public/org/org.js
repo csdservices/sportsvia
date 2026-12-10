@@ -5,8 +5,20 @@ const root = document.getElementById('org');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const check = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 
+// After an update goes live, an app that was already open reloads itself (once per version),
+// so nobody is left using an old screen against a newer server.
+let svBootVersion = null;
+function checkVersion(res) {
+  const v = res.headers.get('x-sv-version');
+  if (!v || res.headers.get('x-sv-offline')) return;
+  if (!svBootVersion) { svBootVersion = v; return; }
+  if (v === svBootVersion) return;
+  try { if (sessionStorage.getItem('sv-reloaded') === v) return; sessionStorage.setItem('sv-reloaded', v); } catch {}
+  location.reload();
+}
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts, headers: opts.body ? { 'content-type': 'application/json' } : {} });
+  checkVersion(res);
   if (res.status === 401) { location.href = '/#/login'; throw new Error('Please sign in'); }
   if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Something went wrong'); }
   return res;
