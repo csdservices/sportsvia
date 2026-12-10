@@ -756,3 +756,10 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .doc-note svg { flex: none; margin-top: 2px; opacity: .8; }
 .doc-note p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .doc-note b { color: var(--text, inherit); }
+
+/* Document audit */
+.audit-tiles { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin: 10px 0 14px; }
+.audit-list .orow { align-items: flex-start; gap: 14px; }
+.audit-st { flex: none; text-align: right; max-width: 46%; }
+.audit-st .meta { margin-top: 4px; }
+@media (max-width: 640px) { .audit-list .orow { flex-direction: column; } .audit-st { text-align: left; max-width: none; } }

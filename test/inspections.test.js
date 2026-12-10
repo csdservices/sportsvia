@@ -281,3 +281,19 @@ test('admins are told when a document is due for review: 30 days before and on t
   assert.ok(r2.sent >= 1);
   assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'doc_review' AND title = 'Time to review: Child safe policy'"));
 });
+
+test('document audit: what is current, and the audit as a PDF', async () => {
+  const { auditState } = await import('../src/library.js');
+  const t = '2026-12-10';
+  assert.equal(auditState({ content_type: 'application/msword', updated_at: t }, t).word, 'Replace with a PDF');
+  assert.equal(auditState({ content_type: 'application/pdf', review_date: '2026-12-01', updated_at: t }, t).word, 'Review overdue');
+  assert.equal(auditState({ content_type: 'application/pdf', review_date: '2026-12-30', updated_at: t }, t).word, 'Review due soon');
+  assert.equal(auditState({ content_type: 'application/pdf', review_date: '2027-12-30', updated_at: t }, t).word, 'Current');
+  assert.equal(auditState({ content_type: 'application/pdf', updated_at: '2025-06-01 00:00:00' }, t).word, 'Not updated in over a year');
+  const docs = (await get(`/api/org/${orgId}/documents`, owner)).documents;
+  assert.ok(docs.every((d) => d.audit && d.audit.word));
+  const pdf = await call(`/api/org/${orgId}/documents/audit.pdf`, { cookie: owner });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.equal(new TextDecoder().decode((await pdf.arrayBuffer()).slice(0, 5)), '%PDF-');
+});

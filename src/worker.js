@@ -1116,7 +1116,7 @@ async function orgApi(request, env, person, orgId, p) {
   // Site inspections: equipment, checklists and inspections
   { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope, scopeUnitId: link.unit_id || null }); if (r) return r; }
   // Policies and documents for staff
-  { const r = await orgDocumentsApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
+  { const r = await orgDocumentsApi({ request, env, person, orgId, p, canManage, scope, scopeUnitId: link.unit_id }); if (r) return r; }
   // Memberships this person may see: anyone with a role in their part (former
   // members too, for records), or invited to a role there.
   let bcCache;

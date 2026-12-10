@@ -6,6 +6,7 @@ import { all, first, run, audit } from './data.js';
 import { loadUnits, subtree, unitPath } from './structure.js';
 import { notify } from './notify.js';
 import { isAssigned } from './inspections.js';
+import { buildDocumentAudit } from './report.js';
 
 export const CATEGORIES = { policy: 'Policy', procedure: 'Procedure', form: 'Form', guide: 'Guide', other: 'Other' };
 const MAX_FILE = 10 * 1024 * 1024;
@@ -121,18 +122,27 @@ export async function orgDocumentsApi(ctx) {
       body: d.must_read ? 'Please read it and confirm in your SportsVIA Passport.' : 'It’s in your SportsVIA Passport.' })));
   };
 
-  if (p === '/documents' && m === 'GET') {
-    const docs = (await all(db, 'SELECT * FROM org_documents WHERE org_id = ? AND archived_at IS NULL ORDER BY category, title', orgId)).filter(visible);
+  if ((p === '/documents' || p === '/documents/audit.pdf') && m === 'GET') {
+    const docs = (await all(db, `SELECT d.*, pe.given_name AS by_given, pe.family_name AS by_family FROM org_documents d LEFT JOIN people pe ON pe.id = d.created_by
+      WHERE d.org_id = ? AND d.archived_at IS NULL ORDER BY d.category, d.title`, orgId)).filter(visible);
     const aud = await audienceOf(docs);
     const reads = docs.length ? await all(db, `SELECT document_id, person_id, version FROM document_reads WHERE document_id IN (${docs.map(() => '?').join(',')})`, ...docs.map((d) => d.id)) : [];
     const positions = await all(db, 'SELECT id, name FROM positions WHERE org_id = ? AND active = 1 ORDER BY name', orgId);
-    return json({ categories: CATEGORIES, positions, documents: docs.map((d) => {
+    const list = docs.map((d) => {
       const people = aud.get(d.id), done = people.filter((ms) => reads.some((r) => r.document_id === d.id && r.person_id === ms.person_id && r.version === d.version));
       return { id: d.id, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category], description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file',
         size: d.size, unitId: d.unit_id, place: d.unit_id ? unitPath(units, d.unit_id) : null, positions: parseJSON(d.audience_positions, []) || [], mustRead: !!d.must_read,
         version: d.version, reviewDate: d.review_date, updatedAt: d.updated_at, audience: people.length, confirmed: done.length,
+        addedBy: [d.by_given, d.by_family].filter(Boolean).join(' ') || null, audit: auditState(d),
         fileUrl: `/api/org/${encodeURIComponent(orgId)}/documents/${d.id}/file` };
-    }) });
+    });
+    if (p === '/documents' ) return json({ categories: CATEGORIES, positions, documents: list });
+    // The audit as a PDF: every document, whether it's current, and who has confirmed reading it
+    const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
+    const me = await first(db, 'SELECT given_name, family_name, email FROM people WHERE id = ?', ctx.person.id);
+    const pdf = await buildDocumentAudit({ org, scopeName: scope === null ? null : (ctx.scopeUnitId ? unitPath(units, ctx.scopeUnitId) : null), generatedBy: personName(me), documents: list });
+    await audit(db, ctx.person.id, 'document_audit', 'organisation', orgId, { documents: list.length });
+    return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="Document audit ${todayBrisbane()}.pdf"`, 'cache-control': 'no-store' } });
   }
 
   // Add a document (multipart: file + details)
@@ -194,6 +204,19 @@ export async function orgDocumentsApi(ctx) {
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------- audit
+// Is this document current? One rule, used by the portal and the audit PDF.
+const dmyAU = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+export function auditState(d, today = todayBrisbane()) {
+  if (!VIEWABLE.has(d.content_type)) return { state: 'bad', word: 'Replace with a PDF', why: 'Staff can’t open this file type in SportsVIA' };
+  if (d.review_date && d.review_date < today) return { state: 'bad', word: 'Review overdue', why: `Review was due ${dmyAU(d.review_date)}` };
+  if (d.review_date && d.review_date <= plusDays(today, 30)) return { state: 'warn', word: 'Review due soon', why: `Review due ${dmyAU(d.review_date)}` };
+  const age = (Date.parse(today) - Date.parse(String(d.updated_at).slice(0, 10))) / 86400e3;
+  if (!d.review_date && age > 365) return { state: 'warn', word: 'Not updated in over a year', why: 'No review date set' };
+  if (!d.review_date) return { state: 'none', word: 'Current · no review date', why: 'Set a review date so you’re reminded' };
+  return { state: 'ok', word: 'Current', why: `Next review ${dmyAU(d.review_date)}` };
 }
 
 // ---------------------------------------------------------------- review dates

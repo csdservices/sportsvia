@@ -699,3 +699,22 @@ a.avatar-link:active { transform: scale(0.95); }
 
 .reader-textwrap { position: relative; width: 100%; max-width: 900px; }
 .reader-mark { position: absolute; inset: 0; pointer-events: none; background-repeat: repeat; border-radius: 14px; }
+
+/* Workplace tasks banner (Status tab) */
+.work-banner { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 16px; color: inherit; text-decoration: none; border-color: rgba(var(--warn-rgb, 255,196,80), .55); }
+.work-banner.late { border-color: rgba(255, 110, 100, .6); }
+.work-banner .wb-ic { flex: none; width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(255,196,80,.14); color: var(--warn-text); }
+.work-banner.late .wb-ic { background: rgba(255,110,100,.14); color: var(--bad-text); }
+.work-banner .title { font-weight: 800; font-size: 16px; }
+/* Organisation tab */
+.org-card .org-head { display: flex; gap: 14px; align-items: center; }
+.org-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin: 16px 0 4px; }
+.org-stats > div { border-radius: 14px; padding: 10px 12px; background: rgba(var(--tint, 255,255,255), .05); border: 1px solid rgba(127,127,127,.16); }
+.org-stats b { display: block; font-size: 22px; line-height: 1.1; }
+.org-stats span { font-size: 12px; opacity: .75; }
+.org-stats .warn b { color: var(--warn-text); } .org-stats .bad b { color: var(--bad-text); } .org-stats .ok b { color: var(--ok-text); }
+.org-sect { margin-top: 18px; }
+.org-sect .label { margin-bottom: 4px; }
+.org-sect .check-row .pill, .org-sect .check-row .opill { flex: none; }
+.more-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-weight: 700; font-size: 14px; }
+.org-foot { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(127,127,127,.16); color: inherit; font-weight: 700; text-decoration: none; }

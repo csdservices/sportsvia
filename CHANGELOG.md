@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.37.0 — 2026-12-10
+**Passport: workplace tasks live in the Organisation tab**
+- Status tab: the Equipment checks, Policies and Your organisations cards are gone. In their place, a **Workplace tasks** banner shows when an organisation is waiting on you ("GSA: 1 equipment check and 1 document to read"), and a sheet pops up once a day when you open the app with something outstanding (Later / Show me).
+- Organisation tab redesigned: header with logo and your compliance there, quick counts (checks to do, to read, roles), then **Equipment checks** (with photos and status: due, overdue, done, out of service) and **Policies and documents** (to read / read) listed right there, then Your roles, then your link.
+
+**Document audit (portal)**
+- Documents → **Audit**: every shared document with its version and last update, whether it's **current**, **review due soon**, **review overdue**, **not updated in over a year** (no review date) or needs **replacing with a PDF**, and how many people have confirmed reading the current version. Summary tiles for current, review due, need action now and reads confirmed.
+- **Download as PDF** in the SportsVIA report style, for auditors and boards.
+
 ## 0.36.1 — 2026-12-10
 - Document viewer: every page carries a faint diagonal watermark with the viewer's name, the date and "SportsVIA" (drawn on the device, not stored), so a screenshot or photo shows where it came from.
 - Upload form: a note on how SportsVIA protects shared documents and that screenshots can't be prevented. Documents page wording updated to match.

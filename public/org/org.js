@@ -631,7 +631,7 @@ function drawDocuments() {
     ${x.reviewDate && x.reviewDate <= today ? '<span class="soon-pill warn">Review due</span>' : ''}<span class="org-status-go">›</span></button></li>`;
   main.innerHTML = `
     <div class="page-head insp-head"><div><h1>Policies and documents</h1><div class="muted small">Shared with your staff in their SportsVIA Passport.</div></div>
-      ${canManage() ? `<div class="head-btns"><button class="btn" id="adddoc">${svg('plus', 16, 2.6)} Upload a document</button></div>` : ''}</div>
+      <div class="head-btns">${docs.length ? `<button class="btn ghost" id="docaudit">${svg('clip', 16, 2.2)} Audit</button>` : ''}${canManage() ? `<button class="btn" id="adddoc">${svg('plus', 16, 2.6)} Upload a document</button>` : ''}</div></div>
     ${docs.length ? `<div class="tiles insp-tiles">${[[docs.length, docs.length === 1 ? 'Document' : 'Documents', 'none'], [needRead.length, 'Must be read', 'none'],
       [outstanding, outstanding === 1 ? 'Person still to confirm' : 'Confirmations outstanding', outstanding ? 'warn' : 'ok'], [reviewDue.length, 'Due for review', reviewDue.length ? 'warn' : 'none']]
       .map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
@@ -640,6 +640,7 @@ function drawDocuments() {
         <p class="muted">Upload policies, procedures, forms and guides as PDFs. Staff read them inside SportsVIA, with their name on every page and no download button. (Nothing can stop a screenshot, so only share what you’d be comfortable with your staff having.) Choose who sees each one, and ask staff to confirm they’ve read it. They find them in their SportsVIA Passport.</p>
         ${canManage() ? `<button class="btn" id="adddoc2">${svg('plus', 16, 2.6)} Upload a document</button>` : ''}</section>`}`;
   for (const id of ['adddoc', 'adddoc2']) { const b = document.getElementById(id); if (b) b.onclick = () => documentForm(); }
+  document.getElementById('docaudit')?.addEventListener('click', () => documentAudit(docs));
   for (const b of main.querySelectorAll('[data-doc]')) b.onclick = () => documentSheet(b.dataset.doc);
 }
 async function documentSheet(id) {
@@ -832,6 +833,37 @@ function logForm(equipmentId = null) {
       dr.querySelector('#lout').innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
     } catch (e) { flash(e.message, 'bad'); }
     b.disabled = false; b.innerHTML = `${svg('down', 16, 2.6)} Download PDF`;
+  };
+}
+// Document audit: is every shared document current, and has everyone confirmed reading this version?
+function documentAudit(docs) {
+  const order = { bad: 0, warn: 1, none: 2, ok: 3 };
+  const list = [...docs].sort((a, b) => order[a.audit.state] - order[b.audit.state] || a.title.localeCompare(b.title));
+  const n = (st) => docs.filter((d) => d.audit.state === st).length;
+  const needs = n('bad'), soon = n('warn'), current = docs.length - needs - soon;
+  const mr = docs.filter((d) => d.mustRead), aud = mr.reduce((a, d) => a + d.audience, 0), conf = mr.reduce((a, d) => a + d.confirmed, 0);
+  const dr = modal(`<div class="meta">Policies and documents</div><h2>Document audit</h2>
+    <p class="muted small" style="margin-top:-4px">Every document you share, whether it’s current, and who has confirmed reading the current version. As of ${dmy(new Date(Date.now() + 36e6).toISOString().slice(0, 10))}.</p>
+    <div class="tiles audit-tiles">
+      <div class="glass tile ok"><div class="n">${current}</div><div class="l">Current</div></div>
+      <div class="glass tile ${soon ? 'warn' : ''}"><div class="n">${soon}</div><div class="l">Review due or due soon</div></div>
+      <div class="glass tile ${needs ? 'bad' : ''}"><div class="n">${needs}</div><div class="l">Need action now</div></div>
+      <div class="glass tile ${aud && conf < aud ? 'warn' : 'ok'}"><div class="n">${aud ? Math.round((conf / aud) * 100) + '%' : '–'}</div><div class="l">Reads confirmed</div></div>
+    </div>
+    <ul class="olist audit-list">${list.map((d) => `<li><div class="orow"><div class="grow"><div class="title">${esc(d.title)}</div>
+      <div class="meta">${esc(d.categoryWord)} · ${esc(d.place || 'Whole organisation')} · version ${d.version}, updated ${dmy(String(d.updatedAt).slice(0, 10))}${d.addedBy ? ` · added by ${esc(d.addedBy)}` : ''}</div>
+      <div class="meta">${d.mustRead ? `${d.confirmed} of ${d.audience} confirmed this version` : `Shared with ${d.audience}, no confirmation asked`}</div></div>
+      <div class="audit-st">${orbLabel(d.audit.state === 'none' ? 'ok' : d.audit.state, d.audit.word)}<div class="meta">${esc(d.audit.why.replace(/(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1'))}</div></div></div></li>`).join('')}</ul>
+    <button class="btn block" id="audpdf" style="margin-top:14px">${svg('down', 16, 2.6)} Download as PDF</button><div id="audout"></div>`, { wide: true });
+  dr.querySelector('#audpdf').onclick = async (ev) => {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Preparing…';
+    try {
+      const res = await api(`/org/${encodeURIComponent(orgId)}/documents/audit.pdf`);
+      const url = URL.createObjectURL(await res.blob()), name = `${currentOrg().name} document audit.pdf`;
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      dr.querySelector('#audout').innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
+    } catch (e) { flash(e.message, 'bad'); }
+    b.disabled = false; b.innerHTML = `${svg('down', 16, 2.6)} Download as PDF`;
   };
 }
 // QR codes to print and stick on equipment: a printable page from the server, in a new tab
