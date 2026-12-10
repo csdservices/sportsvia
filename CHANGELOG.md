@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.48.0 — 2026-12-11
+- **Field encryption**: with the `DATA_KEY` secret set, dates of birth and licence/card numbers are stored encrypted (AES-256-GCM) and decrypted only inside the app. The same value always encrypts the same way, so the duplicate-certificate check still works. Older values are encrypted each morning (or now, from the Control Centre).
+- **Weekly encrypted backups** to R2 every Sunday (last 12 kept), plus **Make a backup now** in Control Centre → System, and `scripts/restore-backup.js` to read one.
+- **7-year clean-up** each morning: organisation copies for links that ended over 7 years ago are removed and the link anonymised; old activity history and email logs are deleted. Passports are untouched.
+- Control Centre → System → **Data protection** shows whether encryption is on, anything still to encrypt, and the latest backup.
+
 ## 0.47.0 — 2026-12-11
 - **Organisation structure chart** (PDF): Reports → **Organisation structure**, or **Chart** on the Structure page. A tree of the organisation and every site, sport and club, with each part's address and state, its admins and approvers, the roles held there, and how many of its people are compliant. Summary of people, compliance, parts and **parts with no admin**. Part admins get the chart for their part.
 - **Admins and approvers are chosen from your members**: "+ Admin" now opens a member search (name or email, with their roles). Anyone not yet a member is invited first (with the usual invite link), then added once they've accepted. The server refuses anyone who isn't a linked member.

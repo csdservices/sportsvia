@@ -39,6 +39,8 @@ BILLING_MODE = "off"
 # Secrets (set in the Cloudflare dashboard, never in this file):
 #   ID_SECRET       – long random text used to sign Digital ID QR codes
 #   RESEND_API_KEY  – only when AUTH_MODE = "email"
+#   DATA_KEY        – long random text; encrypts dates of birth and licence numbers (keep a copy in a password manager: lost = unreadable)
+#   BACKUP_KEY      – optional, long random text for the weekly backups (DATA_KEY is used if not set)
 
 # Workers AI: reads certificate photos to suggest details (free allowance: 10,000 Neurons a day)
 [ai]

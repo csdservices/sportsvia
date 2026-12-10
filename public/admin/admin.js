@@ -417,6 +417,17 @@ async function drawOrgs() {
 }
 
 // ------------------------------------------------------------ system: emails, pilot testers, demo
+async function drawProtection() {
+  const box = document.getElementById('protect'); if (!box) return;
+  let d; try { d = await api('/admin/protection'); } catch (e) { box.innerHTML = `<p class="small muted">${esc(e.message)}</p>`; return; }
+  const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  box.innerHTML = `<ul class="cc-rows">
+    <li><div class="cc-row" style="cursor:default"><span class="cc-num ${d.encryption ? 't-ok' : 't-bad'}">${d.encryption ? '✓' : '!'}</span><span class="grow"><span class="cc-lab">Field encryption ${d.encryption ? 'on' : 'off'}</span>
+      <span class="cc-sub">${d.encryption ? (d.notYetEncrypted ? `${d.notYetEncrypted} older values still to encrypt (done each morning) <button class="link" id="encnow">Do it now</button>` : 'Dates of birth and licence numbers are stored encrypted.') : 'Add the DATA_KEY secret in Cloudflare (a long random value) to encrypt dates of birth and licence numbers.'}</span></span></div></li>
+    <li><div class="cc-row" style="cursor:default"><span class="cc-num ${d.backups.length ? 't-ok' : 't-warn'}">${d.backups.length}</span><span class="grow"><span class="cc-lab">Weekly backups</span>
+      <span class="cc-sub">${d.backups.length ? `Latest ${esc(d.backups[0].name.replace('.svbak', ''))} (${kb(d.backups[0].size)}). Made every Sunday; the last 12 are kept, encrypted.` : d.backupKey ? 'None yet. The first is made on Sunday, or make one now.' : 'Add the DATA_KEY (or BACKUP_KEY) secret to turn backups on.'}</span></span></div></li></ul>`;
+  document.getElementById('encnow')?.addEventListener('click', async () => { try { const r = await api('/admin/protection/encrypt', { method: 'POST', body: '{}' }); flash(`${r.encrypted} encrypted`); drawProtection(); } catch (e) { flash(e.message, 'bad'); } });
+}
 async function drawSystem() {
   main().innerHTML += `<div class="page-head"><h1>System</h1></div>
     <div class="cols">
@@ -428,6 +439,8 @@ async function drawSystem() {
         <ul class="alist" id="pilotlist"><li class="muted small">Loading…</li></ul>
         <form id="pilotadd" class="inline-form"><input type="email" name="email" required placeholder="tester@example.com" aria-label="Email address"><button class="btn sm">Add</button></form></section>
     </div>
+    <section class="glass panel" style="margin-top:16px"><div class="todo-head"><h2>Data protection</h2><button class="btn ghost sm" id="backupnow">Make a backup now</button></div>
+      <div id="protect"><p class="small muted">Loading…</p></div></section>
     <section class="glass panel" style="margin-top:16px"><div class="todo-head"><h2>Emails</h2><button class="btn ghost sm" id="runrem">Run today’s reminders now</button></div>
       <p class="small muted" id="emailstate">Loading…</p><ul class="alist" id="emaillist"></ul></section>`;
   const drawPilot = async () => {
@@ -446,6 +459,12 @@ async function drawSystem() {
       <div class="meta">${esc([kind[x.kind] || x.kind, x.toEmail, x.orgName, when(x.createdAt).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' · '))}</div></div>${pill(tone[x.status], word[x.status])}</li>`).join('') || '<li class="muted small">No emails yet.</li>';
   };
   drawPilot(); drawEmails();
+  drawProtection();
+  document.getElementById('backupnow').onclick = async (ev) => {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Backing up…';
+    try { const r = await api('/admin/protection/backup', { method: 'POST', body: '{}' }); flash(`Backup saved: ${r.tables} tables`); drawProtection(); } catch (e) { flash(e.message, 'bad'); }
+    b.disabled = false; b.textContent = 'Make a backup now';
+  };
   document.getElementById('runrem').onclick = async (ev) => {
     const b = ev.currentTarget; b.disabled = true;
     try { const r = await api('/admin/reminders/run', { method: 'POST', body: '{}' }); flash(`${r.staff} staff and ${r.organisations} admin email${r.organisations === 1 ? '' : 's'}`); drawEmails(); }

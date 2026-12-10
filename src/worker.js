@@ -23,6 +23,9 @@ import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } 
 import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
 import { siteApi, adminEnquiries } from './site.js';
+import { wrapDb, encField, encryptExisting, runBackup, runRetention } from './protect.js';
+// The database as the app sees it: dates of birth and licence numbers decrypted (see protect.js)
+const protectEnv = (env) => (env.DB?.__protected ? env : { ...env, DB: wrapDb(env.DB, env) });
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents, secretReady } from './security.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -35,6 +38,7 @@ const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/heic', 'image/h
 
 export default {
   async fetch(request, env, ctx) {
+    env = protectEnv(env);
     try {
       return await route(request, env, ctx);
     } catch (e) {
@@ -45,9 +49,10 @@ export default {
   },
   // Daily at 7am Brisbane (see [triggers] in wrangler.toml): expiry reminders and organisation summaries
   async scheduled(event, env, ctx) {
+    env = protectEnv(env);
     // Every 15 minutes: due-by times for equipment checks. Once a day (7am Brisbane): everything else.
     if (event.cron === '*/15 * * * *') { ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runInspectionTimers(env); })()); return; }
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runUsageJob(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runUsageJob(env); await encryptExisting(env); await runRetention(env); await runBackup(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -259,7 +264,7 @@ async function api(request, env, url) {
     let dob = person.date_of_birth ?? null;
     if (body.dateOfBirth !== undefined) dob = checkDob(body.dateOfBirth);
     if (!dob) throw new HttpError(400, 'Please enter your date of birth');
-    await run(db, 'UPDATE people SET given_name = ?, family_name = ?, phone = ?, date_of_birth = ? WHERE id = ?', given, family, phone, dob, person.id);
+    await run(db, 'UPDATE people SET given_name = ?, family_name = ?, phone = ?, date_of_birth = ? WHERE id = ?', given, family, phone, await encField(env, dob), person.id);
     if (dob !== person.date_of_birth) await audit(db, person.id, 'date_of_birth_changed', 'person', person.id, null);
     return json({ ok: true });
   }
@@ -424,6 +429,20 @@ async function api(request, env, url) {
   if (p.startsWith('/admin/')) {
     if (!person.is_platform_admin) throw new HttpError(403, 'Not allowed');
     // Demo organisation: wipe and rebuild (you become its owner)
+    // Data protection: is encryption on, recent backups, make a backup now
+    if (p === '/admin/protection' && m === 'GET') {
+      const list = typeof env.DOCS?.list === 'function' ? ((await env.DOCS.list({ prefix: 'backups/' })).objects || []) : [];
+      const plain = await first(db, "SELECT (SELECT count(*) FROM people WHERE date_of_birth IS NOT NULL AND date_of_birth NOT LIKE 'enc:%') + (SELECT count(*) FROM qualification_records WHERE licence_number IS NOT NULL AND licence_number != '' AND licence_number NOT LIKE 'enc:%') AS n");
+      return json({ encryption: !!(env.DATA_KEY && env.DATA_KEY.length >= 20), notYetEncrypted: plain.n, backupKey: !!(env.BACKUP_KEY || env.DATA_KEY),
+        backups: list.map((o) => ({ name: o.key.replace('backups/', ''), size: o.size, at: o.uploaded })).sort((x, y) => (x.name < y.name ? 1 : -1)) });
+    }
+    if (p === '/admin/protection/backup' && m === 'POST') {
+      const r = await runBackup(env, { force: true });
+      await audit(db, person.id, 'backup_made', 'system', null, r);
+      if (r.skipped) throw new HttpError(409, 'Backups need the DATA_KEY or BACKUP_KEY secret to be set first');
+      return json(r);
+    }
+    if (p === '/admin/protection/encrypt' && m === 'POST') return json(await encryptExisting(env, 1000));
     if (p === '/admin/demo/reset' && m === 'POST') {
       const r = await resetDemo(db, { ownerId: person.id, today: todayBrisbane() });
       await audit(db, person.id, 'demo_reset', 'organisation', DEMO_ORG, { people: r.people });
@@ -895,13 +914,15 @@ async function createRecord(request, env, person) {
       autoRead = JSON.stringify({ ...res, differences: compareWithEntered(res.fields || {}, { licenceNumber: licence, issueDate: fields.issue_date, expiryDate: fields.expiry_date }) });
     }
   }
+  // Licence and card numbers are stored encrypted (the same number always encrypts the same way, so this check still works)
+  const encLicence = licence ? await encField(env, licence.slice(0, 40)) : null;
   // The same certificate added twice (a double tap, or added again by mistake)
   const twin = await first(db, `SELECT id FROM qualification_records WHERE person_id = ? AND qual_type_id = ? AND status NOT IN ('rejected','withdrawn')
-    AND issue_date IS ? AND expiry_date IS ? AND licence_number IS ?`, person.id, type.id, fields.issue_date ?? null, fields.expiry_date ?? null, licence ? licence.slice(0, 40) : null);
+    AND issue_date IS ? AND expiry_date IS ? AND licence_number IS ?`, person.id, type.id, fields.issue_date ?? null, fields.expiry_date ?? null, encLicence);
   if (twin) throw new HttpError(409, 'You’ve already added this certificate. Open it from My qualifications to see where it’s up to.');
   await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?)`,
-    id, person.id, type.id, licence ? licence.slice(0, 40) : null, (get('provider') || '').slice(0, 120) || null,
+    id, person.id, type.id, encLicence, (get('provider') || '').slice(0, 120) || null,
     fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead, replacesId);
   for (const f of files) {
     const docId = newId();

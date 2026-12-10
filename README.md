@@ -79,3 +79,10 @@ Organisations set up by SportsVIA (GSA, the demo) are never sent to Stripe.
 ## Website
 
 The public website lives in `public/site/` and is at `/site/` on any address. When there's a domain, add it to `SITE_HOSTS` in `wrangler.toml` and `/` on that domain shows the website (the app address still opens the passport).
+
+## Data protection
+
+- **Field encryption.** Set the `DATA_KEY` secret (Workers → sportsvia → Settings → Variables and secrets, type Secret) to a long random value, e.g. from a password manager's generator (40+ characters). Dates of birth and licence/card numbers are then stored encrypted (AES-256-GCM). Existing values are encrypted the next morning, or straight away from Control Centre → System → Data protection. **Keep a copy of DATA_KEY somewhere safe: if it's lost, those values can't be read again.** Never change it once set.
+- **Weekly backups.** Every Sunday the database (all tables except sign-in secrets) is gzipped, encrypted with `BACKUP_KEY` (or `DATA_KEY`) and saved to R2 at `backups/YYYY-MM-DD.svbak`; the last 12 are kept. Make one any time from Control Centre → System. To read one: download it from R2, then `BACKUP_KEY=... node scripts/restore-backup.js FILE.svbak > backup.json` (add `--decrypt-fields` with `DATA_KEY` set to show dates of birth and licence numbers). D1 Time Travel also restores the live database to any minute in the last 7 days (30 on Workers Paid).
+- **7-year clean-up.** Each morning, links that ended more than 7 years ago have the organisation's copies removed (approvals, roles, Blue Card links, Working with Children steps and exemptions, organisation notifications) and the link anonymised. People's own passports are untouched. Activity history and email logs older than 7 years, and website enquiries answered over 2 years ago, are deleted too.
+- On the Workers Free plan each run has 10 ms of CPU; as the database grows the weekly backup may need Workers Paid.
