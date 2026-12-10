@@ -735,3 +735,19 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .gs-list li.next .gs-dot { border-color: var(--accent); }
 .gs-list .btn.sm { flex: none; }
 @media (max-width: 640px) { .gs-list li { flex-wrap: wrap; } .gs-list li .grow { flex: 1 1 calc(100% - 40px); } .gs-list .btn.sm { margin-left: 38px; } }
+
+.gs .sect-mini { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; opacity: .6; margin: 16px 4px 2px; }
+.gs-win { display: flex; align-items: center; gap: 14px; }
+.gs-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(127,127,127,.14); }
+
+/* Grouped options at the end of a form (document form) */
+.opt-group { border: 1px solid rgba(127,127,127,.18); border-radius: 18px; overflow: hidden; margin: 6px 0 14px; }
+.opt-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; cursor: pointer; }
+.opt-row + .opt-row { border-top: 1px solid rgba(127,127,127,.14); }
+.opt-row.col { flex-direction: column; align-items: stretch; gap: 10px; cursor: default; }
+.opt-row .title { font-weight: 700; }
+.opt-row .meta { margin-top: 2px; }
+.opt-row input[type=date] { max-width: 220px; }
+.rv-word:empty { display: none; }
+.seg-theme.rv-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); width: 100%; }
+.seg-theme.rv-pick button { justify-content: center; white-space: nowrap; }

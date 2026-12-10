@@ -1,9 +1,9 @@
 // Policies and documents: an organisation uploads files (policies, procedures, forms, guides),
 // chooses who sees each one (roles at a place, or everyone with a role there), and can ask
 // staff to confirm they've read it. Staff find them in their passport.
-import { json, HttpError, newId, parseJSON } from './util.js';
+import { json, HttpError, newId, parseJSON, todayBrisbane } from './util.js';
 import { all, first, run, audit } from './data.js';
-import { loadUnits, unitPath } from './structure.js';
+import { loadUnits, subtree, unitPath } from './structure.js';
 import { notify } from './notify.js';
 import { isAssigned } from './inspections.js';
 
@@ -187,4 +187,27 @@ export async function orgDocumentsApi(ctx) {
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------- review dates
+// A document with a review date: the organisation's admins (for its place) are told 30 days before and on the day.
+const plusDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+export async function runDocumentReviews(env, today = todayBrisbane()) {
+  const db = env.DB;
+  const soon = plusDays(today, 30);
+  const docs = await all(db, `SELECT d.* FROM org_documents d JOIN organisations o ON o.id = d.org_id
+    WHERE d.archived_at IS NULL AND d.review_date IN (?, ?) AND (o.account_status IS NULL OR o.account_status != 'closed')`, today, soon);
+  const rows = [];
+  for (const d of docs) {
+    const units = await loadUnits(db, d.org_id);
+    const admins = (await all(db, "SELECT person_id, unit_id FROM org_users WHERE org_id = ? AND role IN ('owner','admin')", d.org_id))
+      .filter((a) => !a.unit_id || (d.unit_id && subtree(units, a.unit_id).has(d.unit_id))).map((a) => a.person_id);
+    const due = d.review_date === today;
+    for (const pid of admins) rows.push({ personId: pid, audience: 'org', orgId: d.org_id, kind: 'doc_review', tone: due ? 'warn' : null,
+      title: due ? `Time to review: ${d.title}` : `${d.title} is due for review in 30 days`,
+      body: 'Check it’s still up to date. Upload a new version if anything has changed, or set the next review date.',
+      link: `/org/?org=${encodeURIComponent(d.org_id)}#/documents` });
+  }
+  await notify(db, rows);
+  return { sent: rows.length };
 }

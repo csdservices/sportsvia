@@ -256,3 +256,19 @@ test('daily checks on chosen days only: nothing due, reminded or missed on days 
   assert.equal(again.days, null);
   assert.ok((await get('/api/me/checks', staff)).some((c) => c.id === id));
 });
+
+test('admins are told when a document is due for review: 30 days before and on the day', async () => {
+  const { runDocumentReviews } = await import('../src/library.js');
+  const today = new Date(Date.now() + 10 * 3600e3).toISOString().slice(0, 10);
+  const plus = (n) => new Date(Date.parse(today) + n * 86400e3).toISOString().slice(0, 10);
+  const id = 'doc-review-test';
+  env.DB._raw.prepare(`INSERT INTO org_documents (id, org_id, title, category, filename, content_type, size, storage_key, audience_positions, must_read, review_date, created_by)
+    VALUES (?, ?, 'Child safe policy', 'policy', 'p.pdf', 'application/pdf', 10, 'k', '[]', 0, ?, NULL)`).run(id, orgId, plus(30));
+  const r1 = await runDocumentReviews(env, today);
+  assert.ok(r1.sent >= 1);
+  assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'doc_review' AND title = 'Child safe policy is due for review in 30 days'"));
+  assert.equal((await runDocumentReviews(env, plus(1))).sent, 0, 'nothing in between');
+  const r2 = await runDocumentReviews(env, plus(30));
+  assert.ok(r2.sent >= 1);
+  assert.ok(row("SELECT 1 AS x FROM notifications WHERE kind = 'doc_review' AND title = 'Time to review: Child safe policy'"));
+});

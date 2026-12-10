@@ -4,6 +4,19 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.35.0 — 2026-12-10
+**Getting started, finished properly**
+- The checklist now separates the four essentials (address, roles, invite people, someone accepts) from the optional extras (logo, equipment, policy), with progress counted on the essentials.
+- Once the essentials are done it becomes **You're all set up**, with the optional extras listed and a **Finish setup** button. Finishing hides it for every admin of the organisation, on any device (saved on the organisation, migration 0033). It also finishes by itself once every step is done.
+- The Setup guide has "Show it on the overview again" if you want it back.
+
+**Document form**
+- The end of the form is now a tidy options panel: a switch for "Ask staff to confirm they've read it" (with what that means), and a **Review date** with quick picks: None, In 1 year, In 2 years, or Pick a date.
+- Review dates now remind you: admins for that place get a notification 30 days before and on the day, and the Overview To do shows documents due for review.
+
+**Tests**
+- A test blue card dated January 2024 had started reading "renew soon" since blue cards became 3-year; moved to 2025.
+
 ## 0.34.0 — 2026-12-09
 **Getting started for new organisations**
 - Overview: a **Getting started** checklist that follows real progress: add your address, set up roles, invite your people, someone accepts, plus optional logo, first equipment check and first policy. A progress bar, the next step highlighted, a button on each step, and Hide (the Setup guide stays under Setup). It disappears once everything is done.

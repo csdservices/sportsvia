@@ -377,8 +377,12 @@ function drawSetup(tree, roles, members) {
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Setup guide</h1><span class="muted small">${steps.filter((s) => s.done).length} of ${steps.length} done</span></div>
     <ol class="stepper">${steps.map((s, i) => `<li class="${i === setupStep ? 'on' : ''} ${s.done ? 'done' : ''}"><button data-goto="${i}"><span class="sn">${s.done ? '✓' : i + 1}</span>${esc(s.title)}${s.optional ? ' <span class="meta">(optional)</span>' : ''}</button></li>`).join('')}</ol>
-    <section class="glass panel setup-body">${body}</section>`;
+    <section class="glass panel setup-body">${body}</section>
+    ${currentOrg().setupDone && isOrgAdmin() ? '<p class="small muted" style="margin-top:14px">The Getting started checklist is finished. <button class="link small" id="gsback">Show it on the overview again</button></p>' : ''}`;
   const main = document.querySelector('main');
+  document.getElementById('gsback')?.addEventListener('click', async () => {
+    try { await setSetupDone(false); flash('The checklist is back on the overview'); location.hash = '#/overview'; } catch (e) { flash(e.message, 'bad'); }
+  });
   for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => go(setupStep + Number(b.dataset.step));
   for (const b of main.querySelectorAll('[data-goto]')) b.onclick = () => go(Number(b.dataset.goto));
   const f0 = document.getElementById('sw0');
@@ -401,10 +405,13 @@ function drawSetup(tree, roles, members) {
 
 // ------------------------------------------------------------ overview
 // Getting started: a checklist on the overview that follows real progress, until it's done or hidden
-const gsKey = () => `sv-gs-hide-${orgId}`;
-const gsHidden = () => { try { return localStorage.getItem(gsKey()) === '1'; } catch { return false; } };
+// Finished (or the rest skipped) is saved for the organisation, so every admin sees the same thing
+async function setSetupDone(done) {
+  await api(`/org/${encodeURIComponent(orgId)}/getting-started`, { method: 'POST', body: JSON.stringify({ done }) });
+  currentOrg().setupDone = done;
+}
 function gettingStarted(members) {
-  if (!isOrgAdmin() || !orgLevel() || gsHidden()) return null;
+  if (!isOrgAdmin() || !orgLevel() || currentOrg().setupDone) return null;
   const active = members.filter((m) => m.status === 'active');
   const steps = [
     { t: 'Add your address', sub: 'Its state decides which Working with Children Check and other state-based qualifications apply.', done: !!cache.units?.orgState, href: '#/setup', go: 'Add address' },
@@ -415,19 +422,37 @@ function gettingStarted(members) {
     { t: 'Add equipment to check', sub: 'A defibrillator, first aid kit or pool water test, from a ready-made checklist.', done: !!cache.equipment?.equipment?.length, href: '#/inspections', go: 'Add equipment', optional: true },
     { t: 'Share a policy', sub: 'Upload a policy and ask staff to confirm they’ve read it.', done: !!cache.documents?.documents?.length, href: '#/documents', go: 'Upload', optional: true },
   ];
-  if (steps.every((x) => x.done)) return null;
-  const n = steps.filter((x) => x.done).length, next = steps.find((x) => !x.done);
+  if (steps.every((x) => x.done)) { if (!currentOrg().setupDone) setSetupDone(true).catch(() => {}); return null; }
+  const required = steps.filter((x) => !x.optional), extras = steps.filter((x) => x.optional);
+  const ready = required.every((x) => x.done);
+  const row = (x, next) => `<li class="${x.done ? 'done' : ''} ${x === next ? 'next' : ''}"><span class="gs-dot">${x.done ? svg('ok', 14, 3) : ''}</span>
+      <div class="grow"><div class="title">${esc(x.t)}</div>${x.done ? '' : `<div class="meta">${esc(x.sub)}</div>`}</div>
+      ${x.done ? '' : `<a class="btn ${x === next ? '' : 'ghost'} sm" href="${x.href}">${esc(x.go)}</a>`}</li>`;
+  if (ready) {
+    // The essentials are done: celebrate, offer the extras, and let them finish here
+    const left = extras.filter((x) => !x.done).length;
+    return { blank: false, html: `<section class="glass panel gs gs-ready" aria-label="Getting started">
+      <div class="gs-head"><div class="gs-win">${orb('ok', 40)}<div><h2>You’re all set up</h2><div class="small muted">The essentials are done. ${left === 1 ? 'One optional extra is' : `${left} optional extras are`} below, if you’d like ${left === 1 ? 'it' : 'them'}.</div></div></div></div>
+      <div class="sect-mini">Optional extras</div>
+      <ol class="gs-list">${extras.map((x) => row(x, null)).join('')}</ol>
+      <div class="gs-foot"><button class="btn" id="gsdone">Finish setup</button><span class="small muted">This hides the checklist for everyone. You can bring it back from Setup.</span></div>
+    </section>` };
+  }
+  const n = required.filter((x) => x.done).length, next = required.find((x) => !x.done);
   return { blank: !steps[1].done && !members.length, html: `<section class="glass panel gs" aria-label="Getting started">
-    <div class="gs-head"><div><h2>Getting started</h2><div class="small muted">${n} of ${steps.length} done</div></div>
-      <button class="link small" id="gshide">Hide</button></div>
-    <div class="gs-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${n}"><span style="width:${Math.round((n / steps.length) * 100)}%"></span></div>
-    <ol class="gs-list">${steps.map((x) => `<li class="${x.done ? 'done' : ''} ${x === next ? 'next' : ''}"><span class="gs-dot">${x.done ? svg('ok', 14, 3) : ''}</span>
-      <div class="grow"><div class="title">${esc(x.t)}${x.optional ? ' <span class="meta">(optional)</span>' : ''}</div>${x.done ? '' : `<div class="meta">${esc(x.sub)}</div>`}</div>
-      ${x.done ? '' : `<a class="btn ${x === next ? '' : 'ghost'} sm" href="${x.href}">${esc(x.go)}</a>`}</li>`).join('')}</ol>
+    <div class="gs-head"><div><h2>Getting started</h2><div class="small muted">${n} of ${required.length} essentials done</div></div></div>
+    <div class="gs-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${n}"><span style="width:${Math.round((n / required.length) * 100)}%"></span></div>
+    <ol class="gs-list">${required.map((x) => row(x, next)).join('')}</ol>
+    <div class="sect-mini">Optional extras</div>
+    <ol class="gs-list">${extras.map((x) => row(x, null)).join('')}</ol>
   </section>` };
 }
 function bindGettingStarted() {
-  document.getElementById('gshide')?.addEventListener('click', () => { try { localStorage.setItem(gsKey(), '1'); } catch {} flash('Hidden. The Setup guide is still under Setup.'); render(); });
+  document.getElementById('gsdone')?.addEventListener('click', async (ev) => {
+    ev.currentTarget.disabled = true;
+    try { await setSetupDone(true); flash('Setup finished. Nice work.'); render(); }
+    catch (e) { flash(e.message, 'bad'); ev.currentTarget.disabled = false; }
+  });
 }
 function drawOverview(members, approvals) {
   const gs = gettingStarted(members);
@@ -475,6 +500,7 @@ function drawOverview(members, approvals) {
   for (const b of document.querySelectorAll('[data-place]')) b.onclick = () => { mfilter.place = b.dataset.place; mfilter.status = 'all'; location.hash = '#/members'; };
   document.getElementById('orbinfo')?.addEventListener('click', orbInfo);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
+  bindGettingStarted();
 }
 
 // ------------------------------------------------------------ Setup (phones): one page listing the setup pages
@@ -651,11 +677,31 @@ function documentForm(x = null) {
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(x ? x.unitId : currentOrg().unitId)}</select></label>` : ''}
       <div class="field"><span>Who sees it</span><div class="small muted" style="margin:-2px 0 6px">Choose roles, or leave empty for everyone with a role at this place.</div>
         ${d.positions.length ? `<div class="chips">${d.positions.map((p) => `<label class="chip"><input type="checkbox" name="pos" value="${esc(p.id)}" ${x?.positions.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>` : ''}</div>
-      <label class="toggle"><input type="checkbox" name="mustRead" ${x ? (x.mustRead ? 'checked' : '') : 'checked'}> Ask staff to confirm they’ve read it</label>
-      <label class="field">Review by (optional)<input type="date" name="reviewDate" value="${esc(x?.reviewDate || '')}"></label>
-      <button class="btn block" type="submit">${x ? 'Save' : 'Upload and share'}</button>
+      <div class="opt-group">
+        <label class="opt-row"><div class="grow"><div class="title">Ask staff to confirm they’ve read it</div>
+          <div class="meta">They tick “I’ve read and understood this” in their passport, and you see who hasn’t.</div></div>
+          <input type="checkbox" class="switch" name="mustRead" ${x ? (x.mustRead ? 'checked' : '') : 'checked'}></label>
+        <div class="opt-row col"><div><div class="title">Review date</div><div class="meta">We’ll remind you when it’s time to check it’s still up to date.</div></div>
+          <div class="seg-theme wrap rv-pick" role="group" aria-label="Review date">${[['', 'None'], ['1', 'In 1 year'], ['2', 'In 2 years'], ['pick', 'Pick a date']].map(([v, l]) => `<button type="button" data-rv="${v}" class="${(x?.reviewDate ? 'pick' : '') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <input type="date" name="reviewDate" value="${esc(x?.reviewDate || '')}" ${x?.reviewDate ? '' : 'hidden'} aria-label="Review date">
+          <div class="small muted rv-word">${x?.reviewDate ? `Review by ${dmy(x.reviewDate)}` : ''}</div></div>
+      </div>
+      <button class="btn block" type="submit" style="margin-top:6px">${x ? 'Save' : 'Upload and share'}</button>
     </form>`, { wide: true });
   let cat = x?.category || 'policy';
+  // Review date: quick picks, or a date of their own
+  const rvIn = dr.querySelector('[name=reviewDate]'), rvWord = dr.querySelector('.rv-word');
+  const showRv = () => { rvWord.textContent = rvIn.value ? `Review by ${dmy(rvIn.value)}` : ''; };
+  rvIn.onchange = showRv;
+  for (const b of dr.querySelectorAll('[data-rv]')) b.onclick = () => {
+    for (const y of dr.querySelectorAll('[data-rv]')) y.classList.toggle('on', y === b);
+    const v = b.dataset.rv;
+    rvIn.hidden = v !== 'pick';
+    if (v === '') rvIn.value = '';
+    else if (v !== 'pick') { const d2 = new Date(Date.now() + 36e6); d2.setUTCFullYear(d2.getUTCFullYear() + Number(v)); rvIn.value = d2.toISOString().slice(0, 10); }
+    else if (!rvIn.value) rvIn.showPicker?.();
+    showRv();
+  };
   for (const b of dr.querySelectorAll('[data-c]')) b.onclick = () => { cat = b.dataset.c; for (const y of dr.querySelectorAll('[data-c]')) y.classList.toggle('on', y === b); };
   dr.querySelector('#docfile').onchange = (ev) => {
     file = ev.target.files[0] || null;
@@ -1063,6 +1109,14 @@ function todoItems(members, approvals) {
     items.push({ rank: days <= 14 ? 2.5 : 5.5, tone: days <= 14 ? 'warn' : 'none', m, remind: theirs.length > 0,
       title: `${m.name} starts as ${r.positionName} ${days <= 1 ? (days === 1 ? 'tomorrow' : 'today') : `in ${days} days`} and isn’t ready`,
       sub: `${dmy(r.startDate)} · needs ${[...new Set(r.blocking.map((q) => q.label))].join(', ')}` });
+  }
+  // Documents due for review (within 30 days, or overdue)
+  const in30 = new Date(Date.parse(today) + 30 * 86400e3).toISOString().slice(0, 10);
+  for (const d2 of (cache.documents?.documents || []).filter((x) => x.reviewDate && x.reviewDate <= in30)) {
+    const over = d2.reviewDate <= today;
+    items.push({ rank: over ? 3.5 : 6, tone: over ? 'warn' : 'none', go: '#/documents', goLabel: 'Documents',
+      title: over ? `${d2.title} is due for review` : `${d2.title} is due for review on ${dmy(d2.reviewDate)}`,
+      sub: 'Check it’s still up to date. Upload a new version, or set the next review date.' });
   }
   // Expiring in the next 30 days (for people who are otherwise fine)
   for (const x of expiryItems(members)) {

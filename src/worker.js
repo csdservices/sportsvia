@@ -17,7 +17,7 @@ import { notify, listNotifications, markRead } from './notify.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
 import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runInspectionTimers } from './inspections.js';
-import { documentsFor, personDocumentsApi, orgDocumentsApi } from './library.js';
+import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents, secretReady } from './security.js';
@@ -44,7 +44,7 @@ export default {
   async scheduled(event, env, ctx) {
     // Every 15 minutes: due-by times for equipment checks. Once a day (7am Brisbane): everything else.
     if (event.cron === '*/15 * * * *') { ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runInspectionTimers(env); })()); return; }
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runInspectionJobs(env); await clearOldRateEvents(env.DB); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -273,7 +273,7 @@ async function api(request, env, url) {
     const out = [];
     for (const o of rows) {
       const scopeName = o.unit_id ? unitPath(await loadUnits(db, o.id), o.unit_id) : null;
-      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o), account: publicAccount(o) });
+      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o), account: publicAccount(o), setupDone: !!o.setup_done_at });
     }
     return json(out);
   }
@@ -1577,6 +1577,16 @@ async function orgApi(request, env, person, orgId, p) {
     await audit(db, person.id, 'org_address', 'organisation', orgId, { state: addr.state });
     return json({ ok: true });
   }
+  // Getting started checklist: finish it (hides it for every admin) or bring it back
+  if (p === '/getting-started' && m === 'POST') {
+    needOrgAdmin();
+    const body = await request.json().catch(() => ({}));
+    const done = body.done !== false;
+    await run(db, `UPDATE organisations SET setup_done_at = ${done ? "datetime('now')" : 'NULL'} WHERE id = ?`, orgId);
+    await audit(db, person.id, done ? 'setup_finished' : 'setup_reopened', 'organisation', orgId, {});
+    return json({ ok: true, done });
+  }
+
   if (p === '/settings' && m === 'POST') {
     needOrgAdmin();
     const body = await request.json();

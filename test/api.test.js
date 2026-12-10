@@ -94,7 +94,7 @@ test('uploading validates input; org-only qualifications need membership', async
 
 test('free user uploads; SportsVIA verifies; passport shows current', async () => {
   for (const f of [
-    { qualTypeId: 'wwcc_paid', issueDate: '2024-01-10', licenceNumber: '1234567/1' },
+    { qualTypeId: 'wwcc_paid', issueDate: '2025-01-10', licenceNumber: '1234567/1' },
     { qualTypeId: 'cpr', issueDate: '2026-06-01' },
     { qualTypeId: 'swim_teacher', issueDate: '2025-02-01', provider: 'AUSTSWIM – Teacher of Swimming & Water Safety (TSW)' },
     { qualTypeId: 'marine_licence', issueDate: '2019-05-01' }, // not needed by an LTS Instructor
@@ -1447,4 +1447,18 @@ test('the same certificate can’t be added twice', async () => {
   assert.match((await b.json()).error, /already added/);
   // A different certificate of the same qualification is fine
   assert.equal((await submit(dee, { qualTypeId: 'cpr', issueDate: '2026-12-01' })).status, 201);
+});
+
+test('finishing setup hides the getting started checklist for the whole organisation', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Done Deal Club', ownerEmail: 'done.owner@example.com' })).json();
+  const dd = await signIn('done.owner@example.com', 'Dana', 'Done');
+  const mine = async () => (await get('/api/my-organisations', dd)).find((o) => o.id === created.id);
+  assert.equal((await mine()).setupDone, false);
+  assert.equal((await post(`/api/org/${created.id}/getting-started`, dd, { done: true })).status, 200);
+  assert.equal((await mine()).setupDone, true);
+  assert.equal((await post(`/api/org/${created.id}/getting-started`, dd, { done: false })).status, 200);
+  assert.equal((await mine()).setupDone, false);
+  // People who aren't its admins can't change it
+  const other = await signIn('not.admin@example.com', 'Nat', 'Other');
+  assert.notEqual((await post(`/api/org/${created.id}/getting-started`, other, { done: true })).status, 200);
 });
