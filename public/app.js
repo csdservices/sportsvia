@@ -7,6 +7,7 @@ const app = document.getElementById('app');
 const MOTION = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const tabbar = document.getElementById('tabbar');
 let me = null;          // /api/me summary
+let booted = false;     // first render done (shows the saved copy first only then)
 let types = null;       // qualification types (cached)
 let config = null;
 let idTimer = null;
@@ -225,11 +226,15 @@ async function render() {
   const params = new URLSearchParams(query || '');
   const parts = path.split('/').filter(Boolean);
   try {
-    if (!config) config = await fetch('/api/config').then((r) => r.json());
+    if (!config) config = (!booted && await savedJson('/api/config')) || await fetch('/api/config').then((r) => r.json());
     if (parts[0] === 'login') return viewLogin(params);
     if (parts[0] === 'join') return viewJoin(params);
     if (!me) {
-      try { me = await api('/me'); afterMe(); } catch { return; }
+      // First open: show the copy saved on this phone straight away, then bring it up to date
+      const saved = !booted && await savedJson('/api/me');
+      booted = true;
+      if (saved) { me = saved; freshen(); }
+      else { try { me = await api('/me'); afterMe(); } catch { return; } }
     }
     if (me.person.needsProfile) return viewWelcome();
     queueMicrotask(ensureDataNotice);
@@ -262,7 +267,8 @@ async function render() {
 function show(html, { nav = true, tone = null } = {}) {
   app.innerHTML = html;
   app.classList.remove('screen-in'); void app.offsetWidth; app.classList.add('screen-in');
-  document.body.className = tone === 'bad' ? 'tone-bad' : '';
+  const syncing = document.body.classList.contains('syncing');
+  document.body.className = (tone === 'bad' ? 'tone-bad' : '') + (syncing ? ' syncing' : '');
   tabbar.hidden = !nav;
   if (nav) {
     const h = location.hash || '#/';
@@ -543,6 +549,24 @@ function homeHeader(active) {
 }
 const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a><h1>${esc(title)}</h1><span class="spacer"></span></div>`;
 async function refresh() { me = await api('/me'); afterMe(); }
+// The last copy the service worker saved (cleared when you sign out)
+async function savedJson(path) {
+  try { const hit = await (await caches.open('sv-data')).match(path); return hit ? await hit.json() : null; } catch { return null; }
+}
+async function freshen() {
+  document.body.classList.add('syncing');
+  try {
+    const before = JSON.stringify(me);
+    const fresh = await api('/me'); afterMe();
+    fetch('/api/config').then((r) => r.json()).then((c) => { config = c; }).catch(() => {});
+    me = fresh;
+    // Only redraw read-only screens, never a form someone's filling in
+    const p = (location.hash.slice(1) || '/').split('?')[0].split('/').filter(Boolean)[0];
+    if ((JSON.stringify(fresh) !== before || offlineSince !== null) && [undefined, 'org', 'id', 'quals', 'checks', 'docs'].includes(p)) render();
+  } catch (e) {
+    if (e.message !== 'Please sign in') { offlineSince = offlineSince ?? ''; const p = (location.hash.slice(1) || '/').split('/')[1]; if (!p || p === 'org') render(); }
+  } finally { document.body.classList.remove('syncing'); }
+}
 // Whenever the passport loads: send any checks saved with no signal, and save checks for offline use
 function afterMe() { loadQueued().then(() => { flushChecks(); setTimeout(warmChecks, 3000); }).catch(() => {}); }
 
@@ -1166,7 +1190,7 @@ async function viewCheck(id) {
   };
   const flagWord = (q, a) => (q.kind === 'number' ? (q.min != null && Number(a) < q.min ? `Below the safe range (${rangeText(q)})` : `Above the safe range (${rangeText(q)})`) : q.kind === 'date' ? (a < c.today ? 'Expired' : `Expires within ${q.warnDays ?? 30} days`) : 'Not right');
   const input = (q) => ({
-    yesno: `<div class="yn"><button type="button" data-a="yes">Yes</button><button type="button" data-a="no">No</button></div>`,
+    yesno: `<div class="yn"><button type="button" data-a="yes">${icon('check', 22, 3)} Yes</button><button type="button" data-a="no">${icon('x', 22, 3)} No</button></div>`,
     number: `<div class="reading"><input type="number" inputmode="decimal" step="any" placeholder="Reading"><span>${esc(q.unit || '')}</span></div>${rangeText(q) ? `<div class="q-hint">Safe range: ${esc(rangeText(q))}</div>` : ''}`,
     choice: `<div class="choices">${(q.options || []).map((o) => `<button type="button" data-a="${esc(o)}">${esc(o)}</button>`).join('')}</div>`,
     photo: `<label class="btn ghost block photo-q">${icon('camera', 18)} <span>Take the photo</span><input type="file" accept="image/*" capture="environment" hidden></label><img class="q-photo" hidden alt="">`,
@@ -1189,10 +1213,26 @@ async function viewCheck(id) {
         <label class="check-line oos-line" id="ooswrap" hidden><input type="checkbox" id="oos"> Take it out of service until it’s fixed <small>Others will see a warning not to use it.</small></label>
         <div class="photo-add"><span class="check-thumb" id="pprev">${icon('camera', 22)}</span><div class="grow"><b>Photo</b><div class="meta">Optional. Useful if something’s wrong.</div></div>
           <label class="btn ghost small-btn">Add<input type="file" accept="image/*" capture="environment" id="pfile" hidden></label></div></section>
-      <button class="btn block" type="submit">Submit inspection</button>
-    </form>`);
+      <div class="check-bar"><div class="check-prog"><b id="cprog">0 of ${c.questions.length}</b> answered<span class="cbar"><i id="cbar"></i></span></div>
+        <button class="btn" type="submit">Submit</button></div>
+    </form>`, { nav: false });
   const form = document.getElementById('cf'), noteLabel = document.getElementById('notelabel');
+  const isDone = (q) => (q.kind === 'photo' ? !!photos[q.id] : q.kind === 'text' ? true : answers[q.id] !== undefined && answers[q.id] !== '');
+  const progress = () => {
+    const n = c.questions.filter(isDone).length;
+    document.getElementById('cprog').textContent = `${n} of ${c.questions.length}`;
+    document.getElementById('cbar').style.width = `${c.questions.length ? (n / c.questions.length) * 100 : 100}%`;
+    form.classList.toggle('complete', n === c.questions.length);
+    for (const sec of form.querySelectorAll('[data-q]')) sec.classList.toggle('answered', isDone(c.questions.find((x) => x.id === sec.dataset.q)) && c.questions.find((x) => x.id === sec.dataset.q).kind !== 'text');
+  };
+  // After a tap answer, bring the next unanswered question into view (one-handed use)
+  const next = (sec) => {
+    const after = [...form.querySelectorAll('[data-q]')].slice([...form.querySelectorAll('[data-q]')].indexOf(sec) + 1)
+      .find((x) => !isDone(c.questions.find((q) => q.id === x.dataset.q)));
+    setTimeout(() => (after || document.getElementById('notewrap')).scrollIntoView({ behavior: 'smooth', block: 'center' }), 180);
+  };
   const update = () => {
+    progress();
     const bad = c.questions.filter((q) => wrong(q, answers[q.id])).length;
     noteLabel.textContent = bad ? 'What’s wrong? (required)' : 'Anything to add? (optional)';
     document.getElementById('notewrap').classList.toggle('need', !!bad);
@@ -1207,17 +1247,18 @@ async function viewCheck(id) {
       if (w) sec.querySelector('.q-flag span').textContent = flagWord(q, v);
       update();
     };
-    for (const b of sec.querySelectorAll('[data-a]')) b.onclick = () => { for (const x of sec.querySelectorAll('[data-a]')) x.classList.toggle('on', x === b); set(b.dataset.a); };
+    for (const b of sec.querySelectorAll('[data-a]')) b.onclick = () => { for (const x of sec.querySelectorAll('[data-a]')) x.classList.toggle('on', x === b); set(b.dataset.a); if (!wrong(q, b.dataset.a)) next(sec); };
     const n = sec.querySelector('.reading input'); if (n) n.oninput = () => set(n.value === '' ? undefined : n.value);
     const d = sec.querySelector('.q-date'); if (d) d.onchange = () => set(d.value || undefined);
     const t = sec.querySelector('textarea'); if (t) t.oninput = () => { answers[q.id] = t.value; };
     const f = sec.querySelector('.photo-q input');
     if (f) f.onchange = async () => {
       const file = f.files[0]; if (!file) return;
-      try { photos[q.id] = await fitJpeg(file); const img = sec.querySelector('.q-photo'); img.src = URL.createObjectURL(photos[q.id]); img.hidden = false; sec.querySelector('.photo-q span').textContent = 'Retake the photo'; sec.classList.add('answered'); }
+      try { photos[q.id] = await fitJpeg(file); const img = sec.querySelector('.q-photo'); img.src = URL.createObjectURL(photos[q.id]); img.hidden = false; sec.querySelector('.photo-q span').textContent = 'Retake the photo'; progress(); }
       catch (err) { toast(err.message, 'bad'); }
     };
   }
+  progress();
   document.getElementById('pfile').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try { extra = await fitJpeg(f); document.getElementById('pprev').innerHTML = `<img src="${URL.createObjectURL(extra)}" alt="">`; } catch (err) { toast(err.message, 'bad'); }
@@ -1240,11 +1281,11 @@ async function viewCheck(id) {
       go('#/checks');
     };
     let r;
-    if (!navigator.onLine) { try { return await saveOnPhone(); } catch { btn.disabled = false; btn.textContent = 'Submit inspection'; return toast('Couldn’t save it on your phone. Try again when you have signal.', 'bad'); } }
+    if (!navigator.onLine) { try { return await saveOnPhone(); } catch { btn.disabled = false; btn.textContent = 'Submit'; return toast('Couldn’t save it on your phone. Try again when you have signal.', 'bad'); } }
     try { r = await api('/me/checks/' + encodeURIComponent(c.id), { method: 'POST', body: fd }); }
     catch (err) {
       if (err instanceof TypeError) { try { return await saveOnPhone(); } catch { /* fall through */ } }
-      btn.disabled = false; btn.textContent = 'Submit inspection'; return toast(err.message, 'bad');
+      btn.disabled = false; btn.textContent = 'Submit'; return toast(err.message, 'bad');
     }
     await refresh();
     toast(r.outOfService ? `Sent, and marked out of service. ${c.orgName} has been told.` : r.flags ? `Sent. ${c.orgName} has been told about the problem.` : 'Inspection done. Thank you!', r.flags ? 'none' : 'ok');

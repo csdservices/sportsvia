@@ -134,3 +134,17 @@ a.title { color: inherit; }
 .undo-toast i { position: absolute; left: 0; bottom: 0; height: 3px; background: #c8f55a; animation: undo-bar 6s linear forwards; }
 @keyframes undo-bar { from { width: 100%; } to { width: 0; } }
 .cc-orb { width: 40px; height: 40px; flex: none; }
+
+/* ---- v0.41 calmer Today, Reports ---- */
+.cc-calm { display: flex; gap: 14px; align-items: center; }
+.cc-ok { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: rgba(200,245,90,.18); color: #c8f55a; flex: none; }
+[data-theme="light"] .cc-ok { color: #3d7a12; }
+.cc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+@media (max-width: 900px) { .cc-two { grid-template-columns: 1fr; } }
+.cc-two h2 { margin-top: 0; }
+.cc-bars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; height: 160px; }
+.cc-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; min-width: 0; }
+.cc-bar i { display: block; width: 100%; max-width: 26px; min-height: 2px; border-radius: 6px 6px 2px 2px; background: #c8f55a; }
+.cc-bv { font-size: 11px; font-weight: 700; color: var(--muted); }
+.cc-bl { font-size: 11px; color: var(--muted); }
+#repdays { min-height: 40px; border-radius: 12px; padding: 0 10px; border: 1px solid var(--line); background: rgba(var(--tint), .06); color: var(--text); font: inherit; }

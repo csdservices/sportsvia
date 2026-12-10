@@ -82,7 +82,7 @@ async function start() {
   render();
 }
 
-const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['system', 'System']];
+const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['reports', 'Reports'], ['system', 'System']];
 // Pages reached from another page (kept highlighted under their parent in the menu)
 const SUB = { person: 'people', org: 'orgs' };
 function shell(content, active) {
@@ -134,6 +134,7 @@ async function render() {
     if (page === 'requests') return drawRequests();
     if (page === 'orgs') return drawOrgs();
     if (page === 'system') return drawSystem();
+    if (page === 'reports') return drawReports();
   } catch (e) { main().innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 
@@ -480,13 +481,15 @@ async function drawToday() {
   const tile = (href, n, label, tone, sub = '') => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</a>`;
   const faster = t.week.medianHours !== null && t.lastWeek.medianHours !== null ? (t.week.medianHours <= t.lastWeek.medianHours ? 'ok' : 'warn') : 'none';
   main().innerHTML += `<div class="page-head"><h1>Today</h1><span class="muted small">${esc(new Date().toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Australia/Brisbane' }))}</span></div>
-    <h2 class="sect">Needs you</h2>
-    <div class="tiles">
-      ${tile('#/queue', t.queue, 'waiting to be checked', t.queue ? 'warn' : 'ok', t.oldest ? `oldest ${ago(t.oldest)}` : 'all caught up')}
-      ${tile('#/queue?f=urgent', urgent, 'needed to start work', urgent ? 'bad' : 'ok', urgent ? 'check these first' : 'none waiting')}
-      ${tile('#/notices', t.notices, 'Blue Card notices open', t.notices ? 'bad' : 'ok')}
-      ${tile('#/requests', t.requests, 'qualification requests', t.requests ? 'warn' : 'ok')}
-    </div>
+    ${(() => {
+      const needs = [
+        urgent && tile('#/queue?f=urgent', urgent, 'needed to start work', 'bad', 'check these first'),
+        t.notices && tile('#/notices', t.notices, 'Blue Card notices open', 'bad'),
+        t.queue && tile('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `oldest ${ago(t.oldest)}` : ''),
+        t.requests && tile('#/requests', t.requests, 'qualification requests', 'warn'),
+      ].filter(Boolean);
+      return `<h2 class="sect">Needs you now</h2>${needs.length ? `<div class="tiles">${needs.join('')}</div>`
+        : `<section class="glass panel cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>All caught up.</b><div class="small muted">Nothing waiting to be checked, no open notices or requests.</div></div></section>`}`; })()}
     <h2 class="sect">How checking is going</h2>
     <div class="tiles">
       <div class="glass tile ${faster}"><div class="n">${hrs(t.week.medianHours)}</div><div class="l">typical time to check, this week</div><div class="s">last week ${hrs(t.lastWeek.medianHours)}</div></div>
@@ -501,6 +504,58 @@ async function drawToday() {
     </div>
     <h2 class="sect">Recent activity</h2>
     <section class="glass panel">${activityList(t.activity)}</section>`;
+}
+
+// ------------------------------------------------------------ Reports
+let repDays = 30;
+async function drawReports() {
+  const r = await api('/admin/reports?days=' + repDays);
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '—');
+  const stat = (n, label, sub = '') => `<div class="glass tile"><div class="n">${esc(String(n))}</div><div class="l">${esc(label)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</div>`;
+  const st = r.orgs.byStatus, word = { pilot: 'Pilot', trial: 'On trial', active: 'Paying', leaving: 'Leaving', closed: 'Closed' };
+  const bars = (vals, label) => { const max = Math.max(1, ...vals); return `<div class="cc-bars" role="img" aria-label="${esc(label)}">${vals.map((v, i) => `<div class="cc-bar"><span class="cc-bv">${v || ''}</span><i style="height:${Math.round((v / max) * 100)}%"></i>
+    <span class="cc-bl">${new Date(r.months[i] + '-01T00:00:00Z').toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' })}</span></div>`).join('')}</div>`; };
+  const q = `?days=${repDays}`;
+  main().innerHTML += `<div class="page-head"><h1>Reports</h1><div class="head-btns">
+      <select id="repdays" aria-label="Period">${[[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last 12 months']].map(([v, l]) => `<option value="${v}" ${repDays === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <a class="btn ghost" href="/api/admin/reports/organisations.csv${q}" download>Organisations (CSV)</a><a class="btn ghost" href="/api/admin/reports/checking.csv${q}" download>Checking (CSV)</a></div></div>
+    <p class="muted small" style="margin:-6px 0 14px">Real organisations only (the demo is left out). “New” means in the period you choose.</p>
+    <h2 class="sect">Growth</h2>
+    <div class="tiles">
+      ${stat(r.orgs.total, 'organisations', `${r.orgs.new} new · ${Object.entries(st).map(([k, v]) => `${v} ${(word[k] || k).toLowerCase()}`).join(' · ')}`)}
+      ${stat(r.people, 'people with a passport', `${r.newPeople} new`)}
+      ${stat(r.linked, 'linked to an organisation')}
+      ${stat(pct(r.accepted, r.invited), 'invitations accepted', `${r.accepted} of ${r.invited} sent`)}
+      ${stat(r.leftOrgs, 'left or removed')}
+    </div>
+    <h2 class="sect">Checking by SportsVIA</h2>
+    <div class="tiles">
+      ${stat(r.checking.checked, 'qualifications checked', `${r.checking.accepted} accepted · ${r.checking.rejected} not accepted`)}
+      ${stat(hrs(r.checking.medianHours), 'typical time to check')}
+      ${stat(pct(r.checking.within24, r.checking.checked), 'checked within 24 hours')}
+      ${stat(pct(r.checking.rejected, r.checking.checked), 'not accepted')}
+    </div>
+    <div class="cc-two">
+      <section class="glass panel"><h2>New people each month</h2>${bars(r.monthsPeople, 'New people each month, last 12 months')}</section>
+      <section class="glass panel"><h2>Qualifications checked each month</h2>${bars(r.monthsChecked, 'Qualifications checked each month, last 12 months')}</section>
+    </div>
+    <section class="glass panel" style="margin-top:16px"><h2>Most added qualifications</h2>
+      ${r.byType.length ? `<table class="otable"><thead><tr><th>Qualification</th><th>Added</th><th>Not accepted</th></tr></thead><tbody>
+        ${r.byType.map((t) => `<tr><td>${esc(t.name)}</td><td>${t.submitted}</td><td>${t.rejected ? `${t.rejected} (${pct(t.rejected, t.submitted)})` : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="small muted">Nothing added in this period.</p>'}</section>
+    <h2 class="sect">Workplace compliance use</h2>
+    <div class="tiles">
+      ${stat(r.inspections, 'equipment checks done', `${r.problems} found a problem`)}
+      ${stat(r.docs, 'documents added')}
+      ${stat(r.reads, 'documents confirmed read')}
+      ${stat(r.reports, 'compliance reports downloaded')}
+    </div>
+    <section class="glass panel" style="margin-top:16px"><h2>Organisations</h2>
+      <table class="otable"><thead><tr><th>Organisation</th><th>Status</th><th>Linked</th><th class="hide-sm">Waiting</th><th class="hide-sm">Equipment</th><th class="hide-sm">Documents</th><th class="hide-sm">Started</th></tr></thead><tbody>
+      ${r.organisations.map((o) => `<tr data-o="${esc(o.id)}" tabindex="0"><td><b>${esc(o.name)}</b>${o.state ? `<div class="meta">${esc(o.state)}</div>` : ''}</td><td>${esc(word[o.status] || o.status)}${o.plan ? `<div class="meta">${esc(o.plan)}</div>` : ''}</td><td>${o.linked}</td>
+        <td class="hide-sm">${o.invited}</td><td class="hide-sm">${o.equipment}</td><td class="hide-sm">${o.documents}</td><td class="hide-sm">${esc(new Date(o.createdAt.replace(' ', 'T') + 'Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }))}</td></tr>`).join('')
+        || '<tr><td colspan="7" class="muted small">No organisations yet.</td></tr>'}</tbody></table></section>`;
+  document.getElementById('repdays').onchange = (e) => { repDays = Number(e.target.value); render(); };
+  for (const tr of main().querySelectorAll('tr[data-o]')) { tr.onclick = () => { location.hash = '#/org?id=' + encodeURIComponent(tr.dataset.o); }; tr.onkeydown = (e) => { if (e.key === 'Enter') tr.onclick(); }; }
 }
 
 // ------------------------------------------------------------ People lookup

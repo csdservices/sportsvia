@@ -2,7 +2,7 @@
 // Serves the API under /api, the sign-in link handler, the public ID
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
-import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard, ruleQualIds, ruleLabel } from './data.js';
+import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard, ruleQualIds, ruleLabel, retained } from './data.js';
 import { reportOptions, buildReport, buildComplianceReport } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
@@ -448,6 +448,66 @@ async function api(request, env, url) {
         week: { checked: thisWeek.length, verified: thisWeek.filter((r) => r.status !== 'rejected').length, rejected: thisWeek.filter((r) => r.status === 'rejected').length, medianHours: median(thisWeek.map(hours)) },
         lastWeek: { checked: lastWeek.length, medianHours: median(lastWeek.map(hours)) },
         activity: activity.map((a) => ({ action: a.action, entity: a.entity, entityId: a.entity_id, at: a.at, by: `${a.given_name || ''} ${a.family_name || ''}`.trim() || null, detail: parseJSON(a.detail, null) })),
+      });
+    }
+    // ---- Reports: how the platform is growing and how checking is going, over a period
+    if ((p === '/admin/reports' || p === '/admin/reports/organisations.csv' || p === '/admin/reports/checking.csv') && m === 'GET') {
+      const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 7), 366);
+      const since = `datetime('now', '-${days} days')`;
+      const real = "o.is_demo = 0";
+      const [orgs, counts, checks, byType, months, orgRows] = await db.batch([
+        db.prepare(`SELECT COALESCE(account_status, 'pilot') AS status, count(*) AS n, sum(CASE WHEN created_at >= ${since} THEN 1 ELSE 0 END) AS new FROM organisations o WHERE ${real} GROUP BY 1`),
+        db.prepare(`SELECT
+            (SELECT count(*) FROM people WHERE closed_at IS NULL AND email NOT LIKE '%.invalid') AS people,
+            (SELECT count(*) FROM people WHERE created_at >= ${since} AND email NOT LIKE '%.invalid') AS newPeople,
+            (SELECT count(*) FROM memberships ms JOIN organisations o ON o.id = ms.org_id WHERE ${real} AND ms.status = 'active') AS linked,
+            (SELECT count(*) FROM memberships ms JOIN organisations o ON o.id = ms.org_id WHERE ${real} AND ms.invited_at >= ${since}) AS invited,
+            (SELECT count(*) FROM memberships ms JOIN organisations o ON o.id = ms.org_id WHERE ${real} AND ms.invited_at >= ${since} AND ms.status IN ('active','ended')) AS accepted,
+            (SELECT count(*) FROM memberships ms JOIN organisations o ON o.id = ms.org_id WHERE ${real} AND ms.ended_at >= ${since}) AS leftOrgs,
+            (SELECT count(*) FROM inspections i JOIN organisations o ON o.id = i.org_id WHERE ${real} AND i.submitted_at >= ${since}) AS inspections,
+            (SELECT count(*) FROM inspections i JOIN organisations o ON o.id = i.org_id WHERE ${real} AND i.submitted_at >= ${since} AND i.flags > 0) AS problems,
+            (SELECT count(*) FROM org_documents d JOIN organisations o ON o.id = d.org_id WHERE ${real} AND d.created_at >= ${since}) AS docs,
+            (SELECT count(*) FROM document_reads WHERE read_at >= ${since}) AS reads,
+            (SELECT count(*) FROM audit_log WHERE action = 'audit_report' AND at >= ${since}) AS reports`),
+        db.prepare(`SELECT status, created_at, reviewed_at, qual_type_id FROM qualification_records WHERE reviewed_by IS NOT NULL AND reviewed_at >= ${since}`),
+        db.prepare(`SELECT r.qual_type_id AS id, q.name, count(*) AS submitted, sum(CASE WHEN r.status = 'rejected' THEN 1 ELSE 0 END) AS rejected
+          FROM qualification_records r JOIN qualification_types q ON q.id = r.qual_type_id WHERE r.created_at >= ${since} GROUP BY 1 ORDER BY submitted DESC LIMIT 12`),
+        db.prepare(`SELECT substr(created_at, 1, 7) AS month, count(*) AS n, 'people' AS k FROM people WHERE created_at >= datetime('now', '-12 months') AND email NOT LIKE '%.invalid' GROUP BY 1
+          UNION ALL SELECT substr(reviewed_at, 1, 7), count(*), 'checked' FROM qualification_records WHERE reviewed_by IS NOT NULL AND reviewed_at >= datetime('now', '-12 months') GROUP BY 1`),
+        db.prepare(`SELECT o.id, o.name, COALESCE(o.account_status, 'pilot') AS status, o.plan, o.created_at, o.trial_ends_at, o.address_state AS state,
+            (SELECT count(*) FROM memberships ms WHERE ms.org_id = o.id AND ms.status = 'active') AS linked,
+            (SELECT count(*) FROM memberships ms WHERE ms.org_id = o.id AND ms.status = 'invited') AS invited,
+            (SELECT count(*) FROM equipment e WHERE e.org_id = o.id) AS equipment,
+            (SELECT count(*) FROM org_documents d WHERE d.org_id = o.id) AS documents
+          FROM organisations o WHERE ${real} ORDER BY linked DESC, o.name`),
+      ]).then((rs) => rs.map((x) => x.results));
+      const hours = (r) => (Date.parse(r.reviewed_at.replace(' ', 'T') + 'Z') - Date.parse(r.created_at.replace(' ', 'T') + 'Z')) / 36e5;
+      const median = (xs) => { if (!xs.length) return null; const t = [...xs].sort((a2, b2) => a2 - b2); return t[Math.floor(t.length / 2)]; };
+      const csv = (rows) => '\ufeff' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
+      const stamp = todayBrisbane();
+      const file = (name, body) => new Response(body, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+      if (p.endsWith('organisations.csv')) {
+        await audit(db, person.id, 'admin_report', 'report', 'organisations', { days });
+        return file(`SportsVIA organisations ${stamp}.csv`, csv([['Organisation', 'Status', 'Plan', 'State', 'Started', 'Trial ends', 'Linked people', 'Invitations waiting', 'Equipment', 'Documents'],
+          ...orgRows.map((o) => [o.name, o.status, o.plan || '', o.state || '', (o.created_at || '').slice(0, 10), (o.trial_ends_at || '').slice(0, 10), o.linked, o.invited, o.equipment, o.documents])]));
+      }
+      if (p.endsWith('checking.csv')) {
+        await audit(db, person.id, 'admin_report', 'report', 'checking', { days });
+        const types = Object.fromEntries(byType.map((t) => [t.id, t.name]));
+        const cat = await loadCatalogue(db);
+        return file(`SportsVIA checking last ${days} days ${stamp}.csv`, csv([['Qualification', 'Submitted', 'Checked', 'Result', 'Hours to check'],
+          ...checks.map((r) => [cat[r.qual_type_id]?.name || types[r.qual_type_id] || r.qual_type_id, r.created_at, r.reviewed_at, r.status === 'rejected' ? 'Not accepted' : 'Accepted', hours(r).toFixed(1)])]));
+      }
+      const monthList = [];
+      for (let i = 11; i >= 0; i--) { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - i); monthList.push(d.toISOString().slice(0, 7)); }
+      const byMonth = (k) => monthList.map((mo) => months.find((x) => x.k === k && x.month === mo)?.n || 0);
+      return json({
+        days, orgs: { byStatus: Object.fromEntries(orgs.map((o) => [o.status, o.n])), total: orgs.reduce((t, o) => t + o.n, 0), new: orgs.reduce((t, o) => t + (o.new || 0), 0) },
+        ...counts[0],
+        checking: { checked: checks.length, accepted: checks.filter((r) => r.status !== 'rejected').length, rejected: checks.filter((r) => r.status === 'rejected').length,
+          medianHours: median(checks.map(hours)), within24: checks.filter((r) => hours(r) <= 24).length },
+        byType, months: monthList, people: counts[0].people, monthsPeople: byMonth('people'), monthsChecked: byMonth('checked'),
+        organisations: orgRows.map((o) => ({ id: o.id, name: o.name, status: o.status, plan: o.plan, state: o.state, createdAt: o.created_at, trialEndsAt: o.trial_ends_at, linked: o.linked, invited: o.invited, equipment: o.equipment, documents: o.documents })),
       });
     }
     // ---- People lookup: by name, email or SportsVIA ID (newest first when there's no search)
@@ -1326,6 +1386,31 @@ async function orgApi(request, env, person, orgId, p) {
     return out;
   };
   if (p === '/members' && m === 'GET') return json(await buildMembersList());
+  // Not active: people who left or were removed (records kept 7 years), declined invitations,
+  // and linked people with no current role
+  if (p === '/members/inactive' && m === 'GET') {
+    const inScope = await scopeSet();
+    const mems = (await all(db, `SELECT m.id, m.status, m.email, m.invited_name, m.person_id, m.invited_at, m.responded_at, m.ended_at, m.ended_by, pe.given_name, pe.family_name, pe.public_id
+      FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status IN ('ended','declined') ORDER BY COALESCE(m.ended_at, m.responded_at, m.invited_at) DESC LIMIT 500`, orgId))
+      .filter((x) => !inScope || inScope.has(x.id)).filter((x) => x.status !== 'ended' || retained(x.ended_at, today));
+    const ids = mems.map((x) => x.id);
+    const roles = ids.length ? await all(db, `SELECT a.membership_id, a.end_date, a.unit_id, po.name FROM appointments a JOIN positions po ON po.id = a.position_id
+      WHERE a.org_id = ? AND a.membership_id IN (${ids.map(() => '?').join(',')}) ORDER BY a.start_date`, orgId, ...ids) : [];
+    const name = (x) => (x.person_id ? `${x.given_name || ''} ${x.family_name || ''}`.trim() : '') || x.invited_name || null;
+    // People who are linked, but none of their roles here are current
+    const active = (await buildMembersList()).filter((x) => x.status === 'active' && !(x.roles || []).some((r) => !r.ended));
+    return json({
+      left: mems.filter((x) => x.status === 'ended').map((x) => {
+        const mine = roles.filter((r) => r.membership_id === x.id && unitInScope(scope, r.unit_id));
+        return { membershipId: x.id, name: name(x), email: x.email, publicId: x.public_id, endedAt: x.ended_at, how: x.ended_by && x.ended_by === x.person_id ? 'left' : 'removed',
+          roles: [...new Set(mine.map((r) => r.name))], keptUntil: x.ended_at ? `${Number(x.ended_at.slice(0, 4)) + 7}${x.ended_at.slice(4, 10)}` : null };
+      }),
+      declined: mems.filter((x) => x.status === 'declined').map((x) => ({ membershipId: x.id, name: name(x), email: x.email, at: x.responded_at || x.invited_at })),
+      noRole: active.map((x) => ({ membershipId: x.membershipId, name: x.name, email: x.email, publicId: x.publicId,
+        lastRole: (x.roles || []).filter((r) => r.ended).map((r) => r.positionName).pop() || null })),
+    });
+  }
 
   // Download everything: compliance report, spreadsheets and evidence, in one .zip.
   // Used before leaving SportsVIA (and available any time to organisation admins).

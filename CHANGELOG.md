@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.41.0 — 2026-12-10
+**Calmer screens, Control Centre reports, not-active members**
+- Passport opens straight to your last-known status, then updates (a thin line shows while it does).
+- Equipment checks are easier one-handed: big Yes/No buttons, larger answers, a progress bar with Submit always at the bottom, and the next question scrolls into view.
+- Organisation overview is grouped into **Needs you now**, **Coming up** and **All good** instead of tiles and one long list.
+- Members: a **Not active** section lists people who left or were removed (with how long their records are kept), declined invitations, and linked people with no current role, with **Invite again**.
+- Control Centre: **Today** only shows what needs doing (or "All caught up"); new **Reports** page with growth, checking speed, monthly charts, most added qualifications, workplace compliance use and an organisations table, for 7 days to 12 months, with CSV downloads.
+
 ## 0.40.0 — 2026-12-10
 **Equipment checks with no signal**
 - Each assigned check's questions are saved on the phone whenever the passport opens with signal, so a check can be opened in a plant room or basement with no signal.

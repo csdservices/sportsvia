@@ -1498,3 +1498,31 @@ test('state WWCC steps, the exemptions register and the ACT staff list', async (
   assert.equal(csv.status, 200);
   assert.match(await csv.text(), /WWVP registration number/);
 });
+
+test('members: not active list (left, declined, no role) and Control Centre reports', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Quiet Club', ownerEmail: 'quiet.owner@example.com' })).json();
+  const O = created.id;
+  const ow = await signIn('quiet.owner@example.com', 'Quinn', 'Owner');
+  const role = await (await post(`/api/org/${O}/roles`, ow, { name: 'Helper', requirements: [] })).json();
+  for (const e of ['quiet.leaver@example.com', 'quiet.decliner@example.com']) await post(`/api/org/${O}/invitations`, ow, { email: e, positionIds: [role.id] });
+  const lv = await signIn('quiet.leaver@example.com', 'Lee', 'Leaver');
+  const inv = (await get('/api/me', lv)).invitations.find((i) => i.orgId === O);
+  await post(`/api/memberships/${inv.id}/accept`, lv, {});
+  assert.equal((await post(`/api/memberships/${inv.id}/leave`, lv, {})).status, 200);
+  const dc = await signIn('quiet.decliner@example.com', 'Dee', 'Decliner');
+  await post(`/api/memberships/${(await get('/api/me', dc)).invitations.find((i) => i.orgId === O).id}/decline`, dc, {});
+  const x = await get(`/api/org/${O}/members/inactive`, ow);
+  assert.equal(x.left.length, 1);
+  assert.equal(x.left[0].how, 'left');
+  assert.deepEqual(x.left[0].roles, ['Helper']);
+  assert.equal(x.declined[0].email, 'quiet.decliner@example.com');
+  // Control Centre reports: staff only
+  assert.equal((await call('/api/admin/reports', { cookie: ow })).status, 403);
+  const r = await get('/api/admin/reports?days=30', admin);
+  assert.ok(r.orgs.total >= 1);
+  assert.equal(r.months.length, 12);
+  assert.ok(r.organisations.some((o) => o.name === 'Quiet Club'));
+  const csv = await call('/api/admin/reports/organisations.csv?days=30', { cookie: admin });
+  assert.equal(csv.status, 200);
+  assert.match(await csv.text(), /Quiet Club/);
+});

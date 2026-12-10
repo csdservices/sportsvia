@@ -1,7 +1,7 @@
 // SportsVIA Passport offline support. Always tries the network first, so updates show
 // straight away; if there's no signal, uses the last copy of the app and your passport.
 // The live Digital ID code is never cached: it needs signal to be a real check.
-const SHELL = 'sv-shell'; // v4
+const SHELL = 'sv-shell'; // v5
 const DATA = 'sv-data';
 const SHELL_FILES = ['/', '/index.html', '/app.js', '/app.css', '/qr.js', '/viewer.js', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
 

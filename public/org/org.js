@@ -484,14 +484,26 @@ function drawOverview(members, approvals) {
       <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
       <a class="glass ql" href="#/expiring"><span class="ql-ic">${svg('cal', 18, 2.2)}${soon ? `<span class="badge-n">${soon}</span>` : ''}</span><span>Expiring</span></a>
       <a class="glass ql" href="#/inspections"><span class="ql-ic">${svg('clip', 18, 2.2)}${cache.equipment?.problems.length ? `<span class="badge-n bad">${cache.equipment.problems.length}</span>` : ''}</span><span>Inspections</span></a></div>`; })()}
-    <div class="tiles">
-      ${tile(cleared.length, 'Compliant', 'ok', '#/members')}
-      ${tile(notCleared.length, 'Non-compliant', notCleared.length ? 'bad' : 'none', '#/members')}
-      ${checking.length ? tile(checking.length, 'With SportsVIA · nothing for you to do', 'info', '#/members') : ''}
-      ${tile(approvals.waiting.length, 'Waiting for your approval', approvals.waiting.length ? 'warn' : 'none', '#/approvals')}
-      ${tile(invited.length, 'Invitations not yet accepted', 'none', '#/members')}
-    </div>
-    <div style="margin-top:16px">${todoHtml(todoItems(members, approvals))}</div>
+    ${(() => {
+      // Calmer overview: what needs you now, what's coming up, and what's fine
+      const all = todoItems(members, approvals);
+      const now = all.filter((i) => i.tone !== 'none' && i.rank < 4 || i.tone === 'bad'), soon = all.filter((i) => !now.includes(i));
+      const eq = cache.equipment?.equipment || [], docs = cache.documents?.documents || [];
+      const good = [
+        [cleared.length, `${cleared.length} ${cleared.length === 1 ? 'person is' : 'people are'} compliant`, '#/members'],
+        [checking.length, `${checking.length} being checked by SportsVIA, nothing for you to do`, '#/members'],
+        [!approvals.waiting.length && active.length, 'No approvals waiting', '#/approvals'],
+        [eq.length && !eq.some((e) => ['overdue', 'missed', 'out'].includes(e.status)), `Equipment checks on track (${eq.length} item${eq.length === 1 ? '' : 's'})`, '#/inspections'],
+        [docs.length && !docs.some((d2) => d2.reviewDate && d2.reviewDate <= new Date(Date.now() + 36e6).toISOString().slice(0, 10)), `Policies and documents up to date (${docs.length})`, '#/documents'],
+      ].filter(([n]) => n);
+      return `<div class="ov-groups">
+        <div class="ov-now">${todoHtml(now, { title: 'Needs you now', key: 'now', empty: 'Nothing needs you right now.' })}</div>
+        <div class="ov-side">
+          ${todoHtml(soon, { title: 'Coming up', key: 'soon', empty: 'Nothing coming up in the next 30 days.', calm: true })}
+          <section class="glass panel ov-good"><h2>All good</h2>
+            ${good.length ? `<ul class="good-list">${good.map(([, t, h]) => `<li><a href="${h}">${svg('ok', 16, 3)}<span>${esc(t)}</span></a></li>`).join('')}</ul>` : '<p class="small muted">Once people are compliant, it shows here.</p>'}
+            ${invited.length ? `<p class="small muted" style="margin:10px 0 0">${invited.length} invitation${invited.length === 1 ? '' : 's'} not yet accepted.</p>` : ''}</section>
+        </div></div>`; })()}
     ${byPlaceHtml()}
       ${checking.length ? `<section class="glass panel sv-panel" style="margin-top:16px"><h2>Being checked by SportsVIA</h2>
         <p class="small muted" style="margin-top:-4px">You’ve approved these. SportsVIA is double-checking the documents, so there’s nothing for you or them to do. They’ll be compliant as soon as the check is finished.</p>
@@ -1172,17 +1184,17 @@ function todoItems(members, approvals) {
   }
   return items.sort((a, b) => a.rank - b.rank);
 }
-let todoAll = false;
-function todoHtml(items) {
-  const shown = todoAll ? items : items.slice(0, 8);
-  return `<section class="glass panel todo"><div class="todo-head"><h2>To do${items.length ? ` <span class="badge-n">${items.length}</span>` : ''}</h2>
-      ${canManage() && items.some((i) => i.remind) ? '<button class="btn ghost sm" id="remindall">Remind everyone non-compliant</button>' : ''}</div>
+const todoAll = {};
+function todoHtml(items, { title = 'To do', key = 'todo', empty = 'Nothing needs you right now.', calm = false } = {}) {
+  const shown = todoAll[key] ? items : items.slice(0, calm ? 5 : 8);
+  return `<section class="glass panel todo ${calm ? 'calm' : ''}"><div class="todo-head"><h2>${esc(title)}${items.length ? ` <span class="badge-n ${calm ? 'muted-n' : ''}">${items.length}</span>` : ''}</h2>
+      ${!calm && canManage() && items.some((i) => i.remind) ? '<button class="btn ghost sm" id="remindall">Remind everyone non-compliant</button>' : ''}</div>
     ${items.length ? `<ul class="olist">${shown.map((it, i) => `<li class="todo-row">${orb(it.tone === 'none' ? 'none' : it.tone, 20)}
       <div class="grow todo-open" ${it.m ? `data-m="${esc(it.m.membershipId)}"` : ''} role="button" tabindex="0"><div class="title">${esc(it.title)}</div>${it.sub ? `<div class="meta">${esc(it.sub)}</div>` : ''}</div>
       <div class="todo-acts">${it.remind && canManage() ? `<button class="btn ghost sm" data-remind="${esc(it.m.membershipId)}">Remind</button>` : ''}
         ${it.review ? `<button class="btn sm" data-review="${esc(it.review)}">Review</button>` : it.go ? `<a class="btn sm" href="${esc(it.go)}">${esc(it.goLabel)}</a>` : it.m ? `<button class="btn sm" data-open="${esc(it.m.membershipId)}">Open</button>` : ''}</div></li>`).join('')}</ul>
-      ${items.length > shown.length ? `<button class="link" id="todomore" style="margin-top:8px">Show all ${items.length}</button>` : ''}`
-      : `<div class="todo-done">${svg('ok', 22, 3)}<div><b>All done.</b><div class="small muted">Nothing needs you right now. We’ll show anything new here.</div></div></div>`}
+      ${items.length > shown.length ? `<button class="link todomore" data-k="${key}" style="margin-top:8px">Show all ${items.length}</button>` : ''}`
+      : `<div class="todo-done">${svg('ok', 22, 3)}<div><b>All done.</b><div class="small muted">${esc(empty)} We’ll show anything new here.</div></div></div>`}
   </section>`;
 }
 function bindTodo(members) {
@@ -1198,7 +1210,7 @@ function bindTodo(members) {
     if (o) { o.onclick = () => reviewSheet(r.dataset.review); o.onkeydown = (e) => { if (e.key === 'Enter') reviewSheet(r.dataset.review); }; }
   }
   for (const b of document.querySelectorAll('.todo [data-remind]')) b.onclick = () => remindMember(members.find((m) => m.membershipId === b.dataset.remind), b);
-  document.getElementById('todomore')?.addEventListener('click', () => { todoAll = true; drawOverview(members, cache.approvals); });
+  for (const b of document.querySelectorAll('.todomore')) b.onclick = () => { todoAll[b.dataset.k] = true; drawOverview(members, cache.approvals); };
 }
 
 // Recent reports: what was produced, by whom, when
@@ -1579,7 +1591,12 @@ function drawMembers(members) {
           <td class="c-comp">${orbLabel(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
       }).join('') || `<tr><td colspan="5" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
       </tbody></table>
-    </section>`;
+    </section>
+    <details class="glass panel inactive-box" id="inactive" ${inactiveOpen ? 'open' : ''}><summary><h2>Not active</h2><span class="meta" id="inactn">People who’ve left, declined, or have no current role</span><span class="org-status-go">›</span></summary>
+      <div id="inactbody"><p class="small muted">Loading…</p></div></details>`;
+  const ib = document.getElementById('inactive');
+  ib.ontoggle = () => { inactiveOpen = ib.open; };
+  drawInactive(members);
   const mt = document.getElementById('mtext');
   mt.oninput = () => { mfilter.text = mt.value; const pos = mt.selectionStart; drawMembers(members); const n = document.getElementById('mtext'); n.focus(); n.setSelectionRange(pos, pos); };
   document.getElementById('mstatus').onchange = (e) => { mfilter.status = e.target.value; drawMembers(members); };
@@ -1593,6 +1610,27 @@ function drawMembers(members) {
     tr.onkeydown = (e) => { if (e.key === 'Enter' && !e.target.closest('.msel-cell')) open(); };
   }
   bindBulk(members);
+}
+// Not active: left or removed (records kept 7 years), declined invitations, linked with no current role
+let inactiveOpen = false;
+async function drawInactive(members) {
+  const box = document.getElementById('inactbody'); if (!box) return;
+  let d;
+  try { d = cache.inactive || (cache.inactive = await (await api(`/org/${encodeURIComponent(orgId)}/members/inactive`)).json()); }
+  catch { box.innerHTML = '<p class="small muted">Couldn’t load the list.</p>'; return; }
+  const n = d.left.length + d.declined.length + d.noRole.length;
+  document.getElementById('inactn').textContent = n ? `${n} ${n === 1 ? 'person' : 'people'} · left, declined, or no current role` : 'No one';
+  const row = (x, meta, act) => `<li><div class="orow"><span class="inact-av">${esc((x.name || x.email).slice(0, 1).toUpperCase())}</span><div class="grow"><div class="title">${esc(x.name || x.email)}</div>
+    <div class="meta">${esc(meta)}</div></div>${act}</div></li>`;
+  const again = (x) => canManage() ? `<button class="btn ghost sm" data-again="${esc(x.membershipId)}">Invite again</button>` : '';
+  const group = (title, help, list) => list ? `<div class="inact-group"><div class="label">${title}</div><p class="small muted" style="margin:2px 0 6px">${help}</p><ul class="olist">${list}</ul></div>` : '';
+  box.innerHTML = n ? `
+    ${group('No current role', 'Still linked, but none of their roles here are current. Add a role, or remove them if they’ve finished.', d.noRole.map((x) => row(x, [x.email, x.lastRole ? `Last role: ${x.lastRole}` : 'Never had a role'].filter(Boolean).join(' · '), `<button class="btn ghost sm" data-open="${esc(x.membershipId)}">Open</button>`)).join(''))}
+    ${group('Left or removed', 'Their records you reviewed are kept for 7 years after they finish, then deleted.', d.left.map((x) => row(x, [x.how === 'left' ? 'Unlinked themselves' : 'Removed', x.endedAt ? dmy(x.endedAt.slice(0, 10)) : '', x.roles.join(', '), x.keptUntil ? `kept until ${dmy(x.keptUntil)}` : ''].filter(Boolean).join(' · '), again(x))).join(''))}
+    ${group('Declined invitations', 'They chose not to link with you.', d.declined.map((x) => row(x, [x.email, x.at ? `Declined ${dmy(x.at.slice(0, 10))}` : ''].filter(Boolean).join(' · '), again(x))).join(''))}`
+    : '<p class="small muted">No one. People who leave, are removed, decline an invitation or have no current role show here.</p>';
+  for (const b of box.querySelectorAll('[data-open]')) b.onclick = () => openMember(members, b.dataset.open);
+  for (const b of box.querySelectorAll('[data-again]')) b.onclick = () => { const x = [...d.left, ...d.declined].find((y) => y.membershipId === b.dataset.again); inviteForm({ email: x.email, name: x.name }); };
 }
 // Opening someone: their own page (invitations open a small pop-up)
 function openMember(members, id) {
@@ -1620,8 +1658,9 @@ function bindPicker(root) {
     for (const d of root.querySelectorAll('.dept')) d.hidden = ![...d.querySelectorAll('.opt')].some((o) => !o.hidden);
   };
 }
-function inviteForm() {
-  const d = modal(`<h2>Invite someone</h2>
+function inviteForm(prefill = {}) {
+  if (prefill.email) setTimeout(() => { const f = document.getElementById('inv'); if (f) { f.querySelector('[name=email]').value = prefill.email; if (prefill.name) f.querySelector('[name=name]').value = prefill.name; } }, 0);
+  const d = modal(`<h2>${prefill.email ? 'Invite them again' : 'Invite someone'}</h2>
     <p class="muted small">They’ll see the invitation in their SportsVIA Passport and choose whether to accept. Once they do, you’ll see the qualifications their roles need.</p>
     <form id="inv">
       <label class="field">Email address<input type="email" name="email" required autocomplete="off" placeholder="name@example.com"></label>
