@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.43.0 — 2026-12-11
+- Passport home: the **My status / Organisation / Digital ID** switch is gone. **Digital ID** is now a round **ID** button next to notifications (tap again, or ×, to close). **Organisation** moved to the bottom bar (Home · Organisation · + · Me) with its waiting count, for anyone linked to an organisation.
+- The orb is **amber, "Compliant · Needs updating"** when you're only compliant because something was accepted provisionally (e.g. a Blue Card application), with "Compliant for now: add your actual card once it arrives" underneath.
+
 ## 0.42.1 — 2026-12-11
 - **How you're billed**, made clear everywhere: Subscription has a new panel (active members only, counted every morning, the bill follows the count day by day, part-month amounts on the next invoice, the minimum) with a worked example in the organisation's own plan prices. The plan choice screen, website FAQ and pricing text, and the draft Terms say the same.
 - Subscription's monthly chart now shows the **average** active members per day (what each month costs), not the highest.

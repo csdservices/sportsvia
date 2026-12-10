@@ -44,6 +44,7 @@ const I = {
   check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bang: '<path d="M12 7v6M12 17h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', dots: '<path d="M8 12h.01M12 12h.01M16 12h.01"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  building: '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 14h2"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', back: '<path d="m15 5-7 7 7 7"/>',
@@ -112,6 +113,9 @@ function overallInfo(s) {
   const allPending = blocking.length > 0 && blocking.every((b) => b.result === 'pending');
   const dueSoon = active.flatMap((r) => r.requirements.filter((q) => q.level === 'mandatory' && ['expiring', 'grace', 'due_after_start'].includes(q.result)));
   const uniq = (a) => [...new Map(a.map((x) => [x.qualTypeId || x.label, x])).values()];
+  // Compliant only because something was accepted provisionally (e.g. a Blue Card application): amber until the real one is added
+  const prov = uniq(active.flatMap((r) => r.requirements.filter((q) => q.level === 'mandatory' && q.result === 'provisional')));
+  if (prov.length && ['cleared', 'cleared_due_soon'].includes(s.overall)) return { tone: 'warn', word: 'Compliant', sub: 'Needs updating', icon: 'bang', provisional: true };
   switch (s.overall) {
     case 'cleared': return { tone: 'ok', word: 'Compliant', sub: 'All requirements met', icon: 'check' };
     case 'cleared_due_soon': { const n = uniq(dueSoon).length; return { tone: 'ok', word: 'Compliant', sub: `${n} renewal${n === 1 ? '' : 's'} due soon`, icon: 'check' }; }
@@ -274,8 +278,12 @@ function show(html, { nav = true, tone = null } = {}) {
     const h = location.hash || '#/';
     const homeOn = h === '#/' || h === '#' || h === '' || /^#\/(id|quals?)(\/|$|\?)/.test(h);
     const meOn = /^#\/(me|orgs|admin)/.test(h);
+    // Organisation sits in the bottom bar for anyone linked to one (with a count when something's waiting)
+    const orgs = me?.organisations?.length || 0, orgOn = /^#\/org(\/|$|\?)/.test(h), pending = orgs ? orgPending(me) : 0;
+    tabbar.classList.toggle('four', !!orgs);
     tabbar.innerHTML = `
       <a href="#/" class="tab ${homeOn ? 'on' : ''}" aria-label="Home">${icon('home', 22, 1.9)}<span>Home</span></a>
+      ${orgs ? `<a href="#/org" class="tab ${orgOn ? 'on' : ''}" aria-label="${orgs > 1 ? 'Organisations' : 'Organisation'}${pending ? `, ${pending} waiting` : ''}">${icon('building', 22, 1.9)}<span>${orgs > 1 ? 'Organisations' : 'Organisation'}</span>${pending ? `<i class="tab-n">${pending > 9 ? '9+' : pending}</i>` : ''}</a>` : ''}
       <button type="button" class="add" id="plusbtn" aria-label="Add">${icon('plus', 24, 2.4)}</button>
       <a href="#/me" class="tab ${meOn ? 'on' : ''}" aria-label="Me">${icon('user', 22, 1.9)}<span>Me</span></a>`;
     document.getElementById('plusbtn').onclick = plusSheet;
@@ -533,19 +541,17 @@ function plusSheet() {
   document.body.appendChild(wrap);
   wrap.querySelector('a')?.focus();
 }
-// Top of the Home tab: greeting plus the Status / Digital ID switch
+// Top of the Home screen: greeting, then Digital ID and notifications as round buttons
 function homeHeader(active) {
   const s = me;
   return `<div class="topbar home-top">
       <a class="avatar avatar-link" href="#/me" aria-label="My details">${faceHtml(s.person)}</a>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
-      <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
-    </div>
-    <nav class="seg" aria-label="Home views">
- <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>My status</a>
-      ${s.organisations.length ? `<a href="#/org" class="${active === 'org' ? 'on' : ''}" ${active === 'org' ? 'aria-current="page"' : ''}>${s.organisations.length > 1 ? 'Organisations' : 'Organisation'}${orgPending(s) ? `<span class="seg-n">${orgPending(s)}</span>` : ''}</a>` : ''}
-      <a href="#/id" class="${active === 'id' ? 'on' : ''}" ${active === 'id' ? 'aria-current="page"' : ''}>${icon('qr', 15, 2.2)} Digital ID</a>
-    </nav>`;
+      <div class="top-btns">
+        <a class="icon-btn idbtn ${active === 'id' ? 'on' : ''}" href="${active === 'id' ? '#/' : '#/id'}" aria-label="${active === 'id' ? 'Close Digital ID' : 'Digital ID'}" ${active === 'id' ? 'aria-current="page"' : ''}>${icon(active === 'id' ? 'x' : 'qr', 18, 2.2)}<span>ID</span></a>
+        <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
+      </div>
+    </div>`;
 }
 const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a><h1>${esc(title)}</h1><span class="spacer"></span></div>`;
 async function refresh() { me = await api('/me'); afterMe(); }
@@ -735,6 +741,7 @@ function viewHome() {
     ? ({ none: 'Welcome to your SportsVIA Passport', ok: 'All your qualifications are current', warn: 'Something expires soon: renew it in time',
       bad: 'Something has expired: tap the orb to fix it', info: 'SportsVIA is checking what you uploaded' }[o.tone] || 'Welcome to your SportsVIA Passport')
     : !active.length ? 'Linked: waiting for a role to be assigned'
+    : o.provisional ? 'Compliant for now: add your actual card once it arrives'
     : s.overall === 'cleared' ? 'You’re compliant for every role'
     : s.overall === 'cleared_due_soon' ? 'You’re compliant, with renewals due soon'
     : o.waiting ? 'Nothing for you to do: waiting on others'
