@@ -13,8 +13,8 @@ const env = {
   AUTH_MODE: 'dev', ID_SECRET: 'test-secret-long-enough-for-signing', ADMIN_EMAILS: 'admin@example.com',
 };
 const BASE = 'https://app.test';
-const call = (path, { cookie, method = 'GET', json, form } = {}) => worker.fetch(new Request(BASE + path, {
-  method, headers: { ...(cookie ? { cookie } : {}), ...(json ? { 'content-type': 'application/json' } : {}) },
+const call = (path, { cookie, method = 'GET', json, form, headers = {} } = {}) => worker.fetch(new Request(BASE + path, {
+  method, headers: { ...headers, ...(cookie ? { cookie } : {}), ...(json ? { 'content-type': 'application/json' } : {}) },
   body: form || (json ? JSON.stringify(json) : undefined), redirect: 'manual',
 }), env, {});
 const get = async (path, cookie) => (await call(path, { cookie })).json();
@@ -141,8 +141,17 @@ test('documents: shared with a role, read and confirmed, a new version asks agai
   assert.equal(mine[0].readAt, null);
   assert.equal((await get('/api/me', other)).documents.length, 0);
   assert.equal((await call(`/api/me/documents/${docId}/file`, { cookie: other })).status, 404);
-  const file = await call(`/api/me/documents/${docId}/file`, { cookie: staff });
+  // Opened only in SportsVIA's viewer: the plain address doesn't hand over the file
+  assert.equal((await call(`/api/me/documents/${docId}/file`, { cookie: staff })).status, 403);
+  const file = await call(`/api/me/documents/${docId}/file`, { cookie: staff, headers: { 'x-sv-viewer': '1' } });
   assert.equal(file.headers.get('content-type'), 'application/pdf');
+  assert.equal(file.headers.get('content-disposition'), 'inline');
+  assert.equal(file.headers.get('cache-control'), 'no-store');
+  // Word, Excel and PowerPoint files can't be shown in the viewer, so they're asked for as PDFs
+  const word = new File([new Uint8Array([80, 75, 3, 4])], 'policy.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  const wr = await call(`/api/org/${orgId}/documents`, { cookie: owner, method: 'POST', form: fd({ title: 'Word policy', category: 'policy', positions: '[]' }, word) });
+  assert.equal(wr.status, 400);
+  assert.match((await wr.json()).error, /Save it as a PDF/);
   assert.equal((await post(`/api/me/documents/${docId}/read`, staff, {})).status, 200);
   assert.equal((await get(`/api/org/${orgId}/documents`, owner)).documents[0].confirmed, 1);
   const v2 = await call(`/api/org/${orgId}/documents/${docId}`, { cookie: owner, method: 'POST', form: fd({ title: 'Child Safe Policy', category: 'policy', mustRead: '1', positions: JSON.stringify(['lg']) }, pdf) });

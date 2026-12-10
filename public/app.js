@@ -250,6 +250,7 @@ async function render() {
       case 'q': return viewQr(parts[1]);
       case 'docs': return viewDocs();
       case 'doc': return viewDoc(parts[1]);
+      case 'read': return viewReader(parts[1]);
       default: return go('#/');
     }
   } catch (e) {
@@ -885,12 +886,11 @@ function viewDoc(id) {
       <h2 style="margin:4px 0 6px;font-size:22px">${esc(d.title)}</h2>
       ${d.description ? `<p class="muted" style="margin:0 0 10px">${esc(d.description)}</p>` : ''}
       <div class="meta">${esc(d.filename)} · ${size} · updated ${fmt(d.updatedAt.slice(0, 10))}${d.version > 1 ? ` · version ${d.version}` : ''}</div>
-      <a class="btn block" style="margin-top:16px" href="${esc(d.fileUrl)}" target="_blank" rel="noopener" id="openit">${icon('doc', 18)} Open ${esc(d.type.toUpperCase())}</a></section>
+      ${d.viewable ? `<a class="btn block" style="margin-top:16px" href="#/read/${esc(d.id)}" id="openit">${icon('doc', 18)} Read it</a>`
+        : `<p class="small muted" style="margin:14px 0 0">This file can’t be shown in SportsVIA. Ask ${esc(d.orgName)} to share it as a PDF.</p>`}</section>
     ${d.mustRead ? (d.readAt
       ? `<div class="glass card row" style="padding:14px">${dot('ok')}<div class="grow"><div class="title">You’ve confirmed you’ve read this</div><div class="meta">${fmt(d.readAt.slice(0, 10))}</div></div></div>`
-      : `<section class="glass card"><h2>Confirm you’ve read it</h2><p class="small muted" style="margin:0 0 12px">${esc(d.orgName)} has asked everyone in your role to read this ${esc(d.categoryWord.toLowerCase())}. Open it, read it, then confirm.</p>
-        <label class="check-line"><input type="checkbox" id="ack"> I’ve read and understood this ${esc(d.categoryWord.toLowerCase())}</label>
-        <button class="btn block" id="confirm" disabled style="margin-top:12px">Confirm</button></section>`)
+      : `<section class="glass card"><h2>Confirm you’ve read it</h2><p class="small muted" style="margin:0">${esc(d.orgName)} has asked everyone in your role to read this ${esc(d.categoryWord.toLowerCase())}. Tap <b>Read it</b>, then confirm at the bottom once you’ve read it.</p></section>`)
       : ''}
   `);
   const ack = document.getElementById('ack'), btn = document.getElementById('confirm');
@@ -902,6 +902,80 @@ function viewDoc(id) {
       await refresh(); toast('Thanks, that’s recorded.'); go('#/docs');
     };
   }
+}
+
+// ---------------------------------------------------------------- document viewer
+// Documents open here, inside SportsVIA, not as a download: PDFs are drawn page by page with PDF.js,
+// images and text files are shown directly.
+let pdfjsLib = null;
+async function loadPdfJs() {
+  if (!pdfjsLib) {
+    pdfjsLib = await import('/vendor/pdfjs/pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+  }
+  return pdfjsLib;
+}
+async function viewReader(id) {
+  const d = (me.documents || []).find((x) => x.id === id);
+  if (!d) return go('#/docs');
+  if (!d.viewable) return go('#/doc/' + id);
+  const canConfirm = d.mustRead && !d.readAt;
+  show(`<div class="reader">
+    <header class="reader-top"><a class="icon-btn" href="#/doc/${esc(d.id)}" aria-label="Close">${icon('x', 20)}</a>
+      <div class="grow"><div class="title">${esc(d.title)}</div><div class="meta" id="rdmeta">${esc(d.orgName)}</div></div>
+      <div class="reader-zoom" ${d.contentType === 'application/pdf' ? '' : 'hidden'}><button class="icon-btn" id="zout" aria-label="Zoom out">−</button><button class="icon-btn" id="zin" aria-label="Zoom in">+</button></div></header>
+    <div class="reader-body" id="rdbody"><div class="reader-wait">Opening…</div></div>
+    ${canConfirm ? `<div class="reader-foot"><button class="btn block" id="rdconfirm">I’ve read and understood this</button></div>` : ''}
+  </div>`, { nav: false });
+  const body = document.getElementById('rdbody');
+  body.oncontextmenu = (e) => e.preventDefault();
+  let res;
+  try { res = await fetch(d.fileUrl, { credentials: 'same-origin', headers: { 'x-sv-viewer': '1' } }); } catch { res = null; }
+  if (!res || !res.ok) { body.innerHTML = `<div class="error" style="margin:20px">Couldn’t open this document. Check your connection and try again.</div>`; return; }
+  const type = d.contentType;
+  if (type === 'text/plain') {
+    body.innerHTML = `<pre class="reader-text">${esc(await res.text())}</pre>`;
+  } else if (type.startsWith('image/')) {
+    const bmp = await createImageBitmap(await res.blob());
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.className = 'reader-page';
+    c.getContext('2d').drawImage(bmp, 0, 0); body.innerHTML = ''; body.append(c);
+  } else {
+    let pdf;
+    try { pdf = await (await loadPdfJs()).getDocument({ data: new Uint8Array(await res.arrayBuffer()), isEvalSupported: false }).promise; }
+    catch { body.innerHTML = `<div class="error" style="margin:20px">This PDF couldn’t be opened. Ask ${esc(d.orgName)} to check the file.</div>`; return; }
+    document.getElementById('rdmeta').textContent = `${d.orgName} · ${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}`;
+    let zoom = 1;
+    const draw = async () => {
+      body.innerHTML = '';
+      const width = Math.min(body.clientWidth - 16, 900) * zoom;
+      const slots = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const vp1 = page.getViewport({ scale: 1 });
+        const scale = width / vp1.width, ratio = window.devicePixelRatio || 1;
+        const vp = page.getViewport({ scale: scale * ratio });
+        const c = document.createElement('canvas'); c.className = 'reader-page';
+        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+        c.style.width = `${Math.floor(vp.width / ratio)}px`; c.style.height = `${Math.floor(vp.height / ratio)}px`;
+        c.dataset.n = i; body.append(c); slots.push({ c, page, vp, done: false });
+      }
+      // Draw pages as they come into view
+      const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) {
+        const s = slots[Number(e.target.dataset.n) - 1];
+        if (!s.done) { s.done = true; s.page.render({ canvasContext: s.c.getContext('2d'), viewport: s.vp }); }
+      } }, { root: body, rootMargin: '600px 0px' });
+      for (const s of slots) io.observe(s.c);
+    };
+    await draw();
+    document.getElementById('zin').onclick = () => { zoom = Math.min(3, zoom + 0.5); draw(); };
+    document.getElementById('zout').onclick = () => { zoom = Math.max(1, zoom - 0.5); draw(); };
+  }
+  const cf = document.getElementById('rdconfirm');
+  if (cf) cf.onclick = async () => {
+    cf.disabled = true;
+    try { await api(`/me/documents/${encodeURIComponent(d.id)}/read`, { method: 'POST', body: '{}' }); } catch (e) { cf.disabled = false; return toast(e.message, 'bad'); }
+    await refresh(); toast('Thanks, that’s recorded.'); go('#/docs');
+  };
 }
 
 // A photo as a JPEG no bigger than max px on its long side

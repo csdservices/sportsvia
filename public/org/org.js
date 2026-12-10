@@ -636,7 +636,7 @@ function drawDocuments() {
       .map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
       ${DOC_CATS.filter(([c]) => docs.some((x) => x.category === c)).map(([c, l]) => `<h2 class="sect">${l === 'Policy' ? 'Policies' : l + 's'}</h2><section class="glass panel"><ul class="olist">${docs.filter((x) => x.category === c).map(row).join('')}</ul></section>`).join('')}`
       : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Share your first policy</h2>
-        <p class="muted">Upload policies, procedures, forms and guides (PDF, Word, Excel, PowerPoint or images). Choose who sees each one, and ask staff to confirm they’ve read it. They find them in their SportsVIA Passport.</p>
+        <p class="muted">Upload policies, procedures, forms and guides as PDFs. Staff read them inside SportsVIA; they can’t download them. Choose who sees each one, and ask staff to confirm they’ve read it. They find them in their SportsVIA Passport.</p>
         ${canManage() ? `<button class="btn" id="adddoc2">${svg('plus', 16, 2.6)} Upload a document</button>` : ''}</section>`}`;
   for (const id of ['adddoc', 'adddoc2']) { const b = document.getElementById(id); if (b) b.onclick = () => documentForm(); }
   for (const b of main.querySelectorAll('[data-doc]')) b.onclick = () => documentSheet(b.dataset.doc);
@@ -669,8 +669,8 @@ function documentForm(x = null) {
   let file = null;
   const dr = modal(`<div class="meta">${x ? 'Edit document' : 'New document'}</div><h2>${x ? esc(x.title) : 'Upload a document'}</h2>
     <form id="docf" class="eq-form">
-      <label class="doc-drop" id="drop"><input type="file" id="docfile" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.txt" hidden>
-        <span class="rep-ic">${svg('doc', 22, 2)}</span><span class="grow" id="dropname">${x ? `<b>${esc(x.filename)}</b><small>Choose a file to upload a new version. Everyone who must read it will be asked again.</small>` : '<b>Choose a file</b><small>PDF, Word, Excel, PowerPoint, image or text. Up to 10 MB.</small>'}</span></label>
+      <label class="doc-drop" id="drop"><input type="file" id="docfile" accept=".pdf,.png,.jpg,.jpeg,.txt" hidden>
+        <span class="rep-ic">${svg('doc', 22, 2)}</span><span class="grow" id="dropname">${x ? `<b>${esc(x.filename)}</b><small>Choose a file to upload a new version. Everyone who must read it will be asked again.</small>` : '<b>Choose a file</b><small>PDF, image or text file, up to 10 MB. For a Word, Excel or PowerPoint file, save it as a PDF first. Staff read it inside SportsVIA and can’t download it.</small>'}</span></label>
       <label class="field">Title<input name="title" required maxlength="120" value="${esc(x?.title || '')}" placeholder="e.g. Child Safe Policy"></label>
       <div class="field"><span>Type</span><div class="seg-theme wrap" role="group">${DOC_CATS.map(([v, l]) => `<button type="button" data-c="${v}" class="${(x?.category || 'policy') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <label class="field">Short description (optional)<textarea name="description" rows="2" maxlength="600" placeholder="What it covers, in a sentence">${esc(x?.description || '')}</textarea></label>

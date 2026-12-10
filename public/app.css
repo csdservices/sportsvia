@@ -680,3 +680,19 @@ a.avatar-link:active { transform: scale(0.95); }
 .oos-line[hidden] { display: none; }
 .oos-line small { display: block; width: 100%; padding-left: 32px; font-weight: 500; font-size: 12.5px; color: var(--muted); }
 .q-flag { display: block; line-height: 1.4; } .q-flag svg { vertical-align: -2px; margin-right: 4px; } .q-flag[hidden] { display: none; }
+
+/* Document viewer: inside SportsVIA, no download */
+.reader { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg, #06100a); }
+.reader-top { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; border-bottom: 1px solid rgba(127,127,127,.18); background: rgba(var(--tint, 255,255,255), .04); }
+.reader-top .title { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-top .grow { min-width: 0; }
+.reader-zoom { display: flex; gap: 6px; }
+.reader-zoom .icon-btn { font-size: 22px; font-weight: 700; }
+.reader-body { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 12px 8px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.reader-page { background: #fff; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); max-width: none; }
+.reader-body > canvas.reader-page:only-child { max-width: 100%; height: auto; }
+.reader-text { white-space: pre-wrap; word-break: break-word; font: 15px/1.55 ui-monospace, Menlo, monospace; margin: 0; padding: 18px; max-width: 900px; width: 100%; background: rgba(var(--tint, 255,255,255), .05); border-radius: 14px; }
+.reader-wait { margin: 40px auto; opacity: .7; }
+.reader-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(127,127,127,.18); }
+.reader-top .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

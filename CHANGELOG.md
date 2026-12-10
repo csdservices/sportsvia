@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.36.0 — 2026-12-10
+**Documents open inside SportsVIA, with no download**
+- Staff read shared documents in a full-screen viewer in the passport: PDFs page by page (PDF.js 6.2, bundled in /vendor/pdfjs, Apache-2.0), with zoom; images and text files shown directly. No download or "Open with" prompt, and long-press/right-click saving is turned off in the viewer.
+- The file itself is only handed to the viewer: opening its address directly is refused ("Open this document in SportsVIA"), and it isn't cached.
+- Must-read documents are confirmed from the viewer ("I've read and understood this" at the bottom), so staff open it before confirming.
+- Organisations upload PDFs, images or text files. Word, Excel and PowerPoint can't be shown in the viewer, so the upload asks for a PDF instead ("Save it as a PDF, then upload that"). Any Office file shared earlier shows "Ask your organisation to share it as a PDF".
+
 ## 0.35.0 — 2026-12-10
 **Getting started, finished properly**
 - The checklist now separates the four essentials (address, roles, invite people, someone accepts) from the optional extras (logo, equipment, policy), with progress counted on the essentials.

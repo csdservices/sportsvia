@@ -16,6 +16,8 @@ const TYPES = {
   'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
 };
 const EXT_TYPE = Object.fromEntries(Object.entries(TYPES).map(([t, e]) => [e, t]));
+// Staff open documents in SportsVIA's own viewer, not as a download, so only these can be shared now
+export const VIEWABLE = new Set(['application/pdf', 'image/jpeg', 'image/png', 'text/plain']);
 const personName = (r) => `${r.given_name || ''} ${r.family_name || ''}`.trim() || r.email || 'Someone';
 const asAssignee = (d) => ({ unit_id: d.unit_id, assign_positions: d.audience_positions, assign_people: null });
 const fileOut = (obj, d, download) => new Response(obj.body, { headers: {
@@ -27,7 +29,8 @@ function fileFrom(form) {
   if (!f || typeof f === 'string' || !f.size) return null;
   const ext = String(f.name || '').split('.').pop().toLowerCase();
   const type = TYPES[f.type] ? f.type : EXT_TYPE[ext];
-  if (!type) throw new HttpError(400, 'Upload a PDF, Word, Excel, PowerPoint, image or text file');
+  if (!type) throw new HttpError(400, 'Upload a PDF, an image or a text file');
+  if (!VIEWABLE.has(type)) throw new HttpError(400, 'Staff read documents inside SportsVIA, which shows PDFs, images and text files. Save it as a PDF (File › Save as › PDF), then upload that.');
   if (f.size > MAX_FILE) throw new HttpError(400, 'That file is over 10 MB');
   return { f, type, name: String(f.name || `document.${TYPES[type]}`).slice(0, 120) };
 }
@@ -50,7 +53,7 @@ export async function documentsFor(db, personId) {
     const r = reads.find((x) => x.document_id === d.id && x.version === d.version);
     return { id: d.id, orgId: d.org_id, orgName: mems.find((m) => m.org_id === d.org_id).org_name, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category] || 'Document',
       description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file', size: d.size, place: d.unit_id ? unitPath(unitsBy[d.org_id], d.unit_id) : null,
-      updatedAt: d.updated_at, version: d.version, mustRead: !!d.must_read, readAt: r?.read_at || null, fileUrl: `/api/me/documents/${d.id}/file` };
+      updatedAt: d.updated_at, version: d.version, mustRead: !!d.must_read, readAt: r?.read_at || null, fileUrl: `/api/me/documents/${d.id}/file`, viewable: VIEWABLE.has(d.content_type), contentType: d.content_type };
   });
 }
 
@@ -63,9 +66,13 @@ export async function personDocumentsApi(request, env, person, p) {
   if (!item) throw new HttpError(404, 'This document isn’t shared with you');
   const d = await first(db, 'SELECT * FROM org_documents WHERE id = ?', item.id);
   if (match[2] === 'file' && m === 'GET') {
+    // Only SportsVIA's viewer asks for the file (it sends this header); opening the address directly
+    // in a browser, which would offer to download it, is refused.
+    if (request.headers.get('x-sv-viewer') !== '1') throw new HttpError(403, 'Open this document in SportsVIA');
+    if (!VIEWABLE.has(d.content_type)) throw new HttpError(415, 'This file can’t be shown in SportsVIA');
     const obj = await env.DOCS.get(d.storage_key);
     if (!obj) throw new HttpError(404, 'File not found');
-    return fileOut(obj, d, new URL(request.url).searchParams.has('download'));
+    return new Response(obj.body, { headers: { 'content-type': d.content_type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-disposition': 'inline' } });
   }
   if (match[2] === 'read' && m === 'POST') {
     await run(db, 'INSERT OR IGNORE INTO document_reads (document_id, person_id, version) VALUES (?, ?, ?)', d.id, person.id, d.version);
