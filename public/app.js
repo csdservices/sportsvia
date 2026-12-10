@@ -57,6 +57,7 @@ const I = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', dots: '<path d="M8 12h.01M12 12h.01M16 12h.01"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   building: '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 14h2"/>',
@@ -296,10 +297,10 @@ function show(html, { nav = true, tone = null } = {}) {
     const orgs = me?.organisations?.length || 0, orgOn = /^#\/org(\/|$|\?)/.test(h), pending = orgs ? orgPending(me) : 0;
     tabbar.classList.toggle('four', !!orgs);
     tabbar.innerHTML = `
-      <a href="#/" class="tab ${homeOn ? 'on' : ''}" aria-label="Home">${icon('home', 22, 1.9)}<span>Home</span></a>
+      <a href="#/" class="tab ${homeOn ? 'on' : ''}" aria-label="Me">${icon('user', 22, 1.9)}<span>Me</span></a>
       ${orgs ? `<a href="#/org" class="tab ${orgOn ? 'on' : ''}" aria-label="${orgs > 1 ? 'Organisations' : 'Organisation'}${pending ? `, ${pending} waiting` : ''}">${icon('building', 22, 1.9)}<span>${orgs > 1 ? 'Organisations' : 'Organisation'}</span>${pending ? `<i class="tab-n">${pending > 9 ? '9+' : pending}</i>` : ''}</a>` : ''}
       <button type="button" class="add" id="plusbtn" aria-label="Add">${icon('plus', 24, 2.4)}</button>
-      <a href="#/me" class="tab ${meOn ? 'on' : ''}" aria-label="Me">${icon('user', 22, 1.9)}<span>Me</span></a>`;
+      <a href="#/me" class="tab ${meOn ? 'on' : ''}" aria-label="Settings">${icon('gear', 22, 1.9)}<span>Settings</span></a>`;
     document.getElementById('plusbtn').onclick = plusSheet;
   }
   window.scrollTo(0, 0);
@@ -1852,7 +1853,7 @@ function myRoleBadges(orgAccess) {
 function viewProfile() {
   const p = me.person;
   show(`
-    <div class="topbar"><h1 style="text-align:left;font-size:24px;font-weight:800">Me</h1></div>
+    <div class="topbar"><h1 style="text-align:left;font-size:24px;font-weight:800">Settings</h1></div>
     <div class="me-page">
     <section class="glass card me-card" id="details"><button type="button" class="avatar me-photo" id="mephoto" aria-label="${p.photoUrl ? 'Change your photo' : 'Add a photo'}">${faceHtml(p)}<span class="cam">${icon('camera', 13, 2.4)}</span></button>
       <div style="flex:1;min-width:0"><div style="font-size:18px;font-weight:800">${esc(p.givenName)} ${esc(p.familyName)}</div><div class="small muted">ID ${esc(p.publicId)}</div>

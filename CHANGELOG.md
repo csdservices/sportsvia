@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.48.2 — 2026-12-11
+- Home: more space above and below the orb, and around the line under it.
+- Bottom bar renamed: **Home → Me** (person icon) and **Me → Settings** (gear icon); the Settings page title matches.
+
 ## 0.48.1 — 2026-12-11
 - **Apps reload themselves after an update.** Every API answer now carries the live version (`x-sv-version`); an app that was already open when a new version went live reloads once, so nobody is left on an old screen (e.g. the setup screen without the date of birth field) talking to a newer server. Passport, portal, Control Centre and sign-up pages.
 
