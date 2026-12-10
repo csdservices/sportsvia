@@ -51,3 +51,5 @@
 .st-check input { width: 20px; height: 20px; margin-top: 1px; accent-color: #a8e336; flex-shrink: 0; }
 .st-foot { text-align: center; margin-top: 28px; font-size: 12px; color: var(--faint); }
 .st-foot a { color: var(--muted); }
+.st-licform { display: flex; gap: 8px; }
+.st-licform input { flex: 1; min-width: 0; font: inherit; font-size: 16px; min-height: 48px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(var(--tint), .06); color: var(--text); text-transform: uppercase; letter-spacing: .05em; }

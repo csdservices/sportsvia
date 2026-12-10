@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.50.0 — 2026-12-11
+- **Licence keys** (Control Centre → **Licence keys**) for plans billed outside online payments: choose the plan, length (1–36 months), an optional member limit and a note (invoice number, promotion), and optionally the organisation. Switch it on for them straight away, or give them the key (SV-XXXX-XXXX-XXXX) to enter on their plan page (**Have a licence key?**). Keys work once; a new licence starts when the current one ends; cancelling a key in use ends that plan now. Migration 0041.
+- **SportsVIA controls subscriptions**: each organisation's page in the Control Centre has a **Subscription** panel to set what they're on (managed by SportsVIA, free trial until a date, or a plan, paid by invoice, monthly or yearly, with an optional end date), give a licence, and **Deactivate / Reactivate**.
+- **Deactivated** organisations' portals are locked with a message to contact SportsVIA (their owner can still download their data; staff passports aren't affected).
+- When a plan with an end date (or a licence) ends, the portal is read-only for 30 days, then closes, like a trial. Control Centre Today shows **plans ending in the next 30 days**; the Organisations list shows each one's plan and end date.
+
 ## 0.49.0 — 2026-12-11
 - **Grow through staff**: people using the passport without an organisation see a **Share your passport with your workplace** card on Me, and once a short pop-up explaining how sharing works (get linked by your organisation; not on SportsVIA yet? send them our link, free 14-day trial). **Share SportsVIA with them** opens the phone's share sheet with a ready-made message and the website link (or copies it).
 - **Referrals**: the shared link carries the person's SportsVIA ID; if that workplace starts a trial, the organisation records who shared it (`organisations.referred_by`, migration 0040), shown on the organisation's page in the Control Centre.

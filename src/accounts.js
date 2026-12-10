@@ -6,6 +6,7 @@ import { all, first, run, audit } from './data.js';
 import { limit } from './security.js';
 import { sendEmails, emailLayout } from './email.js';
 import { notify } from './notify.js';
+import { redeemLicence } from './licences.js';
 import { billingOn, billingMode, startCheckout, portalLink, usageSummary, cleanBillingDetails, billedQuantity } from './billing.js';
 import { PLANS, planById, priceFor, accountState, publicAccount, trialColumns, addDays, TRIAL_DAYS, TRIAL_MEMBER_CAP, READ_ONLY_DAYS } from './plans.js';
 
@@ -62,6 +63,7 @@ export async function startApi(request, env, person, p, { uniqueId }) {
   const link = org && await first(db, 'SELECT role FROM org_users WHERE org_id = ? AND person_id = ?', orgId, person.id);
   if (!org || !link || !['owner', 'admin'].includes(link.role)) throw new HttpError(404, 'Not found');
   const acct = accountState(org);
+  if (acct.kind === 'suspended') throw new HttpError(403, 'This organisation’s SportsVIA account has been deactivated. Please contact SportsVIA.');
   if (acct.kind === 'unmanaged') throw new HttpError(409, 'This organisation’s account is managed by SportsVIA. Please contact us about your plan.');
   const needOwner = () => { if (link.role !== 'owner') throw new HttpError(403, 'Only the organisation’s owner can do this'); };
 
@@ -83,6 +85,14 @@ export async function startApi(request, env, person, p, { uniqueId }) {
     await run(db, 'UPDATE organisations SET billing_name = ?, billing_email = ?, billing_abn = ?, billing_address = ? WHERE id = ?', d.billing_name, d.billing_email, d.billing_abn, d.billing_address, orgId);
     await audit(db, person.id, 'billing_details_changed', 'organisation', orgId, null);
     return json({ ok: true, details: { name: d.billing_name || '', email: d.billing_email || '', abn: d.billing_abn || '', address: d.billing_address || '' } });
+  }
+
+  // Enter a licence key from SportsVIA (owner): the plan runs for the licence's months
+  if (action === '/licence' && m === 'POST') {
+    needOwner();
+    const { code } = await request.json().catch(() => ({}));
+    const ends = await redeemLicence(db, org, person, code);
+    return json({ ok: true, endsAt: ends, account: publicAccount(await first(db, 'SELECT * FROM organisations WHERE id = ?', orgId)) });
   }
 
   // Manage payment method, invoices and cancelling in Stripe's billing portal (owner)
@@ -134,7 +144,7 @@ export async function startApi(request, env, person, p, { uniqueId }) {
 export async function runAccountJobs(env, now = new Date()) {
   const db = env.DB;
   const out = { reminders: 0, closed: 0 };
-  const orgs = await all(db, "SELECT * FROM organisations WHERE account_status IN ('trial','leaving')");
+  const orgs = await all(db, "SELECT * FROM organisations WHERE (account_status IN ('trial','leaving') OR (account_status = 'active' AND plan_ends_at IS NOT NULL)) AND suspended_at IS NULL");
   const emails = [];
   for (const org of orgs) {
     const a = accountState(org, now);

@@ -48,6 +48,17 @@ function flash(text, tone = 'ok') {
   const t = document.createElement('div'); t.className = `toast ${tone}`; t.setAttribute('role', 'status'); t.textContent = text;
   document.body.appendChild(t); setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3100);
 }
+// A sheet (bottom on phones) for forms; returns the sheet element
+function sheet(html) {
+  closeSheet();
+  const w = document.createElement('div');
+  w.className = 'sheet-backdrop'; w.id = 'ccsheet';
+  w.innerHTML = `<div class="sheet glass cc-sheet" role="dialog" aria-modal="true"><button class="x cc-x" aria-label="Close" data-close>×</button>${html}</div>`;
+  w.onclick = (e) => { if (e.target === w || e.target.closest('[data-close]')) closeSheet(); };
+  document.body.appendChild(w);
+  return w.querySelector('.sheet');
+}
+function closeSheet() { document.getElementById('ccsheet')?.remove(); }
 function confirmBox(title, text, okLabel, danger) {
   return new Promise((resolve) => {
     const w = document.createElement('div');
@@ -94,7 +105,7 @@ async function start() {
   render();
 }
 
-const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['enquiries', 'Website enquiries'], ['reports', 'Reports'], ['system', 'System']];
+const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['licences', 'Licence keys'], ['enquiries', 'Website enquiries'], ['reports', 'Reports'], ['system', 'System']];
 // Pages reached from another page (kept highlighted under their parent in the menu)
 const SUB = { person: 'people', org: 'orgs' };
 function shell(content, active) {
@@ -149,6 +160,7 @@ async function render() {
     if (page === 'system') return drawSystem();
     if (page === 'reports') return drawReports();
     if (page === 'enquiries') return drawEnquiries();
+    if (page === 'licences') return drawLicences();
   } catch (e) { main().innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 
@@ -396,7 +408,7 @@ async function drawOrgs() {
   const orgs = await api('/admin/organisations');
   main().innerHTML += `<div class="page-head"><h1>Organisations</h1><span class="muted small">${orgs.length} in total</span></div>
     <section class="glass panel"><table class="otable"><thead><tr><th>Organisation</th><th>Members</th><th>Roles</th><th class="hide-sm">Owner</th></tr></thead><tbody>
-      ${orgs.map((o) => `<tr data-o="${esc(o.id)}" tabindex="0"><td><div class="title">${esc(o.name)}${o.isDemo ? ' <span class="tag">Demo</span>' : ''}</div></td><td>${o.members}</td><td>${o.roles}</td><td class="hide-sm">${o.owners ? esc(o.owners) : '<span class="muted">No owner yet</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}
+      ${orgs.map((o) => `<tr data-o="${esc(o.id)}" tabindex="0"><td><div class="title">${esc(o.name)}${o.isDemo ? ' <span class="tag">Demo</span>' : ''}${o.suspendedAt ? ' <span class="tag bad-tag">Deactivated</span>' : ''}</div><div class="meta">${o.suspendedAt ? 'Deactivated' : !o.accountStatus ? 'Managed by SportsVIA' : o.accountStatus === 'active' ? `${PLAN_NAMES[o.plan] || 'Basic'}${o.planEndsAt ? ` until ${day(o.planEndsAt)}` : ''}` : o.accountStatus === 'trial' ? 'Free trial' : o.accountStatus}</div></td><td>${o.members}</td><td>${o.roles}</td><td class="hide-sm">${o.owners ? esc(o.owners) : '<span class="muted">No owner yet</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}
     </tbody></table></section>
     <div class="cols" style="margin-top:16px">
       <form class="glass panel" id="neworg"><h2>New organisation</h2>
@@ -523,6 +535,7 @@ async function drawToday() {
     t.notices && row('#/notices', t.notices, 'Blue Card notices open', 'bad'),
     t.queue && row('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `Oldest has waited ${ago(t.oldest)}` : ''),
     t.requests && row('#/requests', t.requests, 'qualification requests', 'warn'),
+    t.plansEnding && row('#/licences', t.plansEnding, `plan${t.plansEnding === 1 ? '' : 's'} ending in the next 30 days`, 'warn', 'Renew or invoice before they end'),
     t.enquiries && row('#/enquiries', t.enquiries, `website enquir${t.enquiries === 1 ? 'y' : 'ies'} to answer`, 'warn'),
   ].filter(Boolean);
   // Speed compared with last week
@@ -700,6 +713,98 @@ async function drawPerson(id) {
 }
 
 // ------------------------------------------------------------ one organisation
+// ------------------------------------------------------------ Subscriptions and licence keys (SportsVIA controls these)
+const PLAN_NAMES = { basic: 'Basic', plus: 'Plus', pro: 'Pro', enterprise: 'Enterprise' };
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Australia/Brisbane' }) : '—');
+const inputDay = (iso) => (iso ? new Date(new Date(iso).getTime() + 10 * 3600e3 - 864e5).toISOString().slice(0, 10) : '');
+function subWords(sub) {
+  const a = sub.state;
+  if (a.kind === 'suspended') return ['bad', 'Deactivated', `Since ${day(a.since)}${a.reason ? ` · ${a.reason}` : ''}`];
+  if (a.kind === 'unmanaged') return ['info', 'Managed by SportsVIA', sub.planName ? `${sub.planName} plan, no end date` : 'No plan set'];
+  if (a.kind === 'trial') return ['info', 'Free trial', `Ends ${day(a.trialEndsAt)} · ${a.daysLeft} day${a.daysLeft === 1 ? '' : 's'} left`];
+  if (a.kind === 'active') return ['ok', `${sub.planName || 'Basic'} plan`, [sub.licence ? `Licence ${sub.licence.code}` : sub.cycle === 'invoice' ? 'Invoiced' : sub.cycle ? `Paid ${sub.cycle === 'annual' ? 'yearly' : sub.cycle}` : '', sub.planEndsAt ? `ends ${day(sub.planEndsAt)}` : 'no end date'].filter(Boolean).join(' · ')];
+  if (a.kind === 'read_only') return ['warn', a.reason === 'plan_ended' ? 'Plan ended (read-only)' : a.reason === 'leaving' ? 'Leaving (read-only)' : 'Trial ended (read-only)', `Read-only until ${day(a.readOnlyUntil)}`];
+  return ['none', 'Closed', ''];
+}
+function subPanel(d) {
+  const sub = d.subscription; if (!sub) return '<p class="muted small">Not available.</p>';
+  const [tone, title, line] = subWords(sub);
+  return `<div class="sub-now"><span class="cc-num t-${tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : 'warn'}">${tone === 'ok' ? '✓' : tone === 'bad' ? '×' : '•'}</span><div class="grow"><b>${esc(title)}</b><div class="small muted">${esc(line)}</div></div></div>
+    <div class="row-btns" style="justify-content:flex-start;margin-top:12px">
+      <button class="btn sm" id="subset">Change subscription</button><button class="btn ghost sm" id="sublic">Give a licence</button>
+      ${sub.suspendedAt ? '<button class="btn ghost sm" id="subre">Reactivate</button>' : '<button class="btn ghost sm danger-text" id="subde">Deactivate</button>'}</div>
+    ${sub.keys.length ? `<div class="small muted" style="margin-top:12px">Licence keys for them: ${sub.keys.map((k) => `<b>${esc(k.code)}</b> (${esc(k.planName)}, ${k.months} mo, ${esc(k.status)})`).join(' · ')}</div>` : ''}`;
+}
+function bindSubPanel(d, id) {
+  const sub = d.subscription; if (!sub) return;
+  const reload = (msg) => { flash(msg); render(); };
+  document.getElementById('subset')?.addEventListener('click', () => {
+    const cur = sub.state.kind === 'trial' ? 'trial' : sub.managed ? 'managed' : 'active';
+    const dr = sheet(`<h2>Subscription for ${esc(d.org.name)}</h2>
+      <form id="subf" class="stack">
+        <label class="field">What they’re on<select name="status"><option value="managed" ${cur === 'managed' ? 'selected' : ''}>Managed by SportsVIA (no limits, billed by arrangement)</option>
+          <option value="trial" ${cur === 'trial' ? 'selected' : ''}>Free trial</option><option value="active" ${cur === 'active' ? 'selected' : ''}>A plan</option></select></label>
+        <label class="field" data-for="managed active">Plan<select name="plan">${Object.entries(PLAN_NAMES).map(([v, l]) => `<option value="${v}" ${(sub.plan || 'basic') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field" data-for="active">How it’s paid<select name="cycle"><option value="invoice" ${sub.cycle === 'invoice' ? 'selected' : ''}>Invoiced by SportsVIA</option><option value="monthly" ${sub.cycle === 'monthly' ? 'selected' : ''}>Monthly</option><option value="annual" ${sub.cycle === 'annual' ? 'selected' : ''}>Yearly</option></select></label>
+        <label class="field" data-for="active">Ends on (optional)<input type="date" name="until" value="${inputDay(sub.planEndsAt)}"><small class="muted">Leave empty for no end date. After it ends the portal is read-only for 30 days, then closes.</small></label>
+        <label class="field" data-for="trial">Trial ends on<input type="date" name="trial" value="${inputDay(sub.trialEndsAt)}"></label>
+        <button class="btn block">Save</button></form>`);
+    const f = dr.querySelector('#subf');
+    const show = () => dr.querySelectorAll('[data-for]').forEach((x) => { x.hidden = !x.dataset.for.split(' ').includes(f.status.value); });
+    f.status.onchange = show; show();
+    f.onsubmit = async (e) => { e.preventDefault();
+      try { await api(`/admin/organisations/${encodeURIComponent(id)}/subscription`, { method: 'POST', body: JSON.stringify({ status: f.status.value, plan: f.plan.value, cycle: f.cycle.value, until: f.status.value === 'trial' ? f.trial.value : f.until.value }) }); closeSheet(); reload('Subscription saved'); }
+      catch (err) { flash(err.message, 'bad'); } };
+  });
+  document.getElementById('sublic')?.addEventListener('click', () => licenceForm({ orgId: id, orgName: d.org.name }));
+  document.getElementById('subde')?.addEventListener('click', () => {
+    const dr = sheet(`<h2>Deactivate ${esc(d.org.name)}?</h2><p class="muted">Their portal is locked straight away, with a message to contact SportsVIA. Their owner can still download their data. Staff passports aren’t affected. You can reactivate them any time.</p>
+      <label class="field">Reason (optional, shown to them)<input id="dereason" maxlength="300" placeholder="e.g. Invoice overdue"></label><button class="btn block danger" id="dego">Deactivate</button>`);
+    dr.querySelector('#dego').onclick = async () => { try { await api(`/admin/organisations/${encodeURIComponent(id)}/deactivate`, { method: 'POST', body: JSON.stringify({ reason: dr.querySelector('#dereason').value }) }); closeSheet(); reload('Deactivated'); } catch (err) { flash(err.message, 'bad'); } };
+  });
+  document.getElementById('subre')?.addEventListener('click', async () => { try { await api(`/admin/organisations/${encodeURIComponent(id)}/reactivate`, { method: 'POST', body: '{}' }); reload('Reactivated'); } catch (err) { flash(err.message, 'bad'); } });
+}
+// Make a licence key (optionally for one organisation, and optionally switch it on for them now)
+async function licenceForm({ orgId = null, orgName = null } = {}) {
+  const orgs = orgId ? [] : await api('/admin/organisations').catch(() => []);
+  const dr = sheet(`<h2>New licence key</h2><p class="small muted" style="margin-top:-4px">For a plan billed outside online payments: an enterprise invoice, a promotion or a pilot.</p>
+    <form id="licf" class="stack">
+      <label class="field">Plan<select name="plan">${Object.entries(PLAN_NAMES).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      <label class="field">Length<select name="months">${[1, 3, 6, 12, 24, 36].map((m) => `<option value="${m}" ${m === 6 ? 'selected' : ''}>${m} month${m === 1 ? '' : 's'}</option>`).join('')}</select></label>
+      <label class="field">Member limit (optional)<input type="number" name="max" min="1" placeholder="No limit"></label>
+      <label class="field">Note (optional)<input name="note" maxlength="200" placeholder="e.g. Invoice SV-0042, Swim QLD promotion"></label>
+      ${orgId ? `<div class="field"><span>For</span><b>${esc(orgName)}</b></div>` : `<label class="field">For an organisation (optional)<select name="org"><option value="">Any organisation (they enter it)</option>${orgs.filter((o) => !o.isDemo).map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select></label>`}
+      <label class="check-line" id="actwrap" ${orgId ? '' : 'hidden'}><input type="checkbox" name="activate" ${orgId ? 'checked' : ''}> Switch it on for them now</label>
+      <button class="btn block">Create licence key</button><div id="licout"></div></form>`);
+  const f = dr.querySelector('#licf');
+  if (f.org) f.org.onchange = () => { dr.querySelector('#actwrap').hidden = !f.org.value; };
+  f.onsubmit = async (e) => { e.preventDefault();
+    try {
+      const k = await api('/admin/licences', { method: 'POST', body: JSON.stringify({ plan: f.plan.value, months: Number(f.months.value), maxMembers: f.max.value || null, note: f.note.value, orgId: orgId || f.org?.value || null, activate: f.activate.checked && !!(orgId || f.org?.value) }) });
+      dr.querySelector('#licout').innerHTML = `<div class="lic-made"><div class="small muted">Licence key</div><div class="lic-code">${esc(k.code)}</div><div class="small muted">${esc(k.planName)} · ${k.months} months${k.activatedAt ? ` · <b>switched on</b>, ends ${day(k.endsAt)}` : ' · not used yet. The organisation’s owner enters it under Subscription → Have a licence key?'}</div>
+        <button type="button" class="btn ghost sm" id="liccopy" style="margin-top:8px">Copy key</button></div>`;
+      dr.querySelector('#liccopy').onclick = () => navigator.clipboard.writeText(k.code).then(() => flash('Copied'));
+      f.querySelector('button.btn.block').hidden = true;
+      if (location.hash.startsWith('#/licences') || orgId) render();
+    } catch (err) { flash(err.message, 'bad'); } };
+}
+async function drawLicences() {
+  const keys = await api('/admin/licences');
+  const tone = { active: 'ok', unused: 'info', ended: 'none', revoked: 'bad' };
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">Plans billed outside online payments</div><h1>Licence keys</h1></div>
+    <div class="row-btns" style="justify-content:flex-start;margin-bottom:14px"><button class="btn" id="newlic">${svg('plus', 16, 2.6)} New licence key</button></div>
+    ${keys.length ? `<section class="glass panel" style="padding:6px 8px"><table class="otable"><thead><tr><th>Key</th><th>Plan</th><th>Organisation</th><th class="hide-sm">Ends</th><th></th></tr></thead><tbody>
+      ${keys.map((k) => `<tr><td><b class="lic-mono">${esc(k.code)}</b>${k.note ? `<div class="meta">${esc(k.note)}</div>` : ''}</td><td>${esc(k.planName)}<div class="meta">${k.months} months${k.maxMembers ? ` · up to ${k.maxMembers}` : ''}</div></td>
+        <td>${k.orgName ? `<a href="#/org?id=${encodeURIComponent(k.orgId)}">${esc(k.orgName)}</a>` : '<span class="muted">Not used yet</span>'}<div class="meta"><span class="dotlabel t-${tone[k.status]}">${esc(k.status)}</span></div></td>
+        <td class="hide-sm">${k.endsAt ? day(k.endsAt) : '—'}</td><td>${k.status === 'revoked' ? '' : `<button class="link" data-copy="${esc(k.code)}">Copy</button> · <button class="link danger-text" data-revoke="${esc(k.id)}" data-code="${esc(k.code)}">Cancel</button>`}</td></tr>`).join('')}</tbody></table></section>`
+      : `<section class="glass panel cc-card"><div class="cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>No licence keys yet</b><div class="small muted">Make one for an enterprise customer you invoice, a promotion or a pilot.</div></div></div></section>`}`;
+  document.getElementById('newlic').onclick = () => licenceForm();
+  main().querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => flash('Copied')));
+  main().querySelectorAll('[data-revoke]').forEach((b) => b.onclick = async () => {
+    if (!(await confirmBox(`Cancel licence ${b.dataset.code}?`, 'If it’s in use, that organisation’s plan ends now and their portal is read-only for 30 days.', 'Cancel licence', true))) return;
+    try { await api(`/admin/licences/${b.dataset.revoke}/revoke`, { method: 'POST', body: '{}' }); flash('Cancelled'); render(); } catch (err) { flash(err.message, 'bad'); }
+  });
+}
 async function drawOrg(id) {
   const d = await api('/admin/organisations/' + encodeURIComponent(id));
   const o = d.org, s = d.setup, c = d.compliance;
@@ -718,6 +823,7 @@ async function drawOrg(id) {
     </div>
     <h2 class="sect">Setup</h2>
     <section class="glass panel"><div class="steps">${steps.map(([l, done]) => `<span class="stepchip ${done ? 'done' : ''}">${done ? svg('ok', 13, 3) : ''}${esc(l)}</span>`).join('')}</div></section>
+    <h2 class="sect">Subscription</h2><section class="glass panel" id="subbox">${subPanel(d)}</section>
     <h2 class="sect">Their team (portal access)</h2>
     <section class="glass panel"><ul class="alist">${d.team.map((t) => `<li class="arow"><div class="grow"><a class="title" href="#/person?id=${encodeURIComponent(t.personId)}">${esc(t.name)}</a><div class="meta">${esc([{ owner: 'Owner', admin: 'Admin', approver: 'Approver' }[t.role] || t.role, t.place, t.email].filter(Boolean).join(' · '))}</div></div></li>`).join('') || '<li class="muted small">No one yet. Give someone access on the Organisations page.</li>'}</ul></section>
     <h2 class="sect">People</h2>
@@ -727,5 +833,6 @@ async function drawOrg(id) {
     </tbody></table></section>
     ${d.invited.length ? `<p class="small muted" style="margin:8px 4px">Invited, not accepted: ${esc(d.invited.map((x) => `${x.name || x.email} (${dmy(x.invitedAt)})`).join(', '))}</p>` : ''}
     <h2 class="sect">Activity</h2><section class="glass panel">${activityList(d.activity)}</section>`;
+  bindSubPanel(d, id);
   for (const tr of main().querySelectorAll('[data-p]')) { const go = () => { location.hash = '#/person?id=' + encodeURIComponent(tr.dataset.p); }; tr.onclick = go; tr.onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
 }

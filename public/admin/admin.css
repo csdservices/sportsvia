@@ -196,3 +196,21 @@ a.cc-stat:hover { background: rgba(var(--tint), .08); }
 .enq-msg { margin: 12px 0 0; white-space: pre-wrap; font-size: 14.5px; line-height: 1.5; }
 .enq.done { opacity: .6; }
 @media (max-width: 720px) { .enq-top { flex-direction: column; } }
+
+/* v0.50 Subscriptions and licence keys */
+.cc-sheet { max-height: 88vh; overflow: auto; position: relative; }
+.cc-sheet .stack { display: grid; gap: 12px; margin-top: 10px; }
+.cc-sheet .field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 13.5px; }
+.cc-sheet .field[hidden] { display: none; }
+.cc-sheet select, .cc-sheet input:not([type=checkbox]) { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(var(--tint), .06); color: var(--text); }
+.cc-x { position: absolute; top: 10px; right: 12px; width: 36px; height: 36px; border-radius: 18px; border: 1px solid var(--line); background: transparent; color: var(--text); font-size: 20px; cursor: pointer; }
+.sub-now { display: flex; gap: 14px; align-items: center; }
+.sub-now .cc-num.t-ok { background: rgba(200,245,90,.18); color: #c8f55a; }
+.lic-made { margin-top: 14px; padding: 14px; border-radius: 16px; background: rgba(200,245,90,.1); border: 1px solid rgba(200,245,90,.4); }
+.lic-code, .lic-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; }
+.lic-code { font-size: 22px; font-weight: 800; margin: 4px 0; }
+.dotlabel { font-weight: 700; text-transform: capitalize; }
+.dotlabel.t-ok { color: #c8f55a; } .dotlabel.t-info { color: #b8b6f5; } .dotlabel.t-bad { color: #ff8a7e; }
+.check-line { display: flex; gap: 10px; align-items: center; font-weight: 600; }
+.bad-tag { background: rgba(255,107,94,.18) !important; color: #ff8a7e !important; }
+.check-line[hidden] { display: none; }

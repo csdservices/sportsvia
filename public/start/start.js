@@ -186,6 +186,7 @@ async function viewPlan() {
     : a.kind === 'read_only' ? `<span class="st-pill ${a.reason === 'leaving' ? 'bad' : 'warn'}">${a.reason === 'leaving' ? 'Leaving' : 'Trial ended'} · read-only</span>`
     : '<span class="st-pill bad">Closed</span>';
   const line = a.kind === 'trial' ? `Your trial ends on <b>${esc(date(a.trialEndsAt))}</b>. Choose a plan any time to keep everything running.`
+    : a.kind === 'active' && a.licensed ? `Your plan is on a licence from SportsVIA${a.endsAt ? ` until <b>${esc(date(a.endsAt))}</b>` : ''}. Contact SportsVIA to renew it.`
     : a.kind === 'active' ? (s.billing?.connected ? 'Thanks for choosing SportsVIA. Your payment is set up, and invoices go to your billing email.' : 'Thanks for choosing SportsVIA. SportsVIA will be in touch to set up billing.')
     : a.kind === 'read_only' && a.reason === 'leaving' ? `Your portal is read-only until <b>${esc(date(a.readOnlyUntil))}</b>, then it closes. Download your data before then. Changed your mind? Choose a plan below.`
     : a.kind === 'read_only' ? `Your portal is read-only until <b>${esc(date(a.readOnlyUntil))}</b>. Choose a plan to pick up where you left off, or download your data and leave.`
@@ -205,6 +206,11 @@ async function viewPlan() {
     </div>
     ${!owner ? '<div class="notice">Only your organisation’s owner can choose a plan or leave.</div>' : ''}
     ${cycleToggle()}${planCards({ members: s.members, current: a.kind === 'active' ? a.plan : null, canChoose: owner && a.kind !== 'closed', showChoose: true })}
+    ${owner && a.kind !== 'closed' ? `<section class="glass st-leave st-licence">
+      <h2>Have a licence key?</h2>
+      <p class="muted small" style="margin:0 0 10px">If SportsVIA has given you a licence key (for example with an invoice or a promotion), enter it here to switch on your plan.</p>
+      <form id="licf" class="st-licform"><input name="code" autocomplete="off" autocapitalize="characters" placeholder="SV-XXXX-XXXX-XXXX" aria-label="Licence key" required><button class="btn">Use key</button></form>
+      <div id="licout"></div></section>` : ''}
     ${a.kind !== 'active' && a.kind !== 'closed' ? `<section class="glass st-leave">
       <h2>${a.kind === 'read_only' && a.reason === 'leaving' ? 'Download your data' : 'Not for you? Download your data and leave'}</h2>
       <p class="muted small" style="margin:0">One download with your compliance report (PDF), your members and their qualifications (spreadsheets), and the certificates behind them. Your people’s passports stay theirs either way.</p>
@@ -217,8 +223,15 @@ async function viewPlan() {
   root.querySelectorAll('[data-choose]').forEach((b) => { b.onclick = () => confirmPlan(s, b.dataset.choose); });
   const lv = document.getElementById('leave');
   if (lv) lv.onclick = () => confirmLeave(s);
+  const lf = document.getElementById('licf');
+  if (lf) lf.onsubmit = async (e) => {
+    e.preventDefault(); const b = lf.querySelector('button'); b.disabled = true;
+    try { const r = await post(`/start/organisations/${encodeURIComponent(s.id)}/licence`, { code: lf.code.value }); await viewPlan(); toastMsg(`Licence switched on until ${date(r.endsAt)}.`); }
+    catch (err) { document.getElementById('licout').innerHTML = `<div class="notice bad" style="margin-top:10px">${esc(err.message)}</div>`; b.disabled = false; }
+  };
 }
 
+function toastMsg(text) { const t = document.createElement('div'); t.className = 'toast ok'; t.textContent = text; document.body.appendChild(t); setTimeout(() => t.remove(), 3200); }
 function sheet(html, onConfirm) {
   const el = document.createElement('div');
   el.className = 'st-sheet';

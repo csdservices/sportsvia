@@ -557,8 +557,9 @@ async function drawBilling() {
   let tone = 'ok', title, line, action = '';
   if (!a) { title = 'Managed by SportsVIA'; line = 'Your plan and billing are arranged directly with SportsVIA. Get in touch to change anything.'; tone = 'info'; }
   else if (a.kind === 'trial') { title = 'Free trial'; line = `${a.daysLeft} day${a.daysLeft === 1 ? '' : 's'} left · ends ${date(a.trialEndsAt)} · up to ${a.memberCap} people`; tone = a.daysLeft <= 2 ? 'warn' : 'info'; action = `<a class="btn" href="${planUrl}">Choose a plan</a>`; }
+  else if (a.kind === 'active' && a.licensed) { title = `${a.planName || 'Basic'} plan`; line = `On a licence from SportsVIA${a.endsAt ? ` · until ${date(a.endsAt)}` : ''}`; tone = 'ok'; action = `<a class="btn ghost" href="${planUrl}">Licence key</a>`; }
   else if (a.kind === 'active') { title = `${a.planName || 'Basic'} plan`; line = `${a.cycle === 'annual' ? 'Paid yearly' : 'Paid monthly'}${a.since ? ` · since ${date(a.since.replace(' ', 'T') + 'Z')}` : ''}`; action = `<a class="btn ghost" href="${planUrl}">See plans</a>`; }
-  else if (a.kind === 'read_only') { tone = 'warn'; title = a.reason === 'leaving' ? 'Leaving SportsVIA' : 'Free trial ended'; line = `Read-only until ${date(a.readOnlyUntil)}, then the portal closes.`; action = `<a class="btn" href="${planUrl}">${a.reason === 'leaving' ? 'Change my mind' : 'Choose a plan'}</a>`; }
+  else if (a.kind === 'read_only') { tone = 'warn'; title = a.reason === 'leaving' ? 'Leaving SportsVIA' : a.reason === 'plan_ended' ? 'Plan ended' : 'Free trial ended'; line = `Read-only until ${date(a.readOnlyUntil)}, then the portal closes.`; action = `<a class="btn" href="${planUrl}">${a.reason === 'leaving' ? 'Change my mind' : 'Choose a plan'}</a>`; }
   const cycle = a?.cycle || 'monthly', planId = a?.plan || 'basic';
   const est = info?.prices?.[planId]?.[cycle] || null;
   const isOwner = o.role === 'owner';
@@ -584,7 +585,7 @@ async function drawBilling() {
             ${bl.mode === 'test' ? '<p class="small muted" style="margin:10px 0 0">Test mode: no real money is charged.</p>' : ''}`; })()}
       </section>
     </div>
-    ${(() => { const pl = (info?.plans || []).find((x) => x.id === planId) || (info?.plans || [])[0]; if (!pl || pl.contact) return '';
+    ${(() => { const pl = (info?.plans || []).find((x) => x.id === planId) || (info?.plans || [])[0]; if (!pl || pl.contact || a?.licensed) return '';
       const rate = cycle === 'annual' ? pl.annual : pl.monthly, minN = Math.ceil(pl.minimumMonthly / rate);
       return `<section class="glass panel bill-how" id="billhow"><h2>How you’re billed</h2>
       <ol class="bill-steps">

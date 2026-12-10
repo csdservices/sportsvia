@@ -23,6 +23,7 @@ import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } 
 import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
 import { siteApi, adminEnquiries } from './site.js';
+import { adminLicenceApi, subscriptionInfo } from './licences.js';
 import { wrapDb, encField, encryptExisting, runBackup, runRetention } from './protect.js';
 // The database as the app sees it: dates of birth and licence numbers decrypted (see protect.js)
 const protectEnv = (env) => (env.DB?.__protected ? env : { ...env, DB: wrapDb(env.DB, env) });
@@ -452,13 +453,14 @@ async function api(request, env, url) {
       return json(r);
     }
     if (p === '/admin/organisations' && m === 'GET') {
-      return json(await all(db, `SELECT o.id, o.name, o.created_at AS createdAt, o.is_demo AS isDemo,
+      return json(await all(db, `SELECT o.id, o.name, o.created_at AS createdAt, o.is_demo AS isDemo, o.account_status AS accountStatus, o.plan, o.plan_ends_at AS planEndsAt, o.suspended_at AS suspendedAt,
           (SELECT count(*) FROM memberships ms WHERE ms.org_id = o.id AND ms.status = 'active') AS members,
           (SELECT count(*) FROM positions ps WHERE ps.org_id = o.id AND ps.active = 1) AS roles,
           (SELECT group_concat(pe.email, ', ') FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = o.id AND u.role = 'owner') AS owners
         FROM organisations o ORDER BY o.name`));
     }
     // ---- Today: what needs SportsVIA now, and how quickly checks are going
+    if (p.startsWith('/admin/licences') || /^\/admin\/organisations\/[^/]+\/(subscription|deactivate|reactivate)$/.test(p)) { const r = await adminLicenceApi(request, env, person, p); if (r) return r; }
     if (p.startsWith('/admin/enquiries')) { const r = await adminEnquiries(request, env, person, p); if (r) return r; }
     if (p === '/admin/today' && m === 'GET') {
       const day = (n) => `datetime('now', '-${n} days')`;
@@ -469,6 +471,7 @@ async function api(request, env, url) {
             (SELECT count(*) FROM bluecard_notices WHERE cleared_at IS NULL) AS notices,
             (SELECT count(*) FROM qualification_requests WHERE status = 'open') AS requests,
             (SELECT count(*) FROM enquiries WHERE handled_at IS NULL) AS enquiries,
+            (SELECT count(*) FROM organisations WHERE plan_ends_at IS NOT NULL AND suspended_at IS NULL AND account_status = 'active' AND plan_ends_at > datetime('now') AND plan_ends_at < datetime('now', '+30 days')) AS plansEnding,
             (SELECT count(*) FROM organisations WHERE is_demo = 0) AS orgs,
             (SELECT count(*) FROM people WHERE closed_at IS NULL AND email NOT LIKE '%.invalid') AS people,
             (SELECT count(*) FROM people WHERE created_at >= ${day(7)} AND email NOT LIKE '%.invalid') AS newPeople,
@@ -622,6 +625,7 @@ async function api(request, env, url) {
       const withRoles = people.filter((x) => !['no_roles', 'starting'].includes(x.overall));
       const units = await loadUnits(db, org.id);
       return json({
+        subscription: await subscriptionInfo(db, org),
         referredBy: org.referred_by ? await first(db, 'SELECT given_name, family_name, public_id FROM people WHERE id = ?', org.referred_by).then((r) => r && { name: `${r.given_name} ${r.family_name}`.trim(), publicId: r.public_id }) : null,
         org: { id: org.id, name: org.name, createdAt: org.created_at, isDemo: !!org.is_demo, address: addrOut(org), ...brand(org) },
         team: team.map((t) => ({ personId: t.id, name: `${t.given_name} ${t.family_name}`.trim() || t.email, email: t.email, role: t.role, place: t.unit_id ? unitPath(units, t.unit_id) : null })),
@@ -947,6 +951,15 @@ const emailList = (v) => String(v || '').split(/[\s,;]+/).map((e) => e.trim().to
 const pilotEmails = (env) => new Set([...emailList(env.PILOT_EMAILS), ...emailList(env.ADMIN_EMAILS)]);
 const isSecure = (url) => url.protocol === 'https:' || url.hostname === 'localhost';
 
+// How many people (linked or invited) an organisation can have: the trial's limit, or a licence's
+async function memberCap(db, org, acct) {
+  if (acct.kind === 'trial') return { max: TRIAL_MEMBER_CAP, message: trialCapMessage() };
+  if (acct.kind === 'active' && org.licence_id) {
+    const k = await first(db, 'SELECT max_members FROM licence_keys WHERE id = ?', org.licence_id);
+    if (k?.max_members) return { max: k.max_members, message: `Your licence covers up to ${k.max_members} people (linked or invited). Contact SportsVIA to add more.` };
+  }
+  return null;
+}
 const trialCapMessage = () => `The free trial covers up to ${TRIAL_MEMBER_CAP} people (linked or invited). Choose a plan to add more.`;
 
 // After signing in, go back to the sign-up pages if that's where they came from (never anywhere else)
@@ -1209,9 +1222,14 @@ async function orgApi(request, env, person, orgId, p) {
   // Organisations set up by SportsVIA are 'unmanaged' and never limited here.
   const acct = accountState(org);
   if (acct.kind === 'closed' && !support) throw new HttpError(403, 'This organisation has closed its SportsVIA account.');
+  // Deactivated by SportsVIA: only the owner's data download stays open
+  if (acct.kind === 'suspended' && !support && !(p === '/export' && m === 'GET')) {
+    throw new HttpError(403, 'This organisation’s SportsVIA account has been deactivated. Please contact SportsVIA.');
+  }
   if (acct.kind === 'read_only' && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {
     throw new HttpError(403, acct.reason === 'leaving'
       ? 'Your organisation is leaving SportsVIA, so the portal is read-only. You can still view and download everything.'
+      : acct.reason === 'plan_ended' ? 'Your plan has ended, so the portal is read-only. Contact SportsVIA to renew it.'
       : 'Your free trial has ended, so the portal is read-only. Choose a plan to keep going.');
   }
   // Opening the portal: who and what it is (and, for support, a record that SportsVIA looked)
@@ -1315,7 +1333,8 @@ async function orgApi(request, env, person, orgId, p) {
     const heldNow = new Set((await all(db, `SELECT membership_id || '|' || position_id || '|' || ifnull(unit_id, '') AS k FROM appointments WHERE org_id = ? AND end_date IS NULL`, orgId)).map((x) => x.k));
     const results = [], stmts = [], emailsOut = [], seen = new Set();
     // During the free trial, only so many people can be invited or linked
-    let room = acct.kind === 'trial' ? TRIAL_MEMBER_CAP - (await trialHeadcount(db, orgId)) : Infinity;
+    const cap = await memberCap(db, org, acct);
+    let room = cap ? cap.max - (await trialHeadcount(db, orgId)) : Infinity;
     for (const [i, r] of rows.entries()) {
       const email = String(r.email || '').trim().toLowerCase();
       const name = String(r.name || '').trim().slice(0, 100) || null;
@@ -1342,7 +1361,7 @@ async function orgApi(request, env, person, orgId, p) {
         results.push({ row: i, email, status: 'added', reason: 'Already linked: roles added' });
         continue;
       }
-      if (room <= 0) { fail(trialCapMessage()); continue; }
+      if (room <= 0) { fail(cap.message); continue; }
       room--;
       const id = newId();
       const inviteToken = randomToken(18);
@@ -1392,7 +1411,7 @@ async function orgApi(request, env, person, orgId, p) {
       await getReadyNow(env, [existing.person_id]);
       return json({ id: existing.id, added: true }, 201);
     }
-    if (acct.kind === 'trial' && (await trialHeadcount(db, orgId)) >= TRIAL_MEMBER_CAP) throw new HttpError(403, trialCapMessage());
+    { const cap = await memberCap(db, org, acct); if (cap && (await trialHeadcount(db, orgId)) >= cap.max) throw new HttpError(403, cap.message); }
     const target = await first(db, 'SELECT id FROM people WHERE email = ?', email);
     const id = newId();
     const invitedName = String(body.name || '').trim().slice(0, 100) || null;

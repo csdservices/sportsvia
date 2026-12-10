@@ -49,10 +49,19 @@ const addDays = (iso, days) => new Date(new Date(iso).getTime() + days * 86400e3
 // Where an organisation's account stands right now.
 export function accountState(org, now = new Date()) {
   const t = now.toISOString();
+  // Deactivated by SportsVIA: the portal is locked, whatever the plan
+  if (org.suspended_at) return { kind: 'suspended', since: org.suspended_at, reason: org.suspended_reason || null };
   const s = org.account_status;
   if (!s) return { kind: 'unmanaged' };
   if (s === 'closed') return { kind: 'closed', closedAt: org.closed_at };
-  if (s === 'active') return { kind: 'active', plan: org.plan, cycle: org.billing_cycle || 'monthly', since: org.plan_chosen_at };
+  if (s === 'active') {
+    // A plan with an end date (a licence, or set by SportsVIA): once it ends, read-only for 30 days, then closed
+    if (org.plan_ends_at && t >= org.plan_ends_at) {
+      const until = addDays(org.plan_ends_at, READ_ONLY_DAYS);
+      return t < until ? { kind: 'read_only', reason: 'plan_ended', planEndedAt: org.plan_ends_at, readOnlyUntil: until } : { kind: 'closed', due: true };
+    }
+    return { kind: 'active', plan: org.plan, cycle: org.billing_cycle || 'monthly', since: org.plan_chosen_at, endsAt: org.plan_ends_at || null, licensed: !!org.licence_id };
+  }
   if (s === 'trial') {
     if (t < org.trial_ends_at) {
       const daysLeft = Math.max(1, Math.ceil((new Date(org.trial_ends_at) - now) / 86400e3));
