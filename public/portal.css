@@ -763,3 +763,10 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .audit-st { flex: none; text-align: right; max-width: 46%; }
 .audit-st .meta { margin-top: 4px; }
 @media (max-width: 640px) { .audit-list .orow { flex-direction: column; } .audit-st { text-align: left; max-width: none; } }
+
+.sub-details summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+.t-bad { color: var(--bad-text); }
+
+.wwcc-page { display: grid; gap: 16px; }
+.wwcc-page .tiles { margin: 0; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }

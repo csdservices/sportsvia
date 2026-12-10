@@ -162,7 +162,23 @@ function evaluateRole(appt, best, catalogue, today) {
 // result: met | expiring | grace | provisional | pending | missing | expired | incomplete | due_after_start | manual_check
 // appt.state: the state where the role is (from the site/sport/club or organisation address), or null.
 // result can also be: wrong_state (held, but not valid where the role is) | unavailable (no version for that state yet)
+// An exemption on the exemptions register satisfies a Working with Children Check requirement
+// (shown as "Exempt", not as a check held)
+const isWwccRule = (rule) => (typeof rule === 'string' ? rule.startsWith('wwcc') : rule.family ? [].concat(rule.family).some((f) => String(f).startsWith('wwcc')) : rule.qual ? String(rule.qual).startsWith('wwcc') : false);
+function exemptionFor(appt) {
+  let list = appt?.exemptions;
+  if (!list && appt?.exemptions_json) { try { list = JSON.parse(appt.exemptions_json); } catch { list = []; } }
+  return (list || []).find((e) => e && e.id && (!e.state || !appt.state || e.state === appt.state)) || null;
+}
 function evaluateRule(rule, best, catalogue, appt, today) {
+  const r = evaluateRuleRaw(rule, best, catalogue, appt, today);
+  if (r.blocks && isWwccRule(rule)) {
+    const ex = exemptionFor(appt);
+    if (ex) return { ...r, result: 'exempt', blocks: false, exemption: { reason: ex.reason, until: ex.endDate || null } };
+  }
+  return r;
+}
+function evaluateRuleRaw(rule, best, catalogue, appt, today) {
   if (typeof rule === 'string') return qual(rule, best, catalogue, appt);
 
   // A family of state versions, e.g. "Working with Children Check (paid)": the role's state picks the version

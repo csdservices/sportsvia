@@ -4,6 +4,18 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.39.0 — 2026-12-10
+**Working with Children: state steps and the exemptions register**
+- New portal page **People → Working with Children** (Blue Cards stays for Queensland's linking and notices).
+- **State steps** with due dates, To do items, and links to each state's system:
+  - Victoria: record each person in **WWC Connect** within 7 days of a worker starting (21 days for volunteers).
+  - Tasmania: add your organisation to the person's **RWVP** within 10 working days of starting, and remove it within 10 working days of leaving.
+  - NSW: **verify the check with the Office of the Children's Guardian** before they start.
+  - Mark done with the date and an optional note; undo if needed. Steps due within 7 days, or overdue, also show on the Overview's To do.
+- **Exemptions register**: who's working with children without a check and why (parent volunteer, under age, short-term, interstate visitor, close relative, registered teacher or police, incidental contact, or another exemption with a note), the state, and from/until dates. While an exemption is in use, the person's WWCC requirement shows as **Exempt** and counts as met; it's left out of state steps. Ended exemptions stay on the register as history. The form warns that exemptions differ by state and never cover overnight camps or close personal care in QLD and TAS.
+- **ACT staff list**: everyone with a role in the ACT, with their WWVP registration number and expiry, and **Download for Access Canberra** (spreadsheet file; add dates of birth before sending, as SportsVIA doesn't hold them).
+- Reports and the passport show "Exempt" where it applies. Migration 0034.
+
 ## 0.38.0 — 2026-12-10
 **Passport**
 - Home tabs: **My status** | Organisation | Digital ID.

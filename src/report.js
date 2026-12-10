@@ -279,10 +279,10 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
 // Everyone's compliance right now, by role and by person, plus the Queensland Blue Card register.
 // `members` is the organisation's member list as the portal sees it (roles with each requirement).
 const REQ_WORD = { met: 'Current', expiring: 'Expiring soon', grace: 'Renew now', provisional: 'Provisional', pending: 'Being checked', missing: 'Missing', expired: 'Expired',
-  incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by the organisation', wrong_state: 'Not valid in this state', unavailable: 'Not on SportsVIA yet' };
+  incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by the organisation', exempt: 'Exempt (on the exemptions register)', wrong_state: 'Not valid in this state', unavailable: 'Not on SportsVIA yet' };
 const reqWord = (q) => (q.blueCard?.notice ? `Blue Card ${q.blueCard.notice.kind}` : q.pendingWith === 'link' ? 'Approved, not linked in the Blue Card portal'
   : q.result === 'pending' && q.pendingWith === 'organisation' ? 'Waiting for organisation approval' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'Approved, SportsVIA checking' : REQ_WORD[q.result] || q.result);
-const reqTone = (q) => (['met', 'manual_check'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info'
+const reqTone = (q) => (['met', 'manual_check', 'exempt'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info'
   : ['expiring', 'grace', 'provisional', 'due_after_start'].includes(q.result) && !q.blocks ? 'warn' : 'bad');
 const svChecking = (r) => r.status === 'not_cleared' && r.blocking.length > 0 && r.blocking.every((q) => q.result === 'pending' && q.pendingWith === 'sportsvia');
 function personStatus(m, roles) {

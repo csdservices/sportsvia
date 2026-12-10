@@ -74,7 +74,7 @@ const currentOrg = () => orgs.find((o) => o.id === orgId);
 const NAV = [
   { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
-  { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['bluecard', 'Blue Cards']] },
+  { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards']] },
   { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['documents', 'Documents'], ['reports', 'Reports']] },
   { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
 ];
@@ -160,7 +160,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
   try {
@@ -185,8 +185,9 @@ async function render() {
       if (n.unread) api(`/org/${encodeURIComponent(orgId)}/inbox/read`, { method: 'POST', body: '{}' }).catch(() => {});
       return;
     }
+    if (page === 'wwcc') { const [w] = await Promise.all([load('wwcc'), load('members').catch(() => {})]); shell('', page); return drawWwcc(w); }
     if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
-    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null, page === 'overview' ? load('documents').catch(() => null) : null]);
+    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null, page === 'overview' ? load('documents').catch(() => null) : null, page === 'overview' ? load('wwcc').catch(() => null) : null]);
     shell('', page);
     if (page === 'training') {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
@@ -280,7 +281,7 @@ function reqText(q) {
   const w = q.pendingWith === 'organisation' ? 'waiting for your approval' : q.pendingWith === 'sportsvia' ? 'you approved · SportsVIA is double-checking' : q.pendingWith === 'both' ? 'waiting for you and SportsVIA' : 'being checked';
   return {
     missing: 'not provided', expired: 'expired', incomplete: 'details missing', pending: w, expiring: 'expires soon', grace: 'in grace period',
-    due_after_start: q.dueBy ? `due by ${dmy(q.dueBy)}` : 'due after starting', provisional: 'provisional', met: 'current', manual_check: 'check manually',
+    due_after_start: q.dueBy ? `due by ${dmy(q.dueBy)}` : 'due after starting', provisional: 'provisional', met: 'current', manual_check: 'check manually', exempt: 'exempt',
   }[q.result] || q.result;
 }
 function modal(html, { wide = false } = {}) {
@@ -1056,7 +1057,7 @@ function byPlaceHtml() {
 }
 
 // ------------------------------------------------------------ search (people, roles, places, pages)
-const PAGE_WORDS = { overview: 'home dashboard summary', check: 'role check who can work', inbox: 'notifications messages alerts', expiring: 'expiry expiring renewals due', approvals: 'approve review waiting', members: 'people staff members invite', bluecard: 'blue card wwcc working with children', reports: 'reports pdf audit evidence export spreadsheet', structure: 'structure sites places clubs sports address', roles: 'roles requirements qualifications', training: 'training induction', reminders: 'reminders emails', settings: 'branding logo colour color' };
+const PAGE_WORDS = { overview: 'home dashboard summary', check: 'role check who can work', inbox: 'notifications messages alerts', expiring: 'expiry expiring renewals due', approvals: 'approve review waiting', members: 'people staff members invite', bluecard: 'blue card queensland', wwcc: 'working with children check wwcc exemptions register wwc connect rwvp wwvp ocg act staff list', reports: 'reports pdf audit evidence export spreadsheet', structure: 'structure sites places clubs sports address', roles: 'roles requirements qualifications', training: 'training induction', reminders: 'reminders emails', settings: 'branding logo colour color' };
 let searchSel = 0;
 function bindSearch() {
   const q = document.getElementById('osq'), box = document.getElementById('osres');
@@ -1143,6 +1144,13 @@ function todoItems(members, approvals) {
     items.push({ rank: days <= 14 ? 2.5 : 5.5, tone: days <= 14 ? 'warn' : 'none', m, remind: theirs.length > 0,
       title: `${m.name} starts as ${r.positionName} ${days <= 1 ? (days === 1 ? 'tomorrow' : 'today') : `in ${days} days`} and isn’t ready`,
       sub: `${dmy(r.startDate)} · needs ${[...new Set(r.blocking.map((q) => q.label))].join(', ')}` });
+  }
+  // Working with Children Check steps each state asks of organisations
+  for (const p2 of (cache.wwcc?.people || [])) for (const d2 of p2.due) {
+    const soonish = d2.dueBy <= new Date(Date.parse(today) + 7 * 86400e3).toISOString().slice(0, 10);
+    if (!d2.overdue && !soonish) continue;
+    items.push({ rank: d2.overdue ? 1.5 : 3, tone: d2.overdue ? 'bad' : 'warn', go: '#/wwcc', goLabel: 'Working with Children',
+      title: `${p2.name}: ${d2.word}`, sub: `${d2.overdue ? 'Overdue · was due' : 'Due'} ${dmy(d2.dueBy)} · ${d2.why}` });
   }
   // Documents due for review (within 30 days, or overdue)
   const in30 = new Date(Date.parse(today) + 30 * 86400e3).toISOString().slice(0, 10);
@@ -1231,7 +1239,7 @@ function downloadCsv(name, rows) {
   a.download = `${name} ${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 const REQ_STATUS = (q) => ({ met: 'Current', expiring: 'Expiring soon', grace: 'Renew now', provisional: 'Provisional', pending: 'Being checked', missing: 'Missing', expired: 'Expired',
-  incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by you', wrong_state: 'Not valid in this state', unavailable: 'Not on SportsVIA yet' }[q.result] || q.result);
+  incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by you', exempt: 'Exempt', wrong_state: 'Not valid in this state', unavailable: 'Not on SportsVIA yet' }[q.result] || q.result);
 function exportMembers(members) {
   const rows = [['Name', 'SportsVIA ID', 'Email', 'Phone', 'Compliance', 'Role', 'Place', 'Role status', 'Requirement', 'Required or desirable', 'Status', 'Detail', 'Expires']];
   for (const m of members) {
@@ -1328,6 +1336,91 @@ function drawRoleCheck(members) {
 }
 
 // ------------------------------------------------------------ QLD Blue Cards
+// ------------------------------------------------------------ Working with Children (every state)
+const STEP_LINKS = { vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_added: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'],
+  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify with the OCG', 'https://ocg.nsw.gov.au/working-children-check'] };
+function drawWwcc(w) {
+  const main = document.querySelector('main');
+  const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
+  const doneList = w.people.filter((p2) => p2.done.length);
+  main.innerHTML = `
+    <div class="page-head"><h1>Working with Children</h1><span class="muted small">What each state asks organisations to do, and your exemptions register</span></div>
+    <div class="wwcc-page">
+    <div class="tiles">
+      <div class="glass tile ${w.overdue ? 'bad' : w.dueCount ? 'warn' : 'ok'}"><div class="n">${w.dueCount}</div><div class="l">State steps to do${w.overdue ? ` · ${w.overdue} overdue` : ''}</div></div>
+      <div class="glass tile"><div class="n">${active.length}</div><div class="l">Exemptions in use</div></div>
+      ${w.act.length ? `<div class="glass tile"><div class="n">${w.act.length}</div><div class="l">On your ACT staff list</div></div>` : ''}
+    </div>
+    <section class="glass panel"><h2>To do</h2>
+      ${w.dueCount ? `<ul class="olist">${w.people.filter((p2) => p2.due.length).map((p2) => p2.due.map((d2) => `<li><div class="orow">${orb(d2.overdue ? 'bad' : 'warn', 30)}
+        <div class="grow"><div class="title">${esc(p2.name)}${p2.left ? ' <span class="meta">(left)</span>' : ''}: ${esc(d2.word)}</div>
+        <div class="meta">${d2.overdue ? '<b class="t-bad">Overdue</b> · was due' : 'Due'} ${dmy(d2.dueBy)} · ${esc(d2.why)}</div></div>
+        <div class="row-btns"><a class="btn ghost sm" href="${STEP_LINKS[d2.step][1]}" target="_blank" rel="noopener">${STEP_LINKS[d2.step][0]}</a>
+        ${canManage() ? `<button class="btn sm" data-step="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}" data-name="${esc(p2.name)}">Mark done</button>` : ''}</div></div></li>`).join('')).join('')}</ul>`
+        : `<div class="all-done">${orb('ok', 26)}<span>Nothing to do. Victorian, Tasmanian and NSW steps show here when someone starts or leaves.</span></div>`}
+    </section>
+    <section class="glass panel"><div class="panel-head"><h2 style="margin:0">Exemptions register</h2>${canManage() ? '<button class="btn sm" id="addex">Add an exemption</button>' : ''}</div>
+      <p class="muted small" style="margin-top:0">People working with children without a check because an exemption applies. Queensland requires organisations to keep this register. While an exemption is in use, the person’s Working with Children Check requirement shows as <b>Exempt</b>.</p>
+      ${active.length ? `<ul class="olist">${active.map((e) => exRow(e)).join('')}</ul>` : '<p class="meta">No one is relying on an exemption.</p>'}
+      ${past.length ? `<details class="sub-details"><summary>Ended or removed (${past.length})</summary><ul class="olist">${past.map((e) => exRow(e, true)).join('')}</ul></details>` : ''}
+    </section>
+    ${w.act.length ? `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">ACT staff list</h2><button class="btn sm ghost" id="actcsv">${svg('down', 14, 2.6)} Download for Access Canberra</button></div>
+      <p class="muted small" style="margin-top:0">Access Canberra asks organisations for their staff’s names, dates of birth, WWVP registration numbers and expiry dates. SportsVIA doesn’t hold dates of birth, so add them to the file before sending it.</p>
+      <ul class="olist">${w.act.map((a) => `<li><div class="orow"><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${a.registration ? `WWVP ${esc(a.registration)}${a.expiry ? ` · expires ${dmy(a.expiry)}` : ''}${a.checked ? '' : ' · being checked'}` : 'No WWVP registration added yet'}</div></div></div></li>`).join('')}</ul></section>` : ''}
+    ${doneList.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0)})</summary><ul class="olist">${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div></div>
+      ${canManage() ? `<button class="link small" data-undo="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}">Undo</button>` : ''}</div></li>`).join('')).join('')}</ul></details></section>` : ''}
+    </div>`;
+  for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => stepForm(b.dataset.mid, b.dataset.step, b.dataset.name);
+  for (const b of main.querySelectorAll('[data-undo]')) b.onclick = async () => {
+    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body: JSON.stringify({ membershipId: b.dataset.mid, step: b.dataset.undo, clear: true }) }); fresh(); render(); } catch (e) { flash(e.message, 'bad'); }
+  };
+  for (const b of main.querySelectorAll('[data-exrm]')) b.onclick = async () => {
+    if (!confirm('End this exemption? It stays on the register as history.')) return;
+    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/exemptions/${b.dataset.exrm}/remove`, { method: 'POST', body: '{}' }); fresh(); flash('Exemption ended'); render(); } catch (e) { flash(e.message, 'bad'); }
+  };
+  document.getElementById('addex')?.addEventListener('click', () => exemptionForm(w));
+  document.getElementById('actcsv')?.addEventListener('click', async () => {
+    try { const res = await api(`/org/${encodeURIComponent(orgId)}/wwcc/act.csv`); const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a'); a.href = url; a.download = `${currentOrg().name} ACT WWVP staff list.csv`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { flash(e.message, 'bad'); }
+  });
+}
+function exRow(e, past = false) {
+  return `<li><div class="orow">${orb(past ? 'none' : 'info', 26)}<div class="grow"><div class="title">${esc(e.name)}${e.left ? ' <span class="meta">(left)</span>' : ''}</div>
+    <div class="meta">${esc(e.reasonWord)}${e.state ? ` · ${esc(e.state)}` : ''} · from ${dmy(e.startDate)}${e.endDate ? ` to ${dmy(e.endDate)}` : ', no end date'}</div>
+    ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>${!past && canManage() ? `<button class="link small" data-exrm="${esc(e.id)}">End</button>` : ''}</div></li>`;
+}
+function stepForm(mid, step, name) {
+  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG' };
+  const d = modal(`<div class="meta">${esc(name)}</div><h2>${esc(words[step])}</h2>
+    <label class="field">Date it was done<input type="date" id="st-on" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}" max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
+    <label class="field">Note (optional)<input id="st-note" maxlength="300" placeholder="e.g. reference number, or who did it"></label>
+    <button class="btn block" id="st-save" style="margin-top:8px">Save</button>`);
+  d.querySelector('#st-save').onclick = async (ev) => {
+    ev.currentTarget.disabled = true;
+    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body: JSON.stringify({ membershipId: mid, step, doneOn: d.querySelector('#st-on').value, note: d.querySelector('#st-note').value }) });
+      fresh(); closeDrawer(); flash('Saved'); render(); } catch (e) { flash(e.message, 'bad'); ev.currentTarget.disabled = false; }
+  };
+}
+function exemptionForm(w) {
+  const people = (cache.members || []).filter((m) => m.status === 'active').sort((a, b) => a.name.localeCompare(b.name));
+  const d = modal(`<div class="meta">Exemptions register</div><h2>Add an exemption</h2>
+    <label class="field">Person<select id="ex-m"><option value="">Choose a person</option>${people.map((m) => `<option value="${esc(m.membershipId)}">${esc(m.name)}</option>`).join('')}</select></label>
+    <label class="field">Why they’re exempt<select id="ex-r">${w.reasons.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+    <label class="field">State <span class="meta">(optional)</span><select id="ex-s"><option value="">Wherever their roles are</option>${w.states.map((st) => `<option>${st}</option>`).join('')}</select></label>
+    <div class="dates-row"><label class="field">From<input type="date" id="ex-from" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label><label class="field">Until <span class="meta">(optional)</span><input type="date" id="ex-to"></label></div>
+    <label class="field">Notes<input id="ex-note" maxlength="500" placeholder="e.g. their child is in the squad; only at Saturday carnivals"></label>
+    <div class="doc-note">${svg('warn', 16, 2.2)}<p><b>Check the exemption really applies.</b> Each state has its own exemptions. In Queensland and Tasmania they never cover overnight camps or close personal care, and someone with a negative notice in any state can’t use one. The <a href="https://claude.ai/artifact/Y64rhfTCgiUYxcxq2VfgVb" target="_blank" rel="noopener">national rules guide</a> lists each state’s rules.</p></div>
+    <button class="btn block" id="ex-save">Add to the register</button>`);
+  d.querySelector('#ex-save').onclick = async (ev) => {
+    const body = { membershipId: d.querySelector('#ex-m').value, reason: d.querySelector('#ex-r').value, state: d.querySelector('#ex-s').value || null,
+      startDate: d.querySelector('#ex-from').value, endDate: d.querySelector('#ex-to').value || null, note: d.querySelector('#ex-note').value };
+    if (!body.membershipId) return flash('Choose a person', 'bad');
+    ev.currentTarget.disabled = true;
+    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/exemptions`, { method: 'POST', body: JSON.stringify(body) }); fresh(); closeDrawer(); flash('Added to the exemptions register'); render(); }
+    catch (e) { flash(e.message, 'bad'); ev.currentTarget.disabled = false; }
+  };
+}
+
 const BC_PORTAL = 'https://orgportal.bluecard.qld.gov.au/';
 const BC_LINKING = 'https://www.qld.gov.au/jobs/blue-card/organisations/linking-requirements-for-organisations';
 const BC_CHECKER = 'https://www.qld.gov.au/law/laws-regulated-industries-and-accountability/queensland-laws-and-regulations/regulated-industries-and-licensing/blue-card/organisations/valid';
@@ -1740,7 +1833,7 @@ async function remindMember(m, btn) {
 }
 
 // ------------------------------------------------------------ person page
-const reqTone = (q) => ['met', 'manual_check'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info'
+const reqTone = (q) => ['met', 'manual_check', 'exempt'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info'
   : ['expiring', 'grace', 'due_after_start', 'provisional', 'pending'].includes(q.result) && !q.blocks ? 'warn' : q.blocks ? 'bad' : 'warn';
 function drawPerson(m, ap) {
   const roles = m.roles.filter((r) => !r.ended);

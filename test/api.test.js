@@ -1462,3 +1462,39 @@ test('finishing setup hides the getting started checklist for the whole organisa
   const other = await signIn('not.admin@example.com', 'Nat', 'Other');
   assert.notEqual((await post(`/api/org/${created.id}/getting-started`, other, { done: true })).status, 200);
 });
+
+test('state WWCC steps, the exemptions register and the ACT staff list', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Two States Club', ownerEmail: 'twostates.owner@example.com' })).json();
+  const O = created.id;
+  const ow = await signIn('twostates.owner@example.com', 'Tess', 'Twostates');
+  assert.equal((await post(`/api/org/${O}/address`, ow, { address: { street: '1 Main St', suburb: 'Geelong', postcode: '3220', state: 'VIC' } })).status, 200);
+  const role = await (await post(`/api/org/${O}/roles`, ow, { name: 'Coach', requirements: [{ level: 'mandatory', rule: { family: 'wwcc_paid' } }] })).json();
+  await post(`/api/org/${O}/invitations`, ow, { email: 'vic.coach@example.com', name: 'Vic Coach', positionIds: [role.id] });
+  const vc = await signIn('vic.coach@example.com', 'Vic', 'Coach');
+  await post(`/api/memberships/${(await get('/api/me', vc)).invitations.find((i) => i.orgId === O).id}/accept`, vc, {});
+  const member = async () => (await get(`/api/org/${O}/members`, ow)).find((x) => x.email === 'vic.coach@example.com');
+  assert.equal((await member()).overall, 'not_cleared');
+  // Victoria: record in WWC Connect within 7 days of a worker starting
+  let w = await get(`/api/org/${O}/wwcc`, ow);
+  const row = w.people.find((x) => x.email === 'vic.coach@example.com');
+  assert.equal(row.due[0].step, 'vic_connect');
+  assert.match(row.due[0].why, /7 days/);
+  assert.equal(w.dueCount, 1);
+  assert.equal((await post(`/api/org/${O}/wwcc/steps`, ow, { membershipId: row.membershipId, step: 'vic_connect' })).status, 200);
+  w = await get(`/api/org/${O}/wwcc`, ow);
+  assert.equal(w.dueCount, 0);
+  assert.equal(w.people[0].done[0].word, 'Recorded in WWC Connect');
+  // An exemption makes the check requirement "Exempt" (not held), and is kept as history when removed
+  assert.equal((await post(`/api/org/${O}/wwcc/exemptions`, ow, { membershipId: row.membershipId, reason: 'other' })).status, 400, 'other needs a note');
+  const ex = await (await post(`/api/org/${O}/wwcc/exemptions`, ow, { membershipId: row.membershipId, reason: 'parent_volunteer', state: 'VIC' })).json();
+  const m1 = await member();
+  assert.equal(m1.overall, 'cleared');
+  assert.equal(m1.roles[0].requirements[0].result, 'exempt');
+  assert.equal((await get(`/api/org/${O}/wwcc`, ow)).exemptions[0].reasonWord, 'Parent volunteering in their own child’s activity');
+  assert.equal((await post(`/api/org/${O}/wwcc/exemptions/${ex.id}/remove`, ow, {})).status, 200);
+  assert.equal((await member()).overall, 'not_cleared');
+  // ACT staff list downloads as a spreadsheet file
+  const csv = await call(`/api/org/${O}/wwcc/act.csv`, { cookie: ow });
+  assert.equal(csv.status, 200);
+  assert.match(await csv.text(), /WWVP registration number/);
+});

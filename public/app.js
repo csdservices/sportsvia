@@ -89,6 +89,7 @@ function reqLabel(q) {
     case 'incomplete': return ['bad', 'Details needed'];
     case 'due_after_start': return ['warn', `Due by ${fmt(q.dueBy)}`];
     case 'manual_check': return ['none', 'Checked by your organisation'];
+    case 'exempt': return ['ok', 'Exempt'];
     default: return ['none', q.result];
   }
 }
@@ -654,7 +655,7 @@ function viewWelcome() {
 function attentionItems(s) {
   const map = new Map();
   for (const r of allRoles(s)) {
-    for (const q of r.requirements.filter((q) => q.level === 'mandatory' && !['met', 'manual_check'].includes(q.result))) {
+    for (const q of r.requirements.filter((q) => q.level === 'mandatory' && !['met', 'manual_check', 'exempt'].includes(q.result))) {
       const key = q.qualTypeId || q.label;
       if (!map.has(key)) map.set(key, { ...q, orgName: r.orgName, roles: [] });
       const rn = r.place ? `${r.positionName} (${r.place})` : r.positionName;
