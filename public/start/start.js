@@ -229,7 +229,12 @@ function confirmPlan(s, planId) {
   const online = s.billing && s.billing.mode !== 'off' && !s.billing.connected;
   const el = sheet(`<h2>Choose ${esc(p.name)}, paid ${cycle === 'annual' ? 'yearly' : 'monthly'}?</h2>
     <p class="muted" style="margin:0">${rateMoney(cycle === 'annual' ? p.annual : p.monthly)} per member a month, minimum ${money(p.minimumMonthly)} a month, plus GST.</p>
-    ${est ? `<div class="st-stat" style="margin-top:14px"><b>${money(est.perMonth)} a month</b><span>for your ${s.members} member${s.members === 1 ? '' : 's'} today${cycle === 'annual' ? ` (${money(est.perYear)} a year)` : ''}. It changes as people join or leave.</span></div>` : ''}
+    ${est ? `<div class="st-stat" style="margin-top:14px"><b>${money(est.perMonth)} a month</b><span>for your ${s.members} active member${s.members === 1 ? '' : 's'} today${cycle === 'annual' ? ` (${money(est.perYear)} a year)` : ''}.</span></div>` : ''}
+    <ul class="st-ticks" style="margin:14px 0 0">
+      <li><span>You only pay for <b>active members</b>: people linked with a current role. Invitations and people who’ve left are free.</span></li>
+      <li><span>We count them every morning, and your bill follows the count day by day. Someone who joins halfway through the month costs about half a month.</span></li>
+      <li><span>Part-month changes are added to, or taken off, your next invoice. Fewer than ${Math.ceil(p.minimumMonthly / (cycle === 'annual' ? p.annual : p.monthly))} members? You pay the ${money(p.minimumMonthly)} minimum.</span></li>
+    </ul>
     ${online ? `<div class="notice">Next you’ll add your card or bank details on Stripe’s secure payment page.${s.billing.mode === 'test' ? ' <b>Test mode:</b> no real money is charged.' : ''}</div>`
       : '<div class="notice">Online payment isn’t switched on yet. SportsVIA will contact you to set up billing. Nothing is charged until then.</div>'}`, async () => {
     const r = await post(`/start/organisations/${encodeURIComponent(s.id)}/plan`, { plan: planId, cycle });

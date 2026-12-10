@@ -557,7 +557,7 @@ async function drawBilling() {
     </section>
     <div class="sub-grid">
       <section class="glass panel"><h2>Usage</h2>
-        <div class="sub-stat"><b>${members}</b><span>${members === 1 ? 'person' : 'people'} linked with a role<small>This is what you’re charged for, including people whose role starts later. Invitations and people who’ve left are free.</small></span></div>
+        <div class="sub-stat"><b>${members}</b><span>${members === 1 ? 'person' : 'people'} linked with a role<small>Active members today, including people whose role starts later. Invitations and people who’ve left are free. <a href="#billhow">How you’re billed</a></small></span></div>
         ${a?.kind === 'trial' && info ? `<div class="sub-stat"><b>${info.headcount}<i>/${a.memberCap}</i></b><span>trial places used<small>Linked or invited. Choose a plan to add more.</small></span></div>` : ''}
         ${est ? `<div class="sub-stat"><b>${money(est.perMonth)}</b><span>a month, estimated${a?.kind === 'trial' ? ' on Basic' : ''}<small>${money(est.rate)} per person${est.minimumApplies ? ', minimum applies' : ''}, plus GST.${cycle === 'monthly' ? ' Paying yearly costs less.' : ''}</small></span></div>` : ''}
       </section>
@@ -571,9 +571,21 @@ async function drawBilling() {
             ${bl.mode === 'test' ? '<p class="small muted" style="margin:10px 0 0">Test mode: no real money is charged.</p>' : ''}`; })()}
       </section>
     </div>
+    ${(() => { const pl = (info?.plans || []).find((x) => x.id === planId) || (info?.plans || [])[0]; if (!pl || pl.contact) return '';
+      const rate = cycle === 'annual' ? pl.annual : pl.monthly, minN = Math.ceil(pl.minimumMonthly / rate);
+      return `<section class="glass panel bill-how" id="billhow"><h2>How you’re billed</h2>
+      <ol class="bill-steps">
+        <li><b>You pay for active members only.</b> An active member is someone linked to ${esc(o.name)} with a current role, including a role that starts later. People you’ve invited, people who’ve left, and people with no current role are free. Admins only count if they also have a role.</li>
+        <li><b>We count them every morning.</b> The number at the top of Members is today’s count.</li>
+        <li><b>Your bill follows that count, day by day.</b> Someone who joins halfway through the month costs about half a month. Someone who leaves stops costing from the next day. These part-month amounts are added to, or taken off, your ${cycle === 'annual' ? 'next yearly' : 'next monthly'} invoice.</li>
+        <li><b>There’s a minimum.</b> With fewer than ${minN} active members you pay the ${pl.name} minimum of ${money(pl.minimumMonthly)} a month.</li>
+      </ol>
+      <div class="bill-eg"><div class="rep-kicker">Example on ${esc(pl.name)}, ${money(rate)} a member a month</div>
+        <p>40 active members all month: 40 × ${money(rate)} = <b>${money(40 * rate)}</b>.<br>10 more join on the 16th: about <b>${money(10 * rate / 2)}</b> extra (10 × ${money(rate)} × half a month), on your next invoice.</p></div>
+      <p class="small muted" style="margin:10px 0 0">All prices plus GST. ${cycle === 'annual' ? 'Yearly plans are paid in advance for the members you have when the year starts.' : 'Monthly plans are paid at the start of each month for the members you have then.'}</p></section>`; })()}
     ${info?.usage?.length ? `<section class="glass panel"><h2>Active members by month</h2>
-      <p class="small muted" style="margin:4px 0 12px">The highest number of active members on any day of the month. Counted every morning.</p>
-      ${(() => { const max = Math.max(1, ...info.usage.map((u) => u.peak)); return `<div class="sub-bars">${info.usage.map((u) => `<div class="sub-bar"><span class="sub-bv">${u.peak}</span><i style="height:${Math.max(4, Math.round((u.peak / max) * 100))}%"></i>
+      <p class="small muted" style="margin:4px 0 12px">The average number of active members each day of the month. This is what each month costs, before the minimum and GST.</p>
+      ${(() => { const max = Math.max(1, ...info.usage.map((u) => u.average)); return `<div class="sub-bars">${info.usage.map((u) => `<div class="sub-bar" title="Highest: ${u.peak}"><span class="sub-bv">${Math.round(u.average * 10) / 10}</span><i style="height:${Math.max(4, Math.round((u.average / max) * 100))}%"></i>
         <span class="sub-bl">${new Date(u.month + '-01T00:00:00Z').toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' })}</span></div>`).join('')}</div>`; })()}</section>` : ''}
     ${info ? `<section class="glass panel"><h2>Billing details</h2>
       <p class="small muted" style="margin:4px 0 12px">Printed on your invoices. Invoices and receipts are emailed to the billing email.</p>

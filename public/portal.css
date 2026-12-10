@@ -816,3 +816,8 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .sub-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; }
 .sub-form .wide { grid-column: 1 / -1; }
 @media (max-width: 720px) { .sub-form { grid-template-columns: 1fr; } }
+/* v0.42.1 How you're billed */
+.bill-steps { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 10px; font-size: 14.5px; line-height: 1.5; }
+.bill-steps b { color: var(--text); }
+.bill-eg { margin-top: 14px; padding: 14px 16px; border-radius: 16px; background: rgba(200,245,90,.08); border: 1px solid rgba(200,245,90,.25); }
+.bill-eg p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.6; }

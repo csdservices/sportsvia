@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.42.1 — 2026-12-11
+- **How you're billed**, made clear everywhere: Subscription has a new panel (active members only, counted every morning, the bill follows the count day by day, part-month amounts on the next invoice, the minimum) with a worked example in the organisation's own plan prices. The plan choice screen, website FAQ and pricing text, and the draft Terms say the same.
+- Subscription's monthly chart now shows the **average** active members per day (what each month costs), not the highest.
+
 ## 0.42.0 — 2026-12-11
 - **Public website** at `/site/`: home, how it works, features, pricing with a member calculator (prices from `src/plans.js`), FAQ, contact form, and draft **Terms of Service** (`/site/terms.html`, for legal review). With a domain, add it to `SITE_HOSTS` and `/` on that domain shows the website.
 - **Website enquiries**: contact form messages go to Control Centre → **Website enquiries**, and show in Requires attention until marked answered.
