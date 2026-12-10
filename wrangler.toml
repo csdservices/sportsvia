@@ -7,7 +7,7 @@ compatibility_date = "2026-11-01"
 [assets]
 directory = "public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/auth/*", "/v/*"]
+run_worker_first = ["/", "/api/*", "/auth/*", "/v/*"]
 
 [[d1_databases]]
 binding = "DB"
@@ -30,6 +30,11 @@ ADMIN_EMAILS = "csdhello@gmail.com"
 # Testers allowed in pilot mode, separated by commas.
 PILOT_EMAILS = "dippcal@gmail.com, bp_k@ymail.com"
 # MAIL_FROM = "SportsVIA <signin@yourdomain.com.au>"
+# Website: on these domains "/" shows the public website instead of the passport (comma-separated).
+# Until there's a domain, the website is at /site/ on any address.
+# SITE_HOSTS = "sportsvia.com.au, www.sportsvia.com.au"
+# Online billing: "off" until the business is set up, then "test", then "live" (see README, Billing).
+BILLING_MODE = "off"
 
 # Secrets (set in the Cloudflare dashboard, never in this file):
 #   ID_SECRET       – long random text used to sign Digital ID QR codes

@@ -173,15 +173,18 @@ async function viewPlan() {
     : a.kind === 'read_only' ? `<span class="st-pill ${a.reason === 'leaving' ? 'bad' : 'warn'}">${a.reason === 'leaving' ? 'Leaving' : 'Trial ended'} · read-only</span>`
     : '<span class="st-pill bad">Closed</span>';
   const line = a.kind === 'trial' ? `Your trial ends on <b>${esc(date(a.trialEndsAt))}</b>. Choose a plan any time to keep everything running.`
-    : a.kind === 'active' ? 'Thanks for choosing SportsVIA. SportsVIA will be in touch to set up billing.'
+    : a.kind === 'active' ? (s.billing?.connected ? 'Thanks for choosing SportsVIA. Your payment is set up, and invoices go to your billing email.' : 'Thanks for choosing SportsVIA. SportsVIA will be in touch to set up billing.')
     : a.kind === 'read_only' && a.reason === 'leaving' ? `Your portal is read-only until <b>${esc(date(a.readOnlyUntil))}</b>, then it closes. Download your data before then. Changed your mind? Choose a plan below.`
     : a.kind === 'read_only' ? `Your portal is read-only until <b>${esc(date(a.readOnlyUntil))}</b>. Choose a plan to pick up where you left off, or download your data and leave.`
     : 'This organisation has closed its SportsVIA account.';
+  // Back from Stripe before its message reached us: check again in a few seconds
+  if (params().get('paid') && a.kind !== 'active' && !viewPlan.waited) { viewPlan.waited = true; setTimeout(() => viewPlan().catch(() => {}), 4000); }
+  const paying = params().get('paid') && a.kind !== 'active' ? '<div class="notice">Thanks, your payment details are in. Your plan will switch on in a moment.</div>' : '';
   const canLeave = owner && (a.kind === 'trial' || (a.kind === 'read_only' && a.reason === 'trial_ended'));
   const again = () => viewPlan().catch(() => {});
   show(`${top(`<a class="small" href="/org/?org=${encodeURIComponent(s.id)}">Open portal</a>`)}
     <h1 style="margin:10px 0 8px;font-size:26px">${esc(s.name)}</h1>${pill}
-    <p class="muted" style="margin:12px 0 0">${line}</p>
+    <p class="muted" style="margin:12px 0 0">${line}</p>${paying}
     <div class="st-stats">
       <div class="st-stat"><b>${s.members}</b><span>linked with a role (what you’d pay for)</span></div>
       ${a.kind === 'trial' ? `<div class="st-stat"><b>${s.headcount} / ${s.trialMemberCap}</b><span>trial places used (linked or invited)</span></div>`
@@ -223,14 +226,17 @@ function sheet(html, onConfirm) {
 function confirmPlan(s, planId) {
   const p = info.plans.find((x) => x.id === planId);
   const est = s.prices[planId]?.[cycle];
+  const online = s.billing && s.billing.mode !== 'off' && !s.billing.connected;
   const el = sheet(`<h2>Choose ${esc(p.name)}, paid ${cycle === 'annual' ? 'yearly' : 'monthly'}?</h2>
     <p class="muted" style="margin:0">${rateMoney(cycle === 'annual' ? p.annual : p.monthly)} per member a month, minimum ${money(p.minimumMonthly)} a month, plus GST.</p>
     ${est ? `<div class="st-stat" style="margin-top:14px"><b>${money(est.perMonth)} a month</b><span>for your ${s.members} member${s.members === 1 ? '' : 's'} today${cycle === 'annual' ? ` (${money(est.perYear)} a year)` : ''}. It changes as people join or leave.</span></div>` : ''}
-    <div class="notice">Online payment isn’t switched on yet. SportsVIA will contact you to set up billing. Nothing is charged until then.</div>`, async () => {
-    await post(`/start/organisations/${encodeURIComponent(s.id)}/plan`, { plan: planId, cycle });
+    ${online ? `<div class="notice">Next you’ll add your card or bank details on Stripe’s secure payment page.${s.billing.mode === 'test' ? ' <b>Test mode:</b> no real money is charged.' : ''}</div>`
+      : '<div class="notice">Online payment isn’t switched on yet. SportsVIA will contact you to set up billing. Nothing is charged until then.</div>'}`, async () => {
+    const r = await post(`/start/organisations/${encodeURIComponent(s.id)}/plan`, { plan: planId, cycle });
+    if (r?.checkoutUrl) { location.href = r.checkoutUrl; return; }
     await viewPlan();
   });
-  el.querySelector('[data-ok]').textContent = `Choose ${p.name}`;
+  el.querySelector('[data-ok]').textContent = online ? 'Continue to payment' : `Choose ${p.name}`;
 }
 
 function confirmLeave(s) {

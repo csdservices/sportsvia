@@ -82,7 +82,7 @@ async function start() {
   render();
 }
 
-const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['reports', 'Reports'], ['system', 'System']];
+const NAV = [['today', 'Today'], ['queue', 'Verification queue'], ['people', 'People'], ['orgs', 'Organisations'], ['notices', 'Blue Card notices'], ['requests', 'Qualification requests'], ['enquiries', 'Website enquiries'], ['reports', 'Reports'], ['system', 'System']];
 // Pages reached from another page (kept highlighted under their parent in the menu)
 const SUB = { person: 'people', org: 'orgs' };
 function shell(content, active) {
@@ -124,7 +124,8 @@ async function render() {
     // Counts for the menu, then the page
     [data.queue, data.notices, data.requests] = await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests')]);
     shell('', navPage);
-    if (me.person.twoStepProblem) main().insertAdjacentHTML('afterbegin', `<div class="error"><strong>Two-step sign-in can’t start yet.</strong> The ID_SECRET setting in Cloudflare is missing or shorter than 20 characters, so admin access isn’t protected by a code. Set ID_SECRET (Workers → sportsvia → Settings → Variables and secrets, type Secret) to a long random value, then sign in again to set up your authenticator.</div>`);
+    if (me.person.twoStepProblem) main().insertAdjacentHTML('afterbegin', `<details class="cc-alert"><summary><span class="cc-alert-dot"></span><span class="grow"><b>Admin sign-in isn’t protected by a code yet</b><span class="cc-sub">Tap to see how to fix it</span></span><span class="cc-go">›</span></summary>
+      <p>The ID_SECRET setting in Cloudflare is missing or shorter than 20 characters, so two-step sign-in can’t start. In Cloudflare go to Workers → sportsvia → Settings → Variables and secrets, add <b>ID_SECRET</b> as a <b>Secret</b> with a long random value, then sign in again to set up your authenticator.</p></details>`);
     if (page === 'today') return drawToday();
     if (page === 'queue') { if (params.get('f')) qfilter = params.get('f'); return drawQueue(params.get('r')); }
     if (page === 'people') return drawPeople();
@@ -135,6 +136,7 @@ async function render() {
     if (page === 'orgs') return drawOrgs();
     if (page === 'system') return drawSystem();
     if (page === 'reports') return drawReports();
+    if (page === 'enquiries') return drawEnquiries();
   } catch (e) { main().innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 
@@ -478,32 +480,78 @@ const hrs = (h) => (h === null || h === undefined ? '—' : h < 1 ? `${Math.max(
 async function drawToday() {
   const t = await api('/admin/today');
   const urgent = data.queue.filter((r) => r.urgentFor?.length).length;
-  const tile = (href, n, label, tone, sub = '') => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</a>`;
-  const faster = t.week.medianHours !== null && t.lastWeek.medianHours !== null ? (t.week.medianHours <= t.lastWeek.medianHours ? 'ok' : 'warn') : 'none';
-  main().innerHTML += `<div class="page-head"><h1>Today</h1><span class="muted small">${esc(new Date().toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Australia/Brisbane' }))}</span></div>
-    ${(() => {
-      const needs = [
-        urgent && tile('#/queue?f=urgent', urgent, 'needed to start work', 'bad', 'check these first'),
-        t.notices && tile('#/notices', t.notices, 'Blue Card notices open', 'bad'),
-        t.queue && tile('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `oldest ${ago(t.oldest)}` : ''),
-        t.requests && tile('#/requests', t.requests, 'qualification requests', 'warn'),
-      ].filter(Boolean);
-      return `<h2 class="sect">Requires attention</h2>${needs.length ? `<div class="tiles">${needs.join('')}</div>`
-        : `<section class="glass panel cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>All caught up.</b><div class="small muted">Nothing waiting to be checked, no open notices or requests.</div></div></section>`}`; })()}
-    <h2 class="sect">How checking is going</h2>
-    <div class="tiles">
-      <div class="glass tile ${faster}"><div class="n">${hrs(t.week.medianHours)}</div><div class="l">typical time to check, this week</div><div class="s">last week ${hrs(t.lastWeek.medianHours)}</div></div>
-      <div class="glass tile"><div class="n">${t.week.checked}</div><div class="l">checked this week</div><div class="s">${t.week.verified} accepted · ${t.week.rejected} not accepted</div></div>
-      <div class="glass tile"><div class="n">${t.submitted7}</div><div class="l">submitted this week</div></div>
+  const n0 = (n) => Number(n || 0).toLocaleString('en-AU');
+  // One tappable row: coloured count, what it is, a hint, and a chevron
+  const row = (href, n, label, tone, sub = '') => `<li><a class="cc-row" href="${href}"><span class="cc-num t-${tone}">${n0(n)}</span>
+    <span class="grow"><span class="cc-lab">${esc(label)}</span>${sub ? `<span class="cc-sub">${esc(sub)}</span>` : ''}</span><span class="cc-go" aria-hidden="true">›</span></a></li>`;
+  const stat = (n, label, sub = '', tone = '', href = '') => { const tag = href ? 'a' : 'div';
+    return `<${tag} class="cc-stat${tone ? ' t-' + tone : ''}"${href ? ` href="${href}"` : ''}><span class="cc-sl">${esc(label)}</span><b>${typeof n === 'number' ? n0(n) : esc(n)}</b>${sub ? `<span class="cc-sub">${sub}</span>` : ''}</${tag}>`; };
+  const needs = [
+    urgent && row('#/queue?f=urgent', urgent, 'needed to start work', 'bad', 'Check these first'),
+    t.notices && row('#/notices', t.notices, 'Blue Card notices open', 'bad'),
+    t.queue && row('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `Oldest has waited ${ago(t.oldest)}` : ''),
+    t.requests && row('#/requests', t.requests, 'qualification requests', 'warn'),
+    t.enquiries && row('#/enquiries', t.enquiries, `website enquir${t.enquiries === 1 ? 'y' : 'ies'} to answer`, 'warn'),
+  ].filter(Boolean);
+  // Speed compared with last week
+  const wk = t.week.medianHours, lw = t.lastWeek.medianHours;
+  const speed = wk === null ? 'No checks yet this week' : lw === null ? 'Nothing to compare with last week'
+    : wk <= lw ? `<span class="good">▼ faster</span> than last week (${esc(hrs(lw))})` : `<span class="slow">▲ slower</span> than last week (${esc(hrs(lw))})`;
+  // Recent activity: the same thing by the same person in a row is shown once, with a count
+  const grouped = [];
+  for (const a of t.activity) {
+    const prev = grouped[grouped.length - 1];
+    if (prev && prev.action === a.action && prev.by === a.by && !a.detail?.decision && !prev.detail?.decision) prev.times++;
+    else grouped.push({ ...a, times: 1 });
+  }
+  const date = new Date().toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Australia/Brisbane' });
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">${esc(date)}</div><h1>Today</h1></div>
+    <section class="glass panel cc-card">
+      <h2 class="cc-h">Requires attention</h2>
+      ${needs.length ? `<ul class="cc-rows">${needs.join('')}</ul>`
+        : `<div class="cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>All caught up</b><div class="small muted">Nothing waiting to be checked, and no open notices, requests or enquiries.</div></div></div>`}
+    </section>
+    <div class="cc-pair">
+      <section class="glass panel cc-card">
+        <h2 class="cc-h">Checking this week</h2>
+        <div class="cc-stats">
+          ${stat(t.week.checked, 'Checked', `${n0(t.week.verified)} accepted · ${n0(t.week.rejected)} not`)}
+          ${stat(t.submitted7, 'Submitted')}
+          <div class="cc-stat wide"><span class="cc-sl">Typical time to check</span><b>${esc(hrs(wk))}</b><span class="cc-sub">${speed}</span></div>
+        </div>
+      </section>
+      <section class="glass panel cc-card">
+        <h2 class="cc-h">Platform</h2>
+        <div class="cc-stats">
+          ${stat(t.orgs, 'Organisations', '', '', '#/orgs')}
+          ${stat(t.activeMembers ?? 0, 'Active members', 'Linked with a current role (billed)', 'ok')}
+          ${stat(t.people, 'People', `${n0(t.newPeople)} new this week`, '', '#/people')}
+          ${stat(t.invites, 'Invitations waiting', 'Sent, not accepted yet')}
+        </div>
+      </section>
     </div>
-    <h2 class="sect">Platform</h2>
-    <div class="tiles">
-      ${tile('#/orgs', t.orgs, 'organisations', 'none')}
-      ${tile('#/people', t.people, 'people', 'none', `${t.newPeople} new this week`)}
-      <div class="glass tile"><div class="n">${t.invites}</div><div class="l">invitations not accepted yet</div></div>
-    </div>
-    <h2 class="sect">Recent activity</h2>
-    <section class="glass panel">${activityList(t.activity)}</section>`;
+    <section class="glass panel cc-card">
+      <h2 class="cc-h">Recent activity</h2>
+      ${grouped.length ? `<ul class="cc-feed">${grouped.slice(0, 8).map((a) => `<li><span class="cc-dot"></span><div class="grow"><div><b>${esc(a.by || 'SportsVIA')}</b> ${esc(actionWord(a.action))}${a.detail?.decision ? ` · ${esc(a.detail.decision)}` : ''}${a.times > 1 ? ` <span class="cc-times">×${a.times}</span>` : ''}</div>
+        <div class="cc-sub">${ago(a.at) === '0 min' ? 'Just now' : esc(ago(a.at)) + ' ago'}</div></div></li>`).join('')}</ul>` : '<p class="muted small">Nothing yet.</p>'}
+    </section>`;
+}
+
+// ------------------------------------------------------------ Website enquiries
+async function drawEnquiries() {
+  const list = await api('/admin/enquiries');
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">From the contact form on the website</div><h1>Website enquiries</h1></div>
+    ${list.length ? list.map((e) => `<section class="glass panel cc-card enq ${e.handledAt ? 'done' : ''}">
+      <div class="enq-top"><div class="grow"><b>${esc(e.name)}</b>${e.organisation ? ` · ${esc(e.organisation)}` : ''}${e.people ? ` <span class="cc-times">${esc(e.people)} people</span>` : ''}
+        <span class="cc-sub"><a href="mailto:${esc(e.email)}">${esc(e.email)}</a> · ${ago(e.createdAt) === '0 min' ? 'just now' : esc(ago(e.createdAt)) + ' ago'}</span></div>
+        <button class="btn sm ${e.handledAt ? 'ghost' : ''}" data-enq="${esc(e.id)}" data-h="${e.handledAt ? '' : '1'}">${e.handledAt ? 'Mark as not answered' : 'Mark answered'}</button></div>
+      ${e.message ? `<p class="enq-msg">${esc(e.message)}</p>` : ''}</section>`).join('')
+      : `<section class="glass panel cc-card"><div class="cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>No enquiries yet</b><div class="small muted">Messages sent from the website’s contact form will appear here.</div></div></div></section>`}`;
+  main().querySelectorAll('[data-enq]').forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await api(`/admin/enquiries/${b.dataset.enq}`, { method: 'POST', body: JSON.stringify({ handled: !!b.dataset.h }) }); render(); }
+    catch (err) { b.disabled = false; flash(err.message, 'bad'); }
+  });
 }
 
 // ------------------------------------------------------------ Reports

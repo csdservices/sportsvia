@@ -6,6 +6,7 @@ import { all, first, run, audit } from './data.js';
 import { limit } from './security.js';
 import { sendEmails, emailLayout } from './email.js';
 import { notify } from './notify.js';
+import { billingOn, billingMode, startCheckout, portalLink, usageSummary, cleanBillingDetails, billedQuantity } from './billing.js';
 import { PLANS, planById, priceFor, accountState, publicAccount, trialColumns, addDays, TRIAL_DAYS, TRIAL_MEMBER_CAP, READ_ONLY_DAYS } from './plans.js';
 
 export const plansInfo = () => ({ trialDays: TRIAL_DAYS, trialMemberCap: TRIAL_MEMBER_CAP, readOnlyDays: READ_ONLY_DAYS, currency: 'AUD', gst: 'plus GST', plans: PLANS });
@@ -21,6 +22,7 @@ export async function trialHeadcount(db, orgId) {
   return (await first(db, "SELECT count(*) AS n FROM memberships WHERE org_id = ? AND status IN ('invited','active')", orgId)).n;
 }
 
+const appUrl = (env, request) => (env.APP_URL || new URL(request.url).origin).replace(/\/$/, '');
 const fmtDate = (iso) => new Date(new Date(iso).getTime() + 10 * 3600e3).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 export async function startApi(request, env, person, p, { uniqueId }) {
@@ -64,7 +66,28 @@ export async function startApi(request, env, person, p, { uniqueId }) {
   if (action === '' && m === 'GET') {
     const [members, headcount] = await Promise.all([billableMembers(db, orgId), trialHeadcount(db, orgId)]);
     const estimate = (count) => Object.fromEntries(PLANS.map((pl) => [pl.id, { monthly: priceFor(pl, count, 'monthly'), annual: priceFor(pl, count, 'annual') }]));
-    return json({ id: org.id, name: org.name, role: link.role, account: publicAccount(org), members, headcount, prices: estimate(members), ...plansInfo() });
+    const [usage, invoices] = await Promise.all([usageSummary(db, orgId),
+      all(db, 'SELECT id, number, status, total_cents, tax_cents, currency, period_start, period_end, hosted_url, pdf_url, created_at FROM invoices WHERE org_id = ? ORDER BY created_at DESC LIMIT 24', orgId)]);
+    return json({ id: org.id, name: org.name, role: link.role, account: publicAccount(org), members, headcount, prices: estimate(members), ...plansInfo(),
+      billing: { mode: billingMode(env), connected: !!org.stripe_customer_id, status: org.billing_status || null, billedQuantity: org.billed_quantity ?? null,
+        details: { name: org.billing_name || '', email: org.billing_email || '', abn: org.billing_abn || '', address: org.billing_address || '' } },
+      usage, invoices: invoices.map((i) => ({ id: i.id, number: i.number, status: i.status, total: i.total_cents / 100, tax: (i.tax_cents || 0) / 100, currency: (i.currency || 'aud').toUpperCase(),
+        periodStart: i.period_start, periodEnd: i.period_end, url: i.hosted_url, pdf: i.pdf_url, createdAt: i.created_at })) });
+  }
+
+  // Billing details: name, email, ABN and address for invoices (owners and admins)
+  if (action === '/billing' && m === 'POST') {
+    const d = cleanBillingDetails(await request.json().catch(() => ({})));
+    await run(db, 'UPDATE organisations SET billing_name = ?, billing_email = ?, billing_abn = ?, billing_address = ? WHERE id = ?', d.billing_name, d.billing_email, d.billing_abn, d.billing_address, orgId);
+    await audit(db, person.id, 'billing_details_changed', 'organisation', orgId, null);
+    return json({ ok: true, details: { name: d.billing_name || '', email: d.billing_email || '', abn: d.billing_abn || '', address: d.billing_address || '' } });
+  }
+
+  // Manage payment method, invoices and cancelling in Stripe's billing portal (owner)
+  if (action === '/portal' && m === 'POST') {
+    needOwner();
+    if (!billingOn(env)) throw new HttpError(409, 'Online billing isn’t switched on yet');
+    return json({ url: await portalLink(env, org, appUrl(env, request)) });
   }
 
   // Choose a plan. Payment isn't connected yet: SportsVIA arranges billing with the organisation.
@@ -77,8 +100,14 @@ export async function startApi(request, env, person, p, { uniqueId }) {
     if (plan.contact) throw new HttpError(400, 'Enterprise is arranged with SportsVIA directly. Please get in touch.');
     if (!plan.available) throw new HttpError(400, `${plan.name} is coming soon. Basic is available now.`);
     if (acct.kind === 'closed') throw new HttpError(409, 'This organisation has closed. Start a new trial to come back.');
-    await run(db, "UPDATE organisations SET account_status = 'active', plan = ?, billing_cycle = ?, plan_chosen_at = datetime('now'), read_only_until = NULL WHERE id = ?", plan.id, cycle, orgId);
     const members = await billableMembers(db, orgId);
+    // With online billing on, the plan starts once payment is set up (Stripe tells us through the webhook)
+    if (billingOn(env) && !(acct.kind === 'active' && org.stripe_subscription_id)) {
+      const url = await startCheckout(env, { org, plan, cycle, members, person, appUrl: appUrl(env, request) });
+      await audit(db, person.id, 'checkout_started', 'organisation', orgId, { plan: plan.id, cycle, members, quantity: billedQuantity(plan, members, cycle) });
+      return json({ ok: true, checkoutUrl: url });
+    }
+    await run(db, "UPDATE organisations SET account_status = 'active', plan = ?, billing_cycle = ?, plan_chosen_at = datetime('now'), read_only_until = NULL WHERE id = ?", plan.id, cycle, orgId);
     await audit(db, person.id, 'plan_chosen', 'organisation', orgId, { plan: plan.id, cycle, members, from: acct.kind });
     const updated = await first(db, 'SELECT * FROM organisations WHERE id = ?', orgId);
     return json({ ok: true, account: publicAccount(updated), price: priceFor(plan, members, cycle) });

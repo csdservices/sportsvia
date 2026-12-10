@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.42.0 — 2026-12-11
+- **Public website** at `/site/`: home, how it works, features, pricing with a member calculator (prices from `src/plans.js`), FAQ, contact form, and draft **Terms of Service** (`/site/terms.html`, for legal review). With a domain, add it to `SITE_HOSTS` and `/` on that domain shows the website.
+- **Website enquiries**: contact form messages go to Control Centre → **Website enquiries**, and show in Requires attention until marked answered.
+- **Active member count**: at the top of Members (with invited and no-current-role counts), and **Active members** across all organisations on Control Centre Today.
+- **Usage history**: every morning each organisation's active member count is saved; Subscription shows the highest count per month.
+- **Billing details** on Subscription: name on invoices, billing email, ABN (checked) and address.
+- **Online billing with Stripe, built but switched off** (`BILLING_MODE = "off"`). When switched on: choosing a plan goes to Stripe's payment page, the plan starts when Stripe confirms, the member count is sent to Stripe daily (plan minimums kept), invoices appear on Subscription, owners manage payment in Stripe's portal, and cancelling makes the portal read-only for 30 days. Migration 0036.
+- **Control Centre Today redesigned**: clear cards, no sideways scrolling on phones, tappable rows with counts, speed compared with last week, repeated activity grouped, and the ID_SECRET warning collapsed to one line.
+
 ## 0.41.2 — 2026-12-11
 - Organisation overview and Control Centre Today: **Needs you now** is now **Requires attention**.
 

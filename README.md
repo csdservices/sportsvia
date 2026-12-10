@@ -63,3 +63,19 @@ Sign-in links appear on screen while `AUTH_MODE` is `pilot` (only for addresses 
 5. **Email sign-in (later)**: create a Resend account, verify your domain, add the secret `RESEND_API_KEY`, set `MAIL_FROM` in `wrangler.toml`, and change `AUTH_MODE` to `email`.
 
 The app sets up and updates its own database: the first request after each deploy applies any new file in `migrations/` (see `src/migrate.js`). After adding a migration, run `npm run build:migrations`. Every push to `main` then deploys automatically.
+
+## Billing (Stripe) — switched off until the business is set up
+
+Everything is built and tested; nothing charges until `BILLING_MODE` is changed.
+
+1. Create a Stripe account (needs the ABN and a bank account). Stay in **test mode** first.
+2. In Stripe, create a product per plan with **recurring, per-unit prices in AUD** (unit amount = the per-member rate in `src/plans.js`), monthly and yearly. Optionally a 10% GST tax rate (exclusive).
+3. Add a webhook endpoint `https://<your address>/api/billing/webhook` for: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed`.
+4. In Cloudflare (Workers → sportsvia → Settings → Variables and secrets) add secrets `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and variables `STRIPE_PRICE_BASIC_MONTHLY`, `STRIPE_PRICE_BASIC_ANNUAL` (and `STRIPE_GST_RATE` if used).
+5. Set `BILLING_MODE = "test"` in `wrangler.toml`, try it with Stripe's test cards, then switch to live keys and `"live"`.
+
+Organisations set up by SportsVIA (GSA, the demo) are never sent to Stripe.
+
+## Website
+
+The public website lives in `public/site/` and is at `/site/` on any address. When there's a domain, add it to `SITE_HOSTS` in `wrangler.toml` and `/` on that domain shows the website (the app address still opens the passport).

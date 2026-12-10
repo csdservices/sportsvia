@@ -795,3 +795,24 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .inact-group { margin-top: 14px; }
 .inact-av { flex: none; width: 32px; height: 32px; border-radius: 16px; display: grid; place-items: center; font-weight: 800; font-size: 13px; background: rgba(var(--tint), .1); color: var(--muted); }
 .inactive-box .orow { display: flex; align-items: center; gap: 12px; }
+
+/* v0.42 Members: active member count */
+.mcount { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 18px; margin-bottom: 14px; }
+.mc-main { display: flex; align-items: center; gap: 14px; flex: 1 1 280px; min-width: 0; }
+.mc-main > b { font-size: 34px; font-weight: 800; line-height: 1; color: var(--ok, #c8f55a); }
+[data-theme="light"] .mc-main > b { color: #3d7a12; }
+.mc-main > span { display: flex; flex-direction: column; gap: 2px; }
+.mc-l { font-weight: 800; font-size: 16px; }
+.mc-side { display: flex; gap: 8px; flex-wrap: wrap; }
+.mc-side span { font-size: 13px; padding: 6px 12px; border-radius: 999px; background: rgba(var(--tint), .07); color: var(--muted); font-weight: 600; }
+.mc-side b { color: var(--text); }
+/* v0.42 Subscription: usage by month, billing details */
+.sub-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; align-items: end; height: 140px; max-width: 520px; }
+.sub-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+.sub-bar i { display: block; width: 100%; max-width: 34px; border-radius: 8px 8px 3px 3px; background: #c8f55a; }
+.sub-bv { font-size: 12px; font-weight: 800; }
+.sub-bl { font-size: 12px; color: var(--muted); }
+.sub-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.sub-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; }
+.sub-form .wide { grid-column: 1 / -1; }
+@media (max-width: 720px) { .sub-form { grid-template-columns: 1fr; } }

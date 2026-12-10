@@ -21,6 +21,8 @@ import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runIn
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP } from './plans.js';
+import { handleWebhook, runUsageJob } from './billing.js';
+import { siteApi, adminEnquiries } from './site.js';
 import { base32, checkTotp, sealSecret, openSecret, newRecoveryCodes, recoveryHash, limit, clearOldRateEvents, secretReady } from './security.js';
 
 const SESSION_COOKIE = 'sv_session';
@@ -45,7 +47,7 @@ export default {
   async scheduled(event, env, ctx) {
     // Every 15 minutes: due-by times for equipment checks. Once a day (7am Brisbane): everything else.
     if (event.cron === '*/15 * * * *') { ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runInspectionTimers(env); })()); return; }
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runUsageJob(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -65,6 +67,10 @@ async function route(request, env) {
   }
   if (pathname === '/auth/verify') return verifyLogin(request, env, url);
   if (pathname.startsWith('/v/')) return verifyIdPage(request, env, url, decodeURIComponent(pathname.slice(3)));
+  // The public website on its own domain: "/" is the website, not the passport
+  if (pathname === '/' && (env.SITE_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean).includes(url.hostname)) {
+    return env.ASSETS.fetch(new Request(new URL('/site/', url), request));
+  }
   return env.ASSETS.fetch(request);
 }
 
@@ -87,6 +93,10 @@ async function api(request, env, url) {
   }
   // Self-serve sign-up: plans and prices (public, for the /start/ pages and later the website)
   if (p === '/start/plans' && m === 'GET') return json(plansInfo());
+  // Stripe tells us about payments here (signed; does nothing unless billing is set up)
+  if (p === '/billing/webhook' && m === 'POST') return handleWebhook(request, env);
+  // The public website: contact form
+  if (p.startsWith('/site/')) { const r = await siteApi(request, env, p); if (r) return r; }
   if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
 
   // Organisation logos are public (they appear on Digital ID pages)
@@ -422,6 +432,7 @@ async function api(request, env, url) {
         FROM organisations o ORDER BY o.name`));
     }
     // ---- Today: what needs SportsVIA now, and how quickly checks are going
+    if (p.startsWith('/admin/enquiries')) { const r = await adminEnquiries(request, env, person, p); if (r) return r; }
     if (p === '/admin/today' && m === 'GET') {
       const day = (n) => `datetime('now', '-${n} days')`;
       const [queue, reviewed, counts, activity] = await db.batch([
@@ -430,10 +441,13 @@ async function api(request, env, url) {
         db.prepare(`SELECT
             (SELECT count(*) FROM bluecard_notices WHERE cleared_at IS NULL) AS notices,
             (SELECT count(*) FROM qualification_requests WHERE status = 'open') AS requests,
+            (SELECT count(*) FROM enquiries WHERE handled_at IS NULL) AS enquiries,
             (SELECT count(*) FROM organisations WHERE is_demo = 0) AS orgs,
             (SELECT count(*) FROM people WHERE closed_at IS NULL AND email NOT LIKE '%.invalid') AS people,
             (SELECT count(*) FROM people WHERE created_at >= ${day(7)} AND email NOT LIKE '%.invalid') AS newPeople,
             (SELECT count(*) FROM memberships WHERE status = 'invited') AS invites,
+            (SELECT count(DISTINCT ms.id) FROM memberships ms JOIN organisations o ON o.id = ms.org_id JOIN appointments a ON a.membership_id = ms.id
+              WHERE o.is_demo = 0 AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date > date('now', '+10 hours'))) AS activeMembers,
             (SELECT count(*) FROM qualification_records WHERE created_at >= ${day(7)}) AS submitted7`),
         db.prepare(`SELECT a.action, a.entity, a.entity_id, a.at, a.detail, pe.given_name, pe.family_name FROM audit_log a LEFT JOIN people pe ON pe.id = a.actor_id
           WHERE a.action IN ('record_reviewed','org_created','member_invited','members_bulk_invited','bluecard_notice','support_view_opened','qual_type_created','audit_report','org_user_added','account_created')

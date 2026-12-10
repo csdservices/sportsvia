@@ -550,7 +550,7 @@ async function drawBilling() {
   const est = info?.prices?.[planId]?.[cycle] || null;
   const isOwner = o.role === 'owner';
   main.innerHTML = `
-    <div class="page-head"><h1>Subscription</h1><span class="muted small">Your plan, what it costs, and (soon) billing, payment and invoices.</span></div>
+    <div class="page-head"><h1>Subscription</h1><span class="muted small">Your plan, what it costs, payment and invoices.</span></div>
     <section class="glass panel sub-hero t-${tone}">
       <div class="rep-head">${orb(tone, 56)}<div class="grow"><div class="rep-kicker">Your plan</div><h2 class="rep-title">${esc(title)}</h2><div class="rep-now">${esc(line)}</div></div></div>
       ${action ? `<div class="rep-btns">${action}</div>` : ''}
@@ -561,15 +561,34 @@ async function drawBilling() {
         ${a?.kind === 'trial' && info ? `<div class="sub-stat"><b>${info.headcount}<i>/${a.memberCap}</i></b><span>trial places used<small>Linked or invited. Choose a plan to add more.</small></span></div>` : ''}
         ${est ? `<div class="sub-stat"><b>${money(est.perMonth)}</b><span>a month, estimated${a?.kind === 'trial' ? ' on Basic' : ''}<small>${money(est.rate)} per person${est.minimumApplies ? ', minimum applies' : ''}, plus GST.${cycle === 'monthly' ? ' Paying yearly costs less.' : ''}</small></span></div>` : ''}
       </section>
-      <section class="glass panel"><h2>Billing and payment</h2>
-        <ul class="olist sub-list">
-          <li><span class="rep-ic sm">${svg('card', 16, 2.2)}</span><div class="grow"><div class="title">Payment method</div><div class="meta">${a ? 'Online payment is coming soon. For now SportsVIA arranges billing with you.' : 'Arranged with SportsVIA.'}</div></div><span class="soon-pill">Soon</span></li>
-          <li><span class="rep-ic sm">${svg('users', 16, 2.2)}</span><div class="grow"><div class="title">Billing contact and ABN</div><div class="meta">Who invoices go to, and the details printed on them.</div></div><span class="soon-pill">Soon</span></li>
-          <li><span class="rep-ic sm">${svg('cal', 16, 2.2)}</span><div class="grow"><div class="title">Monthly or yearly</div><div class="meta">${a?.kind === 'active' ? `You pay ${cycle === 'annual' ? 'yearly' : 'monthly'}.` : 'Chosen with your plan.'}</div></div></li>
-        </ul>
+      <section class="glass panel"><h2>Payment</h2>
+        ${(() => { const bl = info?.billing, on = bl && bl.mode !== 'off';
+          if (!a) return '<p class="small muted" style="margin:4px 0 0">Arranged directly with SportsVIA.</p>';
+          if (!on) return `<ul class="olist sub-list"><li><span class="rep-ic sm">${svg('card', 16, 2.2)}</span><div class="grow"><div class="title">Pay by card or direct debit</div><div class="meta">Online payment is coming soon. Until then SportsVIA arranges billing with you, and your plan isn’t interrupted.</div></div><span class="soon-pill">Soon</span></li></ul>`;
+          const st = bl.status === 'past_due' ? '<div class="notice bad" style="margin:0 0 12px">Your last payment didn’t go through. Please update your payment method.</div>' : '';
+          return `${st}<p class="small muted" style="margin:4px 0 12px">${bl.connected ? `Payments are handled securely by Stripe.${bl.billedQuantity ? ` You’re billed for <b>${bl.billedQuantity}</b> member${bl.billedQuantity === 1 ? '' : 's'}, updated daily.` : ''}` : 'Choose a plan to set up payment.'}</p>
+            ${bl.connected && isOwner ? '<button class="btn ghost" id="payportal">Manage payment and invoices</button>' : !bl.connected && a.kind !== 'active' ? `<a class="btn" href="${planUrl}">Choose a plan</a>` : ''}
+            ${bl.mode === 'test' ? '<p class="small muted" style="margin:10px 0 0">Test mode: no real money is charged.</p>' : ''}`; })()}
       </section>
     </div>
-    <section class="glass panel"><h2>Invoices</h2><p class="small muted" style="margin:4px 0 0">Your invoices and receipts will appear here to view and download once online billing starts.</p></section>
+    ${info?.usage?.length ? `<section class="glass panel"><h2>Active members by month</h2>
+      <p class="small muted" style="margin:4px 0 12px">The highest number of active members on any day of the month. Counted every morning.</p>
+      ${(() => { const max = Math.max(1, ...info.usage.map((u) => u.peak)); return `<div class="sub-bars">${info.usage.map((u) => `<div class="sub-bar"><span class="sub-bv">${u.peak}</span><i style="height:${Math.max(4, Math.round((u.peak / max) * 100))}%"></i>
+        <span class="sub-bl">${new Date(u.month + '-01T00:00:00Z').toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' })}</span></div>`).join('')}</div>`; })()}</section>` : ''}
+    ${info ? `<section class="glass panel"><h2>Billing details</h2>
+      <p class="small muted" style="margin:4px 0 12px">Printed on your invoices. Invoices and receipts are emailed to the billing email.</p>
+      <form id="billform" class="sub-form">
+        <label>Name on invoices<input name="name" maxlength="120" value="${esc(info.billing.details.name)}" placeholder="${esc(o.name)}" ${o.support ? 'disabled' : ''}></label>
+        <label>Billing email<input name="email" type="email" maxlength="200" value="${esc(info.billing.details.email)}" placeholder="accounts@yourclub.com.au" ${o.support ? 'disabled' : ''}></label>
+        <label>ABN <span class="muted">(optional)</span><input name="abn" inputmode="numeric" maxlength="20" value="${esc(info.billing.details.abn)}" placeholder="11 digits" ${o.support ? 'disabled' : ''}></label>
+        <label class="wide">Postal address <span class="muted">(optional)</span><input name="address" maxlength="300" value="${esc(info.billing.details.address)}" ${o.support ? 'disabled' : ''}></label>
+        <div class="wide"><button class="btn" ${o.support ? 'disabled' : ''}>Save billing details</button></div>
+      </form></section>` : ''}
+    <section class="glass panel"><h2>Invoices</h2>
+      ${info?.invoices?.length ? `<ul class="olist sub-list">${info.invoices.map((iv) => `<li><span class="rep-ic sm">${svg('doc', 16, 2.2)}</span><div class="grow"><div class="title">${esc(iv.number || 'Invoice')} · ${money(iv.total)} <span class="muted">${esc(iv.currency)} incl. GST</span></div>
+        <div class="meta">${iv.periodStart ? esc(date(iv.periodStart)) : esc(date(iv.createdAt.replace(' ', 'T') + 'Z'))} · ${esc({ paid: 'Paid', open: 'Due', void: 'Cancelled', uncollectible: 'Not paid', draft: 'Draft' }[iv.status] || iv.status || '')}</div></div>
+        ${iv.pdf ? `<a class="btn ghost sm" href="${esc(iv.pdf)}" target="_blank" rel="noopener">PDF</a>` : iv.url ? `<a class="btn ghost sm" href="${esc(iv.url)}" target="_blank" rel="noopener">View</a>` : ''}</li>`).join('')}</ul>`
+        : '<p class="small muted" style="margin:4px 0 0">Your invoices and receipts will appear here to view and download once online billing starts.</p>'}</section>
     <section class="glass panel"><h2>Your data</h2>
       <p class="small muted" style="margin:4px 0 12px">Everything in one .zip: the compliance report, Members and Qualifications spreadsheets, and every certificate in a folder per person.</p>
       <div class="rep-btns"><button class="btn ghost" id="exportall" ${o.support ? 'disabled' : ''}>${svg('down', 16, 2.6)} Download all data</button>
@@ -577,6 +596,19 @@ async function drawBilling() {
       <div id="exportout"></div>
       ${a?.kind === 'active' ? '<p class="small muted" style="margin:12px 0 0">To cancel your plan, contact SportsVIA.</p>' : ''}
     </section>`;
+  document.getElementById('billform')?.addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.currentTarget, btn = f.querySelector('button');
+    btn.disabled = true;
+    try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}/billing`, { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(f))) });
+      const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Couldn’t save'); f.abn.value = d.details.abn; flash('Billing details saved'); }
+    catch (err) { flash(err.message, 'bad'); }
+    btn.disabled = false;
+  });
+  document.getElementById('payportal')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}/portal`, { method: 'POST' }); const d = await r.json(); if (!r.ok) throw new Error(d.error); location.href = d.url; }
+    catch (err) { e.currentTarget.disabled = false; flash(err.message || 'Couldn’t open payments', 'bad'); }
+  });
   document.getElementById('exportall').onclick = async (e) => {
     const b = e.currentTarget, out = document.getElementById('exportout');
     b.disabled = true; const label = b.innerHTML; b.textContent = 'Preparing your download…';
@@ -1572,6 +1604,10 @@ function drawMembers(members) {
   }
   main.innerHTML = `
     <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/bluecard">Blue Cards</a><button class="btn ghost" id="mexport">Export</button>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
+    ${(() => { const act = members.filter((m) => m.status === 'active' && (m.roles || []).some((r) => !r.ended)), inv = members.filter((m) => m.status === 'invited').length;
+      const start = act.filter((m) => (m.roles || []).filter((r) => !r.ended).every((r) => r.upcoming)).length, norole = members.filter((m) => m.status === 'active').length - act.length;
+      return `<section class="glass panel mcount"><div class="mc-main"><b>${act.length}</b><span><span class="mc-l">active member${act.length === 1 ? '' : 's'}</span><span class="meta">Linked with a current role${start ? `, including ${start} starting soon` : ''}.${isOrgAdmin() ? ' <a href="#/billing">This is what you’re billed for</a>.' : ''}</span></span></div>
+        <div class="mc-side">${inv ? `<span><b>${inv}</b> invited</span>` : ''}${norole ? `<span><b>${norole}</b> with no current role</span>` : ''}</div></section>`; })()}
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
