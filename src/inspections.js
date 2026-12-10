@@ -234,11 +234,17 @@ export async function personChecksApi(request, env, person, p) {
     if (extra) uploads.push([photoKey, extra]);
     for (const [key, f] of uploads) await env.DOCS.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } });
     const scanned = form.get('scanned') === '1' ? 1 : 0;
+    // Done with no signal and sent later: keep when it was actually done (up to 7 days ago), and count it in that day's period
+    const takenMs = Date.parse(String(form.get('takenAt') || ''));
+    const late = Number.isFinite(takenMs) && takenMs > Date.now() - 7 * 86400e3 && takenMs < Date.now() - 60e3;
+    const takenSql = late ? new Date(takenMs).toISOString().slice(0, 19).replace('T', ' ') : null;
+    const period = late ? periodKey(e.frequency, brisbaneDay(takenSql)) : periodKey(e.frequency);
     const takeOut = flags > 0 && form.get('outOfService') === '1' && !e.out_of_service_at;
-    await run(db, 'INSERT INTO inspections (id, org_id, equipment_id, period, person_id, answers, flags, note, photo_key, scanned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, e.org_id, e.id, periodKey(e.frequency), person.id, JSON.stringify(answers), flags, note, photoKey, scanned);
+    await run(db, `INSERT INTO inspections (id, org_id, equipment_id, period, person_id, answers, flags, note, photo_key, scanned, submitted_at, synced_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ${late ? "datetime('now')" : 'NULL'})`,
+      id, e.org_id, e.id, period, person.id, JSON.stringify(answers), flags, note, photoKey, scanned, takenSql);
     if (takeOut) await run(db, "UPDATE equipment SET out_of_service_at = datetime('now'), out_of_service_note = ?, out_of_service_by = ? WHERE id = ?", note, person.id, e.id);
-    await audit(db, person.id, 'inspection_submitted', 'equipment', e.id, { orgId: e.org_id, inspectionId: id, flags, scanned: !!scanned, outOfService: takeOut });
+    await audit(db, person.id, 'inspection_submitted', 'equipment', e.id, { orgId: e.org_id, inspectionId: id, flags, scanned: !!scanned, outOfService: takeOut, ...(late ? { doneOffline: takenSql } : {}) });
     if (flags) {
       // Tell the organisation's admins who look after this place
       const units = await loadUnits(db, e.org_id);
@@ -266,7 +272,7 @@ export async function orgInspectionsApi(ctx) {
     if (!e || !visible(e)) throw new HttpError(404, 'Not found');
     return e;
   };
-  const shapeInspection = (i) => ({ id: i.id, equipmentId: i.equipment_id, equipmentName: i.equipment_name, period: i.period, at: i.submitted_at, by: personName(i),
+  const shapeInspection = (i) => ({ id: i.id, equipmentId: i.equipment_id, equipmentName: i.equipment_name, period: i.period, at: i.submitted_at, syncedAt: i.synced_at || null, by: personName(i),
     flags: i.flags, note: i.note, scanned: !!i.scanned, resolved: i.resolved_at ? { at: i.resolved_at, note: i.resolve_note } : null });
 
   // Everything on the Inspections page in one go

@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.40.0 — 2026-12-10
+**Equipment checks with no signal**
+- Each assigned check's questions are saved on the phone whenever the passport opens with signal, so a check can be opened in a plant room or basement with no signal.
+- Submitting with no signal saves the check (answers, photos, note, out-of-service, scanned) on the phone: "No signal, so it's saved on your phone. It'll send by itself when you're back online." Equipment checks shows **Saved on your phone**, and a note shows how many are waiting; a saved check no longer shows as due.
+- Saved checks send automatically when the phone is back online, when the app is opened again, or when you return to it ("1 equipment check sent"). If one can't be sent (e.g. the equipment was removed), you're told why.
+- The check keeps the time it was done (up to 7 days back) and counts in that day's period; admins see "done with no signal, sent 10 Dec, 2:15 pm". Migration 0035.
+
 ## 0.39.0 — 2026-12-10
 **Working with Children: state steps and the exemptions register**
 - New portal page **People → Working with Children** (Blue Cards stays for Queensland's linking and notices).

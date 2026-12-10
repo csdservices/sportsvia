@@ -1,7 +1,7 @@
 // SportsVIA Passport offline support. Always tries the network first, so updates show
 // straight away; if there's no signal, uses the last copy of the app and your passport.
 // The live Digital ID code is never cached: it needs signal to be a real check.
-const SHELL = 'sv-shell'; // v3
+const SHELL = 'sv-shell'; // v4
 const DATA = 'sv-data';
 const SHELL_FILES = ['/', '/index.html', '/app.js', '/app.css', '/qr.js', '/viewer.js', '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png'];
 
@@ -38,6 +38,8 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname === '/api/me') return e.respondWith(networkFirst(req, DATA, true));
   if (url.pathname === '/api/config') return e.respondWith(networkFirst(req, DATA));
+  // An equipment check's questions, so it can be opened with no signal
+  if (/^\/api\/me\/checks\/[^/]+$/.test(url.pathname) && !url.pathname.startsWith('/api/me/checks/qr')) return e.respondWith(networkFirst(req, DATA));
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/') || url.pathname.startsWith('/v/') || url.pathname.startsWith('/org')) return;
   // Only the app itself is served from the offline copy; other pages (privacy policy, etc.) load normally
   if (req.mode === 'navigate') {

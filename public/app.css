@@ -759,3 +759,5 @@ a.avatar-link:active { transform: scale(0.95); }
 .notice.prov { border-color: rgba(255,196,80,.55); background: rgba(255,196,80,.08); }
 /* Equipment tiles without a photo: compact */
 .eq-img:not(:has(img)) { aspect-ratio: auto; height: 56px; }
+
+.offline-note.queued { border-color: rgba(255,196,80,.5); }

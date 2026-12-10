@@ -229,7 +229,7 @@ async function render() {
     if (parts[0] === 'login') return viewLogin(params);
     if (parts[0] === 'join') return viewJoin(params);
     if (!me) {
-      try { me = await api('/me'); } catch { return; }
+      try { me = await api('/me'); afterMe(); } catch { return; }
     }
     if (me.person.needsProfile) return viewWelcome();
     queueMicrotask(ensureDataNotice);
@@ -542,7 +542,9 @@ function homeHeader(active) {
     </nav>`;
 }
 const topbar = (title, back = '#/') => `<div class="topbar"><a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a><h1>${esc(title)}</h1><span class="spacer"></span></div>`;
-async function refresh() { me = await api('/me'); }
+async function refresh() { me = await api('/me'); afterMe(); }
+// Whenever the passport loads: send any checks saved with no signal, and save checks for offline use
+function afterMe() { loadQueued().then(() => { flushChecks(); setTimeout(warmChecks, 3000); }).catch(() => {}); }
 
 // ------------------------------------------------------------ sign in
 // ------------------------------------------------------------ invite link (#/join?t=…)
@@ -550,7 +552,7 @@ async function refresh() { me = await api('/me'); }
 async function viewJoin(params) {
   const t = params.get('t') || '';
   // Already signed in: the invitation pops up on Home
-  if (!me) { try { me = await api('/me'); } catch { me = null; } }
+  if (!me) { try { me = await api('/me'); afterMe(); } catch { me = null; } }
   if (me) return go('#/');
   let inv;
   try { const r = await fetch('/api/invite/' + encodeURIComponent(t)); inv = await r.json(); if (!r.ok) throw new Error(inv.error); }
@@ -835,7 +837,65 @@ function renewalBar(r) {
 }
 
 // ------------------------------------------------------------ equipment checks (site inspections)
-const checkPending = (c) => !c.done && !c.outOfService;
+const checkPending = (c) => !c.done && !c.outOfService && !queuedIds.has(c.id);
+
+// ------------------------------------------------------------ equipment checks with no signal
+// A check done with no signal is saved on the phone (IndexedDB) and sent when the signal is back,
+// keeping the time it was done. Each check's questions are saved ahead of time so it can be opened offline.
+let queuedIds = new Set();
+function idb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('sv-offline', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('checks', { keyPath: 'key' });
+    r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+  });
+}
+async function idbDo(mode, fn) {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('checks', mode), st = tx.objectStore('checks');
+    const req = fn(st); let out;
+    if (req) req.onsuccess = () => { out = req.result; };
+    tx.oncomplete = () => { db.close(); resolve(out); }; tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+const queuedChecks = () => idbDo('readonly', (st) => st.getAll()).catch(() => []);
+async function loadQueued() { queuedIds = new Set((await queuedChecks()).map((x) => x.checkId)); return queuedIds.size; }
+let flushing = false;
+async function flushChecks() {
+  if (flushing || !navigator.onLine) return;
+  flushing = true;
+  let sent = 0;
+  try {
+    for (const x of await queuedChecks()) {
+      const fd = new FormData();
+      fd.set('answers', JSON.stringify(x.answers)); fd.set('note', x.note || ''); fd.set('takenAt', x.takenAt);
+      if (x.scanned) fd.set('scanned', '1');
+      if (x.outOfService) fd.set('outOfService', '1');
+      for (const [qid, blob] of Object.entries(x.photos || {})) fd.set(`photo_${qid}`, new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+      if (x.extra) fd.set('file', new File([x.extra], 'photo.jpg', { type: 'image/jpeg' }));
+      let res;
+      try { res = await fetch('/api/me/checks/' + encodeURIComponent(x.checkId), { method: 'POST', body: fd, credentials: 'same-origin' }); }
+      catch { break; } // still no signal: try again later
+      if (res.status === 401) break; // signed out: send after signing in
+      if (res.ok) sent++;
+      else { const d = await res.json().catch(() => null); toast(`Your check of ${x.name} couldn’t be sent: ${d?.error || 'something went wrong'}`, 'bad'); }
+      await idbDo('readwrite', (st) => st.delete(x.key));
+    }
+  } finally { flushing = false; }
+  await loadQueued();
+  if (sent) { toast(`${sent} equipment check${sent === 1 ? '' : 's'} sent`, 'ok'); try { await refresh(); render(); } catch {} }
+}
+window.addEventListener('online', () => setTimeout(flushChecks, 1500));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushChecks(); });
+// Save each check's questions for offline use, once per app open, while there's signal
+let checksWarmed = false;
+async function warmChecks() {
+  if (checksWarmed || !navigator.onLine || !me?.checks?.length) return;
+  checksWarmed = true;
+  for (const c of me.checks) { try { await fetch('/api/me/checks/' + encodeURIComponent(c.id), { credentials: 'same-origin' }); } catch { return; } }
+}
+const queuedNote = () => (queuedIds.size ? `<div class="offline-note queued">${icon('clock', 15)} <span>${queuedIds.size} check${queuedIds.size === 1 ? '' : 's'} saved on your phone. ${queuedIds.size === 1 ? 'It’ll' : 'They’ll'} send when you have signal.</span></div>` : '');
 function checksCard(s) {
   const list = s.checks || [];
   if (!list.length) return '';
@@ -848,6 +908,7 @@ function checksCard(s) {
 }
 function viewChecks() {
   const list = me.checks || [];
+  const savedHere = list.filter((c) => queuedIds.has(c.id));
   const due = list.filter(checkPending).sort((a, b) => b.overdue - a.overdue), done = list.filter((c) => c.done && !c.outOfService), out = list.filter((c) => c.outOfService);
   const item = (c) => `<li><a class="row check-row ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
     <span class="check-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 22)}</span>
@@ -855,6 +916,8 @@ function viewChecks() {
       <div class="meta">${c.outOfService ? '<b class="late">Out of service: don’t use it</b>' : c.done ? `${c.done.flags ? '⚠︎ Problem reported' : 'Checked'} by ${esc(c.done.by)}` : c.overdue ? `<b class="late">Overdue · ${esc(c.due.replace(' today', ''))}</b>` : `<b class="due">${esc(c.due)}</b> · ${c.questionCount} question${c.questionCount === 1 ? '' : 's'}`}</div></div>${icon('chev', 18)}</a></li>`;
   show(`
     ${topbar('Equipment checks')}
+    ${queuedNote()}
+    ${savedHere.length ? `<section class="glass card"><h2>Saved on your phone</h2><ul class="list">${savedHere.map((c) => `<li class="row check-row"><span class="check-thumb">${icon('clock', 20)}</span><div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">Done · waiting for signal to send</div></div></li>`).join('')}</ul></section>` : ''}
     <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone. Tip: scan the QR code on the equipment to go straight to its check.</p>
     ${out.length ? `<section class="glass card out-card"><h2>Out of service</h2><ul class="list">${out.map(item).join('')}</ul></section>` : ''}
     ${due.length ? `<section class="glass card"><h2>To do</h2><ul class="list">${due.map(item).join('')}</ul></section>` : '<div class="glass card center"><p style="margin:0">All done. Nice work.</p></div>'}
@@ -893,6 +956,7 @@ function viewMyOrg() {
   const docsSorted = [...docs].sort((a, b) => (docToRead(b) - docToRead(a)) || a.title.localeCompare(b.title));
   show(`
     ${homeHeader('org')}
+    ${queuedNote()}
     ${s.invitations.map(invitationCard).join('')}
     ${s.organisations.length > 1 ? `<div class="org-switch" role="tablist">${s.organisations.map((o) => `<button role="tab" aria-selected="${o === org}" class="${o === org ? 'on' : ''}" data-org="${esc(o.orgId)}">${logo(o, 'org-logo-xs')}<span>${esc(o.orgName.replace(/\s*\(.*?\)\s*/g, ' ').trim())}</span>${pendingFor(o) ? `<b class="count-badge">${pendingFor(o)}</b>` : ''}</button>`).join('')}</div>` : ''}
     <section class="org-hero" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
@@ -1085,7 +1149,10 @@ async function viewCheck(id) {
   const [cid, qs] = String(id).split('?');
   const scanned = new URLSearchParams(qs || location.hash.split('?')[1] || '').get('scanned') === '1';
   let c;
-  try { c = await api('/me/checks/' + encodeURIComponent(cid)); } catch (e) { return show(`${topbar('Equipment check', '#/checks')}<div class="error">${esc(e.message)}</div>`); }
+  try { c = await api('/me/checks/' + encodeURIComponent(cid)); } catch (e) {
+    const msg = e instanceof TypeError ? 'No signal, and this check hasn’t been saved on your phone yet. Open the app once with signal and your checks are saved for next time.' : e.message;
+    return show(`${topbar('Equipment check', '#/checks')}<div class="error">${esc(msg)}</div>`);
+  }
   const answers = {}, photos = {};
   let extra = null;
   // Is this answer a problem? (the same rules the server applies)
@@ -1165,9 +1232,20 @@ async function viewCheck(id) {
     for (const [qid, blob] of Object.entries(photos)) fd.set(`photo_${qid}`, new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
     if (extra) fd.set('file', new File([extra], 'photo.jpg', { type: 'image/jpeg' }));
     const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Sending…';
+    const saveOnPhone = async () => {
+      await idbDo('readwrite', (st) => st.put({ key: `${c.id}-${Date.now()}`, checkId: c.id, name: c.name, orgName: c.orgName, takenAt: new Date().toISOString(),
+        answers, note: form.note.value, scanned, outOfService: fd.get('outOfService') === '1', photos, extra }));
+      await loadQueued();
+      toast('No signal, so it’s saved on your phone. It’ll send by itself when you’re back online.', 'none');
+      go('#/checks');
+    };
     let r;
+    if (!navigator.onLine) { try { return await saveOnPhone(); } catch { btn.disabled = false; btn.textContent = 'Submit inspection'; return toast('Couldn’t save it on your phone. Try again when you have signal.', 'bad'); } }
     try { r = await api('/me/checks/' + encodeURIComponent(c.id), { method: 'POST', body: fd }); }
-    catch (err) { btn.disabled = false; btn.textContent = 'Submit inspection'; return toast(err.message, 'bad'); }
+    catch (err) {
+      if (err instanceof TypeError) { try { return await saveOnPhone(); } catch { /* fall through */ } }
+      btn.disabled = false; btn.textContent = 'Submit inspection'; return toast(err.message, 'bad');
+    }
     await refresh();
     toast(r.outOfService ? `Sent, and marked out of service. ${c.orgName} has been told.` : r.flags ? `Sent. ${c.orgName} has been told about the problem.` : 'Inspection done. Thank you!', r.flags ? 'none' : 'ok');
     go('#/checks');

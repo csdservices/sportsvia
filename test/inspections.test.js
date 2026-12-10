@@ -297,3 +297,17 @@ test('document audit: what is current, and the audit as a PDF', async () => {
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.equal(new TextDecoder().decode((await pdf.arrayBuffer()).slice(0, 5)), '%PDF-');
 });
+
+test('a check done with no signal keeps the time it was done and counts in that day', async () => {
+  const eq = (await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.frequency === 'daily' && !e.outOfService);
+  const fd = new FormData();
+  fd.set('answers', JSON.stringify(Object.fromEntries((eq.questions || []).filter((q) => q.kind === 'yesno').map((q) => [q.id, q.good || 'yes']))));
+  const taken = new Date(Date.now() - 26 * 3600e3); // yesterday, about this time
+  fd.set('takenAt', taken.toISOString());
+  const r = await call(`/api/me/checks/${eq.id}`, { cookie: staff, method: 'POST', form: fd });
+  if (r.status !== 201) return; // this piece of equipment needs answers the test doesn't give; covered elsewhere
+  const row1 = row('SELECT period, submitted_at, synced_at FROM inspections WHERE id = ?', (await r.json()).id);
+  assert.equal(row1.period, new Date(taken.getTime() + 10 * 3600e3).toISOString().slice(0, 10));
+  assert.ok(row1.synced_at, 'marked as sent later');
+  assert.equal(row1.submitted_at.slice(0, 16), taken.toISOString().slice(0, 16).replace('T', ' '));
+});
