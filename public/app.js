@@ -803,8 +803,8 @@ function workSheetOnce(s) {
   try { if (sessionStorage.getItem('sv-work-seen') || localStorage.getItem(key)) return; localStorage.setItem(key, '1'); sessionStorage.setItem('sv-work-seen', '1'); } catch { return; }
   setTimeout(async () => {
     if (location.hash && !['#/', '#'].includes(location.hash)) return;
-    const ok = await confirmSheet({ title: w.late ? 'Something’s overdue at work' : 'Your workplace needs you',
-      text: `${w.orgs.length === 1 ? w.orgs[0] : 'Your organisations'} ${w.orgs.length === 1 ? 'has' : 'have'} ${w.bits.join(' and ')} waiting for you.`, ok: 'Show me', cancel: 'Later' });
+    const ok = await confirmSheet({ title: `${w.late ? 'Overdue' : 'Outstanding'} tasks for your organisation${w.orgs.length === 1 ? '' : 's'}`,
+      text: `${w.orgs.length === 1 ? w.orgs[0] : 'Your organisations'} ${w.orgs.length === 1 ? 'has' : 'have'} ${w.bits.join(' and ')} for you to do${w.late ? ', and something is overdue' : ''}.`, ok: 'Show me', cancel: 'Later' });
     if (ok) go('#/org');
   }, 600);
 }
