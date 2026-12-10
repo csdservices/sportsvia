@@ -356,6 +356,22 @@ function setTheme(t) {
   document.querySelector('meta[name=color-scheme]')?.setAttribute('content', t === 'light' ? 'light' : 'dark');
 }
 // Bottom sheet asking the person to confirm. Resolves true or false.
+// For things that are hard to undo: type a word to confirm
+function typedConfirmSheet({ title, text, word, ok }) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sheet-backdrop';
+    wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+      <h2 id="sheet-t">${esc(title)}</h2><p class="muted">${esc(text)}</p>
+      <label class="field"><span>Type <b>${esc(word)}</b> to confirm</span><input id="tc-in" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <div class="two" style="margin-top:16px"><button class="btn ghost" data-r="0">Keep me linked</button><button class="btn danger" data-r="1" disabled>${esc(ok)}</button></div></div>`;
+    const inp = wrap.querySelector('#tc-in'), go2 = wrap.querySelector('[data-r="1"]');
+    inp.oninput = () => { go2.disabled = inp.value.trim().toUpperCase() !== word; };
+    const done = (v) => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); resolve(v); };
+    wrap.onclick = (e) => { if (e.target === wrap) done(false); const r = e.target.closest('[data-r]'); if (r && !r.disabled) done(r.dataset.r === '1'); };
+    document.body.appendChild(wrap);
+  });
+}
 function confirmSheet({ title, text, ok = 'Confirm', cancel = 'Cancel', danger = false }) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
@@ -496,11 +512,14 @@ const PLUS_ACTIONS = [
   { href: '#/add', icon: 'shield', title: 'Add a qualification', meta: 'Upload a card or certificate to your passport' },
 ];
 function plusSheet() {
+  const checks = me?.checks || [], due = checks.filter(checkPending);
+  const actions = [...PLUS_ACTIONS, ...(checks.length ? [{ href: '#/checks', icon: 'clip', title: 'Add equipment check',
+    meta: due.length ? `${due.length} to do${due.some((c) => c.overdue) ? ', including overdue' : ''}` : 'Record a check on equipment you look after' }] : [])];
   const wrap = document.createElement('div');
   wrap.className = 'sheet-backdrop';
   wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="plus-t">
     <h2 id="plus-t">Add</h2>
-    <ul class="list">${PLUS_ACTIONS.map((a) => `<li><a class="row" href="${a.href}"><span class="dn-ic">${icon(a.icon, 18)}</span><div class="grow"><div class="title">${esc(a.title)}</div><div class="meta">${esc(a.meta)}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul>
+    <ul class="list">${actions.map((a) => `<li><a class="row" href="${a.href}"><span class="dn-ic">${icon(a.icon, 18)}</span><div class="grow"><div class="title">${esc(a.title)}</div><div class="meta">${esc(a.meta)}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul>
   </div>`;
   const done = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
   wrap.onclick = (e) => { if (e.target === wrap || e.target.closest('a')) done(); };
@@ -516,7 +535,7 @@ function homeHeader(active) {
       <a class="icon-btn bell" href="#/notifications" aria-label="Notifications${s.unread ? `, ${s.unread} new` : ''}">${icon('bell')}${s.unread ? `<span class="bell-n">${s.unread > 9 ? '9+' : s.unread}</span>` : ''}</a>
     </div>
     <nav class="seg" aria-label="Home views">
- <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>Status</a>
+ <a href="#/" class="${active === 'status' ? 'on' : ''}" ${active === 'status' ? 'aria-current="page"' : ''}>My status</a>
       ${s.organisations.length ? `<a href="#/org" class="${active === 'org' ? 'on' : ''}" ${active === 'org' ? 'aria-current="page"' : ''}>${s.organisations.length > 1 ? 'Organisations' : 'Organisation'}${orgPending(s) ? `<span class="seg-n">${orgPending(s)}</span>` : ''}</a>` : ''}
       <a href="#/id" class="${active === 'id' ? 'on' : ''}" ${active === 'id' ? 'aria-current="page"' : ''}>${icon('qr', 15, 2.2)} Digital ID</a>
     </nav>`;
@@ -650,7 +669,12 @@ function attentionItems(s) {
       map.set(rec.qualTypeId, { kind: 'qual', qualTypeId: rec.qualTypeId, label: rec.name, result, daysLeft: rec.daysLeft, recordId: rec.id, roles: [] });
     }
   }
-  const order = { missing: 0, expired: 0, incomplete: 1, due_after_start: 2, grace: 2, expiring: 3, pending: 4, provisional: 5 };
+  // Accepted provisionally: the real card still needs adding
+  for (const rec of s.records) {
+    if (rec.status === 'provisional' && !rec.replacedBy && !rec.updatePending && !map.has(rec.qualTypeId))
+      map.set(rec.qualTypeId, { kind: 'qual', qualTypeId: rec.qualTypeId, label: rec.name, result: 'card_due', recordId: rec.id, roles: [] });
+  }
+  const order = { missing: 0, expired: 0, incomplete: 1, due_after_start: 2, grace: 2, expiring: 3, card_due: 3, pending: 4, provisional: 5 };
   return [...map.values()].sort((a, b) => (order[a.result] ?? 9) - (order[b.result] ?? 9));
 }
 function attentionRow(q) {
@@ -664,6 +688,8 @@ function attentionRow(q) {
     return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
       <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div>${q.recordId ? `<a class="act none" href="#/qual/${q.recordId}">View</a>` : ''}</li>`;
   }
+  if (q.result === 'card_due') return `<li class="row">${dot('warn')}<div class="grow"><div class="title">${esc(q.label)}</div>
+    <div class="meta">Provisional · add your actual ${/blue card/i.test(q.label) ? 'blue card' : 'card'} once it arrives</div></div><a class="act none" href="#/add?type=${encodeURIComponent(q.qualTypeId)}&replaces=${encodeURIComponent(q.recordId)}">Add</a></li>`;
   const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start', 'wrong_state'].includes(q.result);
   const target = addLink(q);
   const action = needsAction ? `<a class="act ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a>`
@@ -846,45 +872,52 @@ const orgPending = (s) => (s.checks || []).filter(checkPending).length + (s.docu
 function viewMyOrg() {
   const s = me;
   if (!s.organisations.length) return go('#/');
-  const logo = (org) => (org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="org-logo-lg">` : `<span class="org-logo-lg mono">${esc(org.orgName.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`);
+  const initials = (n) => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  const logo = (org, cls = 'org-logo-lg') => (org.logoUrl ? `<img src="${esc(org.logoUrl)}" alt="" class="${cls}">` : `<span class="${cls} mono">${esc(initials(org.orgName))}</span>`);
+  const pendingFor = (org) => (s.checks || []).filter((c) => c.orgId === org.orgId && checkPending(c)).length + (s.documents || []).filter((d) => d.orgId === org.orgId && docToRead(d)).length;
+  // More than one organisation: one at a time, with a switcher (remembered on this device)
+  let pick = null; try { pick = localStorage.getItem('sv-org-pick'); } catch {}
+  const org = s.organisations.find((o) => o.orgId === pick) || [...s.organisations].sort((a, b) => pendingFor(b) - pendingFor(a))[0];
+  const checks = (s.checks || []).filter((c) => c.orgId === org.orgId), docs = (s.documents || []).filter((d) => d.orgId === org.orgId);
+  const due = checks.filter(checkPending).sort((a, b) => b.overdue - a.overdue), toRead = docs.filter(docToRead);
+  const roles = org.roles.filter((r) => !r.ended);
+  const notOk = roles.filter((r) => r.status === 'not_cleared' && !roleWaiting(r)).length;
+  const [st, sl] = !roles.length ? ['none', 'No role yet'] : notOk ? ['bad', `Not compliant for ${notOk === roles.length ? (roles.length === 1 ? 'your role' : 'your roles') : `${notOk} of ${roles.length} roles`}`] : roles.every((r) => r.status === 'starting') ? ['info', 'Starting soon'] : ['ok', 'Compliant for every role'];
   const checkState = (c) => (c.outOfService ? ['bad', 'Out of service'] : c.done ? [c.done.flags ? 'warn' : 'ok', c.done.flags ? 'Problem reported' : 'Done'] : c.overdue ? ['bad', 'Overdue'] : ['warn', c.due]);
-  const block = (org) => {
-    const checks = (s.checks || []).filter((c) => c.orgId === org.orgId), docs = (s.documents || []).filter((d) => d.orgId === org.orgId);
-    const due = checks.filter(checkPending), toRead = docs.filter((d) => d.mustRead && !d.readAt);
-    const roles = org.roles.filter((r) => !r.ended);
-    const notOk = roles.filter((r) => r.status === 'not_cleared' && !roleWaiting(r)).length;
-    const [st, sl] = !roles.length ? ['none', 'No role yet'] : notOk ? ['bad', 'Non-compliant'] : roles.every((r) => r.status === 'starting') ? ['info', 'Starting soon'] : ['ok', 'Compliant'];
-    const n = due.length + toRead.length;
-    const checkRow = (c) => { const [t, l] = checkState(c); return `<li><a class="row check-row ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
-      <span class="check-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 20)}</span>
-      <div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">${esc([c.place, c.location].filter(Boolean).join(' · ') || c.frequencyWord || '')}</div></div>${pill(t, l)}</a></li>`; };
-    const docRow = (d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${typeTag(d.type)}<div class="grow"><div class="title">${esc(d.title)}</div>
-      <div class="meta">${esc(d.categoryWord)}${d.place ? ` · ${esc(d.place)}` : ''}</div></div>${docToRead(d) ? pill('warn', 'To read') : d.readAt ? pill('ok', 'Read') : icon('chev', 18)}</a></li>`;
-    const sortedChecks = [...checks].sort((a, b) => (checkPending(b) - checkPending(a)) || (b.overdue - a.overdue) || a.name.localeCompare(b.name));
-    const sortedDocs = [...docs].sort((a, b) => (docToRead(b) - docToRead(a)) || a.title.localeCompare(b.title));
-    return `<section class="glass card org-card" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
-      <div class="org-head">${logo(org)}<div class="grow"><h2 style="margin:0">${esc(org.orgName)}</h2><div style="margin-top:6px">${pill(st, sl)}</div></div></div>
-      <div class="org-stats">
-        ${checks.length ? `<div class="${due.length ? (due.some((c) => c.overdue) ? 'bad' : 'warn') : 'ok'}"><b>${due.length}</b><span>check${due.length === 1 ? '' : 's'} to do</span></div>` : ''}
-        ${docs.length ? `<div class="${toRead.length ? 'warn' : 'ok'}"><b>${toRead.length}</b><span>to read</span></div>` : ''}
-        <div><b>${roles.length}</b><span>role${roles.length === 1 ? '' : 's'}</span></div>
-      </div>
-      ${n ? '' : `<div class="all-done">${dot('ok')}<span>You’re up to date with ${esc(org.orgName)}.</span></div>`}
-      ${checks.length ? `<div class="org-sect"><div class="label">Equipment checks</div><ul class="list">${sortedChecks.slice(0, 5).map(checkRow).join('')}</ul>
-        ${checks.length > 5 ? `<a class="more-link" href="#/checks">See all ${checks.length} checks ${icon('chev', 14)}</a>` : ''}</div>` : ''}
-      ${docs.length ? `<div class="org-sect"><div class="label">Policies and documents</div><ul class="list">${sortedDocs.slice(0, 5).map(docRow).join('')}</ul>
-        ${docs.length > 5 ? `<a class="more-link" href="#/docs">See all ${docs.length} documents ${icon('chev', 14)}</a>` : ''}</div>` : ''}
-      <div class="org-sect"><div class="label">Your roles</div>
-      ${roles.map((r) => { const [t, l] = rolePill(r); return `<div class="row" style="border:none;padding:8px 0"><div class="grow"><div class="title">${esc(r.positionName)}</div>${r.place ? `<div class="meta">${esc(r.place)}</div>` : ''}</div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}</div>
-      <a class="org-foot" href="#/orgs">${icon('link', 16)}<span class="grow">Your link and what they can see</span>${icon('chev', 16)}</a>
-    </section>`;
-  };
+  const upNext = [
+    ...due.map((c) => ({ href: `#/check/${c.id}`, ic: 'clip', tone: c.overdue ? 'bad' : 'warn', t: `Check ${c.name}`, m: c.overdue ? `Overdue · ${c.due.replace(' today', '')}` : c.due })),
+    ...toRead.map((d) => ({ href: `#/doc/${d.id}`, ic: 'doc', tone: 'warn', t: `Read ${d.title}`, m: `${d.categoryWord} · confirm you’ve read it` })),
+  ];
+  const tiles = [...checks].sort((a, b) => (checkPending(b) - checkPending(a)) || (b.overdue - a.overdue) || a.name.localeCompare(b.name));
+  const docsSorted = [...docs].sort((a, b) => (docToRead(b) - docToRead(a)) || a.title.localeCompare(b.title));
   show(`
     ${homeHeader('org')}
     ${s.invitations.map(invitationCard).join('')}
-    ${s.organisations.map(block).join('')}
+    ${s.organisations.length > 1 ? `<div class="org-switch" role="tablist">${s.organisations.map((o) => `<button role="tab" aria-selected="${o === org}" class="${o === org ? 'on' : ''}" data-org="${esc(o.orgId)}">${logo(o, 'org-logo-xs')}<span>${esc(o.orgName.replace(/\s*\(.*?\)\s*/g, ' ').trim())}</span>${pendingFor(o) ? `<b class="count-badge">${pendingFor(o)}</b>` : ''}</button>`).join('')}</div>` : ''}
+    <section class="org-hero" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
+      ${logo(org)}
+      <div class="grow"><div class="org-hero-name">${esc(org.orgName)}</div>
+        <div class="org-hero-meta">${pill(st, sl)}</div></div>
+    </section>
+    <section class="glass card">
+      <div class="org-sect-h"><h2>Up next</h2>${upNext.length ? `<span class="count-badge ${upNext.some((x) => x.tone === 'bad') ? 'late' : ''}">${upNext.length}</span>` : ''}</div>
+      ${upNext.length ? `<ul class="up-next">${upNext.map((x) => `<li><a class="un-row t-${x.tone}" href="${x.href}"><span class="un-ic">${icon(x.ic, 20)}</span><div class="grow"><div class="title">${esc(x.t)}</div><div class="meta">${esc(x.m)}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul>`
+        : `<div class="all-done">${dot('ok')}<span>Nothing waiting. You’re up to date with ${esc(org.orgName)}.</span></div>`}
+    </section>
+    ${checks.length ? `<section class="glass card"><div class="org-sect-h"><h2>Equipment checks</h2><a class="more-link" href="#/checks">All ${icon('chev', 14)}</a></div>
+      <div class="eq-tiles">${tiles.slice(0, 6).map((c) => { const [t, l] = checkState(c); return `<a class="eq-tile ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
+        <span class="eq-img">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon('clip', 28)}</span>
+        <span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || ' ')}</span>${pill(t, l)}</a>`; }).join('')}</div></section>` : ''}
+    ${docs.length ? `<section class="glass card"><div class="org-sect-h"><h2>Policies and documents</h2><a class="more-link" href="#/docs">All ${icon('chev', 14)}</a></div>
+      <ul class="list">${docsSorted.slice(0, 6).map((d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${typeTag(d.type)}<div class="grow"><div class="title">${esc(d.title)}</div>
+        <div class="meta">${esc(d.categoryWord)}${d.place ? ` · ${esc(d.place)}` : ''}</div></div>${docToRead(d) ? pill('warn', 'To read') : d.readAt ? pill('ok', 'Read') : icon('chev', 18)}</a></li>`).join('')}</ul></section>` : ''}
+    <section class="glass card"><div class="org-sect-h"><h2>Your roles</h2></div>
+      ${roles.map((r) => { const [t, l] = rolePill(r); return `<div class="role-line"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc([r.place, r.upcoming ? `starts ${fmt(r.startDate)}` : '', r.endDate ? `ends ${fmt(r.endDate)}` : ''].filter(Boolean).join(' · ') || 'Whole organisation')}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
+      <a class="org-foot" href="#/orgs">${icon('link', 16)}<span class="grow">Your link and what they can see</span>${icon('chev', 16)}</a>
+    </section>
   `);
   bindInvitations();
+  for (const b of document.querySelectorAll('[data-org]')) b.onclick = () => { try { localStorage.setItem('sv-org-pick', b.dataset.org); } catch {} viewMyOrg(); };
 }
 
 // ------------------------------------------------------------ policies and documents
@@ -1304,12 +1337,14 @@ async function viewRecord(id) {
   const orgPill = { approved: ['ok', 'Approved'], rejected: ['bad', 'Not approved'], pending: ['info', 'Waiting'] };
   // Earlier certificates of this qualification (only shown on the current one)
   const prev = r.replacedBy ? [] : me.records.filter((x) => x.qualTypeId === r.qualTypeId && x.id !== r.id && x.replacedBy).sort((a, b) => (b.createdAt > a.createdAt ? 1 : -1));
-  const canUpdate = r.source !== 'organisation' && !r.replacedBy && !r.updatePending && ['verified', 'provisional'].includes(r.status);
+  const canUpdate = r.source !== 'organisation' && !r.replacedBy && !r.updatePending && r.status === 'verified';
   show(`
     ${topbar(r.name, '#/quals')}
     <div class="banner ${tone}" role="status"><span class="badge">${icon(toneIcon[tone], 26, 3)}</span>
       <div><div class="word" style="font-size:22px">${esc(label)}</div><div class="sub">${r.expires ? (r.state === 'expired' ? 'Expired ' : 'Valid until ') + fmt(r.expires) : r.state === 'pending' ? 'We’ll let you know once it’s checked' : 'Does not expire'}</div></div></div>
     ${r.replacedBy ? `<div class="notice upd"><strong>Replaced by a newer certificate.</strong> This one is kept as history. <a href="#/qual/${esc(r.replacedBy.id)}">See the current one</a></div>` : ''}
+    ${r.status === 'provisional' && !r.replacedBy && !r.updatePending ? `<div class="notice prov"><strong>Add your actual ${/blue card/i.test(r.name) ? 'blue card' : 'card'} when it arrives.</strong> SportsVIA accepted this provisionally, from your application or approval. Once your ${/blue card/i.test(r.name) ? 'blue card' : 'card'} arrives, update this qualification with a photo of it so it can be fully verified.
+      <a class="btn block" style="margin-top:10px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}&replaces=${encodeURIComponent(r.id)}">${icon('plus', 16)} Add my actual ${/blue card/i.test(r.name) ? 'blue card' : 'card'}</a></div>` : ''}
     ${r.updatePending ? `<div class="notice upd"><strong>Update being checked.</strong> This certificate keeps counting until SportsVIA checks the new one. <a href="#/qual/${esc(r.updatePending)}">See the update</a></div>` : ''}
     ${r.state === 'rejected' && r.reviewNote ? `<div class="error"><strong>Why:</strong> ${esc(r.reviewNote)}<br><a class="btn block" style="margin-top:10px" href="#/add?type=${encodeURIComponent(r.qualTypeId)}">Submit again</a></div>` : ''}
     ${pct !== null && r.state !== 'pending' ? `<div class="glass card"><div style="display:flex;justify-content:space-between;font-size:13px"><strong>Validity</strong><span class="muted">${r.daysLeft != null && r.daysLeft >= 0 ? r.daysLeft + ' days left' : ''}</span></div>
@@ -1631,12 +1666,16 @@ function viewOrgs() {
         <div class="grow"><h2 style="margin:0">${esc(org.orgName)}</h2><div class="meta">Linked since ${esc(fmt((org.since || '').slice(0, 10)))}</div></div></div>
       ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = rolePill(r); return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || r.department)} · ${r.upcoming ? 'starts' : 'since'} ${fmt(r.startDate)}${r.endDate ? ` · ends ${fmt(r.endDate)}` : ''}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
       <p class="small muted">They can see: ${esc(org.visibleQualTypes.map((id) => s.records.find((x) => x.qualTypeId === id)?.name).filter(Boolean).join(', ') || 'nothing yet')}.</p>
-      <button class="link-btn" data-leave="${esc(org.membershipId)}">Unlink from ${esc(org.orgName)}</button>
+      <details class="leave-box"><summary>Leave this organisation</summary>
+        <p class="small muted">Unlinking ends all your roles at ${esc(org.orgName)}. They’ll be told, and you’ll stop counting as working there. They keep copies of what they’ve already approved for 7 years, as part of their records. To work there again, they’ll need to invite you again.</p>
+        <p class="small muted">If something’s wrong with a role or what they can see, talk to them first.</p>
+        <button class="btn ghost danger-ghost" data-leave="${esc(org.membershipId)}" data-name="${esc(org.orgName)}">Unlink from ${esc(org.orgName)}…</button>
+      </details>
     </section>`).join('')}
     ${!s.organisations.length && !s.invitations.length ? `<div class="glass card center"><p>You’re not linked to any organisation.</p><p class="small muted">When a club, school or employer invites your email address, the invitation appears here. You choose whether to accept.</p></div>` : ''}`);
   bindInvitations();
   for (const b of document.querySelectorAll('[data-leave]')) b.onclick = async () => {
-    if (!(await confirmSheet({ title: 'Unlink from this organisation?', text: 'Your roles there will end and they won’t see anything new. They keep copies of what they’ve already approved for 7 years.', ok: 'Unlink', danger: true }))) return;
+    if (!(await typedConfirmSheet({ title: `Unlink from ${b.dataset.name}?`, text: 'All your roles there end straight away and they’re told. They keep copies of what they’ve already approved for 7 years. This can’t be undone: they’d need to invite you again.', word: 'UNLINK', ok: 'Unlink' }))) return;
     await api(`/memberships/${b.dataset.leave}/leave`, { method: 'POST' }); await refresh(); types = null; toast('Unlinked', 'none'); render();
   };
 }

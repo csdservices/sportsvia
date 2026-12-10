@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.38.0 — 2026-12-10
+**Passport**
+- Home tabs: **My status** | Organisation | Digital ID.
+- Organisation tab redesigned as a hub: a header in the organisation's own colour with its logo and your compliance there; a switcher when you belong to more than one organisation (remembered on your device); **Up next** (checks due, overdue first, and documents to read) as large tappable rows; **Equipment checks** as photo tiles with status; Policies and documents; Your roles with places and dates.
+- The + button has **Add equipment check** (for anyone with checks), showing how many are to do.
+- Unlinking is harder: it's tucked into "Leave this organisation" at the bottom of your link page, explains what happens, and you type UNLINK to confirm ("Keep me linked" is the default).
+- **Provisional cards**: a provisional qualification (such as a blue card accepted from the approval letter) now says to add your actual card when it arrives, with an **Add my actual blue card** button. It also appears under Needs attention on My status until the real card is added.
+
 ## 0.37.0 — 2026-12-10
 **Passport: workplace tasks live in the Organisation tab**
 - Status tab: the Equipment checks, Policies and Your organisations cards are gone. In their place, a **Workplace tasks** banner shows when an organisation is waiting on you ("GSA: 1 equipment check and 1 document to read"), and a sheet pops up once a day when you open the app with something outstanding (Later / Show me).
