@@ -915,6 +915,25 @@ async function loadPdfJs() {
   }
   return pdfjsLib;
 }
+// Every page carries a faint watermark with who is viewing it and when, so a screenshot or a photo
+// of the screen shows where it came from
+const markText = () => `${[me.person.givenName, me.person.familyName].filter(Boolean).join(' ') || me.person.email} · ${new Date().toLocaleDateString('en-AU')} · SportsVIA`;
+function stampCanvas(c, text) {
+  const g = c.getContext('2d'), w = c.width, h = c.height;
+  const size = Math.max(14, Math.round(w / 26));
+  g.save();
+  g.font = `700 ${size}px system-ui, -apple-system, sans-serif`;
+  g.fillStyle = 'rgba(40, 60, 50, 0.13)';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.translate(w / 2, h / 2); g.rotate(-Math.PI / 6);
+  const stepX = g.measureText(text).width + size * 5, stepY = size * 9, span = Math.hypot(w, h);
+  for (let y = -span; y < span; y += stepY) for (let x = -span + ((y / stepY) % 2 ? stepX / 2 : 0); x < span; x += stepX) g.fillText(text, x, y);
+  g.restore();
+}
+function markLayer(text) {
+  const svgMark = `<svg xmlns='http://www.w3.org/2000/svg' width='360' height='200'><text x='180' y='100' text-anchor='middle' transform='rotate(-30 180 100)' font-family='system-ui,sans-serif' font-size='15' font-weight='700' fill='rgba(127,140,130,0.22)'>${text.replace(/[<>&'"]/g, '')}</text></svg>`;
+  return `<div class="reader-mark" style="background-image:url(&quot;data:image/svg+xml,${encodeURIComponent(svgMark)}&quot;)"></div>`;
+}
 async function viewReader(id) {
   const d = (me.documents || []).find((x) => x.id === id);
   if (!d) return go('#/docs');
@@ -934,11 +953,11 @@ async function viewReader(id) {
   if (!res || !res.ok) { body.innerHTML = `<div class="error" style="margin:20px">Couldn’t open this document. Check your connection and try again.</div>`; return; }
   const type = d.contentType;
   if (type === 'text/plain') {
-    body.innerHTML = `<pre class="reader-text">${esc(await res.text())}</pre>`;
+    body.innerHTML = `<div class="reader-textwrap"><pre class="reader-text">${esc(await res.text())}</pre>${markLayer(markText())}</div>`;
   } else if (type.startsWith('image/')) {
     const bmp = await createImageBitmap(await res.blob());
     const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.className = 'reader-page';
-    c.getContext('2d').drawImage(bmp, 0, 0); body.innerHTML = ''; body.append(c);
+    c.getContext('2d').drawImage(bmp, 0, 0); stampCanvas(c, markText()); body.innerHTML = ''; body.append(c);
   } else {
     let pdf;
     try { pdf = await (await loadPdfJs()).getDocument({ data: new Uint8Array(await res.arrayBuffer()), isEvalSupported: false }).promise; }
@@ -962,7 +981,7 @@ async function viewReader(id) {
       // Draw pages as they come into view
       const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) {
         const s = slots[Number(e.target.dataset.n) - 1];
-        if (!s.done) { s.done = true; s.page.render({ canvasContext: s.c.getContext('2d'), viewport: s.vp }); }
+        if (!s.done) { s.done = true; s.page.render({ canvasContext: s.c.getContext('2d'), viewport: s.vp }).promise.then(() => stampCanvas(s.c, markText())).catch(() => {}); }
       } }, { root: body, rootMargin: '600px 0px' });
       for (const s of slots) io.observe(s.c);
     };

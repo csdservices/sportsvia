@@ -751,3 +751,8 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .rv-word:empty { display: none; }
 .seg-theme.rv-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); width: 100%; }
 .seg-theme.rv-pick button { justify-content: center; white-space: nowrap; }
+
+.doc-note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: rgba(var(--tint), .05); border: 1px solid var(--line); margin: 0 0 14px; }
+.doc-note svg { flex: none; margin-top: 2px; opacity: .8; }
+.doc-note p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.doc-note b { color: var(--text, inherit); }

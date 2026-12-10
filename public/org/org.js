@@ -218,6 +218,7 @@ const ICON = {
   ok: '<path d="m5 12 5 5 9-10"/>', bad: '<path d="M6 6l12 12M18 6 6 18"/>', warn: '<path d="M12 7v6M12 17h.01"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   exit: '<path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dots: '<path d="M7 12h.01M12 12h.01M17 12h.01"/>',
   card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
@@ -636,7 +637,7 @@ function drawDocuments() {
       .map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
       ${DOC_CATS.filter(([c]) => docs.some((x) => x.category === c)).map(([c, l]) => `<h2 class="sect">${l === 'Policy' ? 'Policies' : l + 's'}</h2><section class="glass panel"><ul class="olist">${docs.filter((x) => x.category === c).map(row).join('')}</ul></section>`).join('')}`
       : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Share your first policy</h2>
-        <p class="muted">Upload policies, procedures, forms and guides as PDFs. Staff read them inside SportsVIA; they can’t download them. Choose who sees each one, and ask staff to confirm they’ve read it. They find them in their SportsVIA Passport.</p>
+        <p class="muted">Upload policies, procedures, forms and guides as PDFs. Staff read them inside SportsVIA, with their name on every page and no download button. (Nothing can stop a screenshot, so only share what you’d be comfortable with your staff having.) Choose who sees each one, and ask staff to confirm they’ve read it. They find them in their SportsVIA Passport.</p>
         ${canManage() ? `<button class="btn" id="adddoc2">${svg('plus', 16, 2.6)} Upload a document</button>` : ''}</section>`}`;
   for (const id of ['adddoc', 'adddoc2']) { const b = document.getElementById(id); if (b) b.onclick = () => documentForm(); }
   for (const b of main.querySelectorAll('[data-doc]')) b.onclick = () => documentSheet(b.dataset.doc);
@@ -686,6 +687,7 @@ function documentForm(x = null) {
           <input type="date" name="reviewDate" value="${esc(x?.reviewDate || '')}" ${x?.reviewDate ? '' : 'hidden'} aria-label="Review date">
           <div class="small muted rv-word">${x?.reviewDate ? `Review by ${dmy(x.reviewDate)}` : ''}</div></div>
       </div>
+      <div class="doc-note">${svg('lock', 16, 2.2)}<p><b>How SportsVIA protects shared documents.</b> Staff read them in SportsVIA’s own viewer. There’s no download button, the file’s address can’t be opened on its own, and every page shows the viewer’s name and the date. We can’t stop someone taking a screenshot or a photo of their screen, so only share what you’d be comfortable with your staff having.</p></div>
       <button class="btn block" type="submit" style="margin-top:6px">${x ? 'Save' : 'Upload and share'}</button>
     </form>`, { wide: true });
   let cat = x?.category || 'policy';

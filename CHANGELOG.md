@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.36.1 — 2026-12-10
+- Document viewer: every page carries a faint diagonal watermark with the viewer's name, the date and "SportsVIA" (drawn on the device, not stored), so a screenshot or photo shows where it came from.
+- Upload form: a note on how SportsVIA protects shared documents and that screenshots can't be prevented. Documents page wording updated to match.
+- Privacy policy (updated 10 December 2026): read confirmations for shared documents, and how shared documents are protected (viewer, no download, watermark, screenshots can't be prevented).
+
 ## 0.36.0 — 2026-12-10
 **Documents open inside SportsVIA, with no download**
 - Staff read shared documents in a full-screen viewer in the passport: PDFs page by page (PDF.js 6.2, bundled in /vendor/pdfjs, Apache-2.0), with zoom; images and text files shown directly. No download or "Open with" prompt, and long-press/right-click saving is turned off in the viewer.
