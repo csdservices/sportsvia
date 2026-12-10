@@ -230,6 +230,7 @@ const ICON = {
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>', sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', place: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  tree: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2h12v2"/>',
   pack: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', bang: '<path d="M12 6v8M12 18h.01"/>', i: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 };
@@ -2303,6 +2304,7 @@ function drawReports() {
     <div class="rep-grid">
       <a class="glass panel rep-card" href="#pack" id="topack"><span class="rep-ic">${svg('pack', 22, 2)}</span><div><h3>Evidence pack</h3><p>A summary plus copies of the certificates, for chosen people and qualifications. Great for Blue Card audits.</p><span class="rep-go">Build a pack ›</span></div></a>
       <a class="glass panel rep-card" href="#/expiring"><span class="rep-ic">${svg('cal', 22, 2)}</span><div><h3>Expiry outlook</h3><p>What expires in the next 30, 60 or 90 days, and who it affects. Export it as a spreadsheet.</p><span class="rep-go">Open ›</span></div></a>
+      <button class="glass panel rep-card" id="chartpdf"><span class="rep-ic">${svg('tree', 22, 2)}</span><div><h3>Organisation structure</h3><p>A chart of your sites, sports and clubs: who looks after each, the roles held there and how compliant they are. Use it to check your structure is right.</p><span class="rep-go">Download PDF ›</span></div></button>
       <button class="glass panel rep-card" id="memcsv"><span class="rep-ic">${svg('users', 22, 2)}</span><div><h3>Member list</h3><p>Everyone, their roles and each requirement’s status, as a spreadsheet for Excel or Google Sheets.</p><span class="rep-go">Download ›</span></div></button>
     </div>
     <h2 class="sect" id="pack">Build an evidence pack</h2>
@@ -2349,6 +2351,7 @@ function drawReports() {
   document.getElementById('auditgo').onclick = auditReport;
   document.getElementById('auditcsv').onclick = async () => exportMembers(await load('members'));
   document.getElementById('memcsv').onclick = async () => exportMembers(await load('members'));
+  document.getElementById('chartpdf').onclick = (e) => downloadChart(e.currentTarget);
   document.getElementById('topack').onclick = (e) => { e.preventDefault(); document.getElementById('pack').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   document.getElementById('histbtn').onclick = () => {
     modal('<h2>Report history</h2><p class="small muted" style="margin:0 0 12px">The last 10 reports downloaded, and who downloaded them.</p><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul>');
@@ -2815,6 +2818,16 @@ function teamList(team, manage) {
   return team.map((t) => `<div class="team-row"><span class="tm-av">${esc(((t.name || t.email || '?').trim()[0] || '?').toUpperCase())}</span><span class="grow tm-who"><b>${esc(t.name || t.email)}${t.personId === cache.units?.me ? ' <span class="tm-you">You</span>' : ''}</b>${t.name ? `<span class="meta">${esc(t.email)}</span>` : ''}</span><span class="tag">${esc(ROLE_NAME[t.role])}</span>
     ${t.personId === cache.units?.me ? '' : manage && t.role !== 'owner' ? `<button class="link" data-rmteam="${esc(t.personId)}" data-name="${esc(t.name || t.email)}">Remove</button>` : ''}</div>`).join('');
 }
+// The organisation structure chart (PDF)
+async function downloadChart(btn) {
+  btn.disabled = true;
+  try {
+    const res = await api(`/org/${encodeURIComponent(orgId)}/units/chart.pdf`);
+    const url = URL.createObjectURL(await res.blob()), a = document.createElement('a');
+    a.href = url; a.download = `${currentOrg().name} structure ${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+  } catch (err) { flash(err.message, 'bad'); }
+  btn.disabled = false;
+}
 function drawStructure(tree) {
   const manage = canManage();
   const active = tree.units.filter((u) => !u.archived), archived = tree.units.filter((u) => u.archived);
@@ -2838,7 +2851,7 @@ function drawStructure(tree) {
   };
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head struct-head"><h1>Structure</h1>${isOrgAdmin() ? `<button class="btn" id="addunit">${svg('plus', 16, 2.6)} Add</button><span hidden>${['site', 'sport', 'club'].map((k) => `<button class="btn ${k === 'site' ? '' : 'ghost'}" data-add="${k}" data-parent="">+ ${KIND[k]}</button>`).join('')}</div>` : ''}</div>
+    <div class="page-head struct-head"><h1>Structure</h1><span class="grow"></span><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" id="addunit">${svg('plus', 16, 2.6)} Add</button><span hidden>${['site', 'sport', 'club'].map((k) => `<button class="btn ${k === 'site' ? '' : 'ghost'}" data-add="${k}" data-parent="">+ ${KIND[k]}</button>`).join('')}</div>` : ''}</div>
     <p class="small muted" style="margin:-6px 0 14px">${tree.orgLevel
       ? `Your sites, sports and clubs, and who looks after each. Admins only see the people with roles in their part. <a href="#/setup">Setup guide</a>`
       : `You look after ${esc(currentOrg().scopeName)}. You can add sports or clubs inside it and choose who helps you run it.`}</p>
@@ -2855,6 +2868,7 @@ function drawStructure(tree) {
       <ul class="olist">${archived.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow">${esc(u.path)}</div>${manage ? `<button class="link" data-restore="${esc(u.id)}">Restore</button>` : ''}</li>`).join('')}</ul></details>` : ''}`;
   const reload = (msg) => { fresh(); flash(msg); render(); };
   for (const b of main.querySelectorAll('[data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
+  document.getElementById('chartpdf2')?.addEventListener('click', (e) => downloadChart(e.currentTarget));
   // One Add button: choose a site, sport or club
   document.getElementById('addunit')?.addEventListener('click', () => {
     const dr = modal(`<div class="meta">Structure</div><h2>Add a part</h2><ul class="olist pick-list">${['site', 'sport', 'club'].map((k) => `<li><button type="button" class="orow" data-pick="${k}"><span class="kind ${k}">${KIND[k].toUpperCase()}</span><div class="grow"><div class="title">${KIND[k]}</div><div class="meta">${esc(KIND_HELP[k])}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul>`);
@@ -2948,22 +2962,43 @@ function unitForm(kind, parentId, tree, reload, existing = null) {
     } catch (err) { d.querySelector('#ufout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };
 }
-function teamForm(unitId, tree, reload) {
+async function teamForm(unitId, tree, reload) {
   const u = unitId ? tree.units.find((x) => x.id === unitId) : null;
-  const d = modal(`<h2>Add someone to run ${esc(u ? u.path : currentOrg().name)}</h2>
+  // Admins and approvers are chosen from your members; anyone else is invited first
+  const members = ((await load('members').catch(() => [])) || []).filter((m) => m.status === 'active');
+  const already = new Set([...(tree.whole?.team || []), ...tree.units.flatMap((x) => x.team)].map((t) => (t.email || '').toLowerCase()));
+  let pick = null;
+  const d = modal(`<div class="meta">${u ? esc(KIND[u.kind]) : 'Whole organisation'}</div><h2>Add an admin to ${esc(u ? u.name : currentOrg().name)}</h2>
     <form id="tmf">
-      <label class="field">Email address<input type="email" name="email" required autocomplete="off" placeholder="name@example.com"></label>
-      <label class="field">What they can do<select name="role">
-        <option value="admin">Admin: invite people, give roles, approve, record training and run reports</option>
-        <option value="approver">Approver: approve qualifications and run reports</option>
-      </select></label>
-      <p class="small muted">${u ? `They’ll only see people with roles in ${esc(u.path)}${CHILD_KINDS[u.kind].length ? ' and anything inside it' : ''}.` : 'They’ll see everyone in the organisation.'} They sign in with this email address.</p>
-      <button class="btn block" style="margin-top:12px">Add</button><div id="tmout"></div>
+      <label class="field">Find a member<input type="search" id="tmq" autocomplete="off" placeholder="Search name or email"></label>
+      <ul class="olist tm-results" id="tmres"></ul>
+      <div class="tm-none" id="tmnone"><div class="grow"><b>Not one of your members yet?</b><div class="small muted">Invite them first. Once they’ve accepted, add them here.</div></div><button type="button" class="btn ghost sm" id="tminv">Invite someone</button></div>
+      <div id="tmpicked" hidden>
+        <label class="field">What they can do<select name="role">
+          <option value="admin">Admin: invite people, give roles, approve, record training and run reports</option>
+          <option value="approver">Approver: approve qualifications and run reports</option>
+        </select></label>
+        <p class="small muted">${u ? `They’ll only see people with roles in ${esc(u.path)}${CHILD_KINDS[u.kind].length ? ' and anything inside it' : ''}.` : 'They’ll see everyone in the organisation.'}</p>
+        <button class="btn block" style="margin-top:12px">Add</button>
+      </div><div id="tmout"></div>
     </form>`);
-  const f = d.querySelector('#tmf'); f.email.focus();
-  f.onsubmit = async (e) => {
+  const q = d.querySelector('#tmq'), res = d.querySelector('#tmres'), none = d.querySelector('#tmnone'), picked = d.querySelector('#tmpicked');
+  const draw = () => {
+    const t = q.value.trim().toLowerCase();
+    const list = members.filter((m) => !t || (m.name || '').toLowerCase().includes(t) || m.email.toLowerCase().includes(t)).slice(0, 8);
+    res.innerHTML = list.map((m) => { const isAdmin = already.has(m.email.toLowerCase());
+      return `<li><button type="button" class="orow tm-pick ${pick === m.membershipId ? 'on' : ''}" data-m="${esc(m.membershipId)}" ${isAdmin ? 'disabled' : ''}><span class="tm-av">${esc(((m.name || m.email)[0] || '?').toUpperCase())}</span>
+        <div class="grow"><div class="title">${esc(m.name || m.email)}</div><div class="meta">${isAdmin ? 'Already an admin or approver' : esc([m.email, ...(m.roles || []).filter((r) => !r.ended).map((r) => r.positionName)].join(' · '))}</div></div>${pick === m.membershipId ? svg('check', 18, 3) : ''}</button></li>`; }).join('');
+    none.querySelector('b').textContent = t && !list.length ? 'No member matches that' : 'Not one of your members yet?';
+    for (const b of res.querySelectorAll('[data-m]')) b.onclick = () => { pick = b.dataset.m; picked.hidden = false; draw(); };
+  };
+  q.oninput = () => { pick = null; picked.hidden = true; draw(); };
+  draw(); q.focus();
+  d.querySelector('#tminv').onclick = () => { closeDrawer(true); inviteForm(); };
+  d.querySelector('#tmf').onsubmit = async (e) => {
     e.preventDefault();
-    try { await api(`/org/${encodeURIComponent(orgId)}/team`, { method: 'POST', body: JSON.stringify({ email: f.email.value, role: f.role.value, unitId }) }); closeDrawer(); reload('Added. They can sign in with that email address.'); }
+    if (!pick) return;
+    try { await api(`/org/${encodeURIComponent(orgId)}/team`, { method: 'POST', body: JSON.stringify({ membershipId: pick, role: e.target.role.value, unitId }) }); closeDrawer(); reload('Added. They’ll see it next time they open the portal.'); }
     catch (err) { d.querySelector('#tmout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };
 }

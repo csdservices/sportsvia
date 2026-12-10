@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.47.0 — 2026-12-11
+- **Organisation structure chart** (PDF): Reports → **Organisation structure**, or **Chart** on the Structure page. A tree of the organisation and every site, sport and club, with each part's address and state, its admins and approvers, the roles held there, and how many of its people are compliant. Summary of people, compliance, parts and **parts with no admin**. Part admins get the chart for their part.
+- **Admins and approvers are chosen from your members**: "+ Admin" now opens a member search (name or email, with their roles). Anyone not yet a member is invited first (with the usual invite link), then added once they've accepted. The server refuses anyone who isn't a linked member.
+
 ## 0.46.0 — 2026-12-11
 - **Checklists**: organisations can push a flow of tasks to staff, like an **Opening** or **Closing** checklist. Inspections → **+ Checklist**, with ready-made Opening, Closing, Pool opening and Shift handover lists. They use everything equipment checks have: chosen days, due-by time and reminders, assigning to roles, places or people, QR codes, working offline, history and the inspection log.
   - New step type **Task to tick off**: staff tap **Done**, or **Couldn’t do it** and say why. A task not done is flagged to the organisation with the reason (no separate note needed). Checklists can mix in readings, yes/no, photos and written answers.

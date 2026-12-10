@@ -558,8 +558,20 @@ test('organisations build a structure, and each admin only sees their own part',
   const club = (await (await mk(owner, { kind: 'club', name: 'Riverside Tennis Club' })).json()).id;
   assert.equal((await mk(owner, { kind: 'sport', name: 'swimming', parentId: site })).status, 409, 'no duplicate names in the same place');
 
-  // A site admin for Kallangur
-  assert.equal((await post('/api/org/gsa/team', owner, { email: 'kal.admin@example.com', role: 'admin', unitId: site })).status, 201);
+  // Admins must be members first: someone not linked can't be added
+  assert.equal((await post('/api/org/gsa/team', owner, { email: 'kal.admin@example.com', role: 'admin', unitId: site })).status, 400);
+  const linkMember = async (email, given, family) => {
+    const pos = env.DB._raw.prepare("SELECT id FROM positions WHERE org_id = 'gsa' AND active = 1 LIMIT 1").get();
+    await post('/api/org/gsa/invitations', owner, { email, positionIds: [pos.id] });
+    const c = await signIn(email, given, family);
+    const inv = (await get('/api/me', c)).invitations.find((i) => i.orgId === 'gsa' || true);
+    await post(`/api/memberships/${inv.id}/accept`, c, {});
+    return (await get('/api/org/gsa/members', owner)).find((x) => x.email === email).membershipId;
+  };
+  const kalMem = await linkMember('kal.admin@example.com', 'Kim', 'Kallangur');
+  await linkMember('kal.approver@example.com', 'Abe', 'Approver');
+  // A site admin for Kallangur, chosen from the members
+  assert.equal((await post('/api/org/gsa/team', owner, { membershipId: kalMem, role: 'admin', unitId: site })).status, 201);
   const kal = await signIn('kal.admin@example.com', 'Kim', 'Kallangur');
   const mine = (await get('/api/my-organisations', kal)).find((o) => o.id === 'gsa');
   assert.equal(mine.scopeName, 'Kallangur');
@@ -1531,4 +1543,18 @@ test('members: not active list (left, declined, no role) and Control Centre repo
   const csv = await call('/api/admin/reports/organisations.csv?days=30', { cookie: admin });
   assert.equal(csv.status, 200);
   assert.match(await csv.text(), /Quiet Club/);
+});
+
+test('organisation structure chart: a PDF of the parts, their admins and roles', async () => {
+  const r = await call('/api/org/gsa/units/chart.pdf', { cookie: owner });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'application/pdf');
+  const bytes = new Uint8Array(await r.arrayBuffer()), raw = new TextDecoder('latin1').decode(bytes);
+  assert.match(raw, /^%PDF/);
+  // Page content is compressed: inflate it to check what's drawn
+  const { inflateSync } = await import('node:zlib');
+  const start = raw.indexOf('stream\n', raw.indexOf('/FlateDecode')) + 7, end = raw.indexOf('endstream', start);
+  const page = inflateSync(Buffer.from(bytes.slice(start, end))).toString('latin1');
+  assert.match(page, /Kallangur/);
+  assert.match(page, /ORGANISATION/);
 });

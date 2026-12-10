@@ -3,7 +3,7 @@
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard, ruleQualIds, ruleLabel, retained } from './data.js';
-import { reportOptions, buildReport, buildComplianceReport } from './report.js';
+import { reportOptions, buildReport, buildComplianceReport, buildStructureChart } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder, runStartReminders } from './reminders.js';
@@ -1553,7 +1553,7 @@ async function orgApi(request, env, person, orgId, p) {
   }
 
   // ---- structure: sites, sports and clubs ----
-  if (p === '/units' && m === 'GET') {
+  if ((p === '/units' || p === '/units/chart.pdf') && m === 'GET') {
     // Compliance for each part: people holding a role in it (or anything inside it)
     const inScope = await scopeSet();
     const mems = (await all(db, "SELECT id, person_id FROM memberships WHERE org_id = ? AND status = 'active'", orgId)).filter((x) => !inScope || inScope.has(x.id));
@@ -1565,7 +1565,7 @@ async function orgApi(request, env, person, orgId, p) {
       const ev = evaluateForOrg({ orgId, catalogue, records, approvals, appointments: appts, today , blueCard: await orgBlueCard() });
       const unitOf = Object.fromEntries(appts.map((a) => [a.id, a.unit_id || null]));
       // A role only waiting on SportsVIA's check (the organisation has approved everything) is counted separately
-      for (const r of ev.roles) if (!r.ended && !r.upcoming) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId],
+      for (const r of ev.roles) if (!r.ended && !r.upcoming) placed.push({ personId: mem.person_id, unitId: unitOf[r.appointmentId], positionName: r.positionName,
         status: r.status === 'not_cleared' && r.blocking.length && r.blocking.every((q) => q.result === 'pending' && q.pendingWith === 'sportsvia') ? 'with_sportsvia' : r.status });
     }
     const stats = (ids) => {
@@ -1578,6 +1578,17 @@ async function orgApi(request, env, person, orgId, p) {
     };
     const team = await all(db, `SELECT u.person_id, u.role, u.unit_id, pe.given_name, pe.family_name, pe.email FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = ?`, orgId);
     const visible = units.filter((u) => orgLevel || scope.has(u.id));
+    // The structure chart (PDF): the same tree, with the roles held directly in each part
+    if (p === '/units/chart.pdf') {
+      const rolesIn = (unitId) => { const c = {}; for (const x of placed) if (x.unitId === unitId) c[x.positionName] = (c[x.positionName] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
+      const addr = (x) => { const a = addrOut(x); return a ? [a.street, [a.suburb, a.state, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null; };
+      const pdf = await buildStructureChart({ org, generatedBy: `${person.given_name} ${person.family_name}`.trim(), address: addr(org),
+        whole: orgLevel ? { ...stats(null), team: team.filter((t) => !t.unit_id).map(teamOut), rolesDirect: rolesIn(null) } : null,
+        units: visible.map((u) => ({ id: u.id, parentId: orgLevel || u.id !== link.unit_id ? u.parent_id : null, kind: u.kind, name: u.name, archived: !!u.archived_at,
+          where: addr(u), state: u.effective_state || org.address_state || null, ...stats(subtree(units, u.id)), team: team.filter((t) => t.unit_id === u.id).map(teamOut), roles: rolesIn(u.id) })) });
+      await audit(db, person.id, 'structure_chart', 'organisation', orgId, { parts: visible.length });
+      return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="Organisation structure ${todayBrisbane()}.pdf"` } });
+    }
     return json({
       orgLevel, myUnitId: link.unit_id || null, canManage,
       me: person.id,
@@ -1643,8 +1654,10 @@ async function orgApi(request, env, person, orgId, p) {
   if (p === '/team' && m === 'POST') {
     needManage();
     const body = await request.json();
-    const email = String(body.email || '').trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Please enter a valid email address');
+    // Admins and approvers are chosen from the organisation's members (linked people)
+    const chosen = body.membershipId ? await first(db, "SELECT person_id, email FROM memberships WHERE id = ? AND org_id = ? AND status = 'active'", String(body.membershipId), orgId) : null;
+    const email = (chosen?.email || String(body.email || '')).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Choose one of your members');
     const unitId = body.unitId || null;
     if (!activeUnit(unitId)) throw new HttpError(400, 'Unknown place');
     if (!['owner', 'admin', 'approver'].includes(body.role)) throw new HttpError(400, 'Choose admin or approver');
@@ -1659,6 +1672,9 @@ async function orgApi(request, env, person, orgId, p) {
     // Nobody can change their own access: it's too easy to lock yourself out (e.g. an owner
     // making themselves admin of one club). Another owner or admin has to do it.
     if (target.id === person.id) throw new HttpError(403, 'You can’t change your own access. Ask another owner or admin of the organisation to do it.');
+    if (!(await first(db, "SELECT 1 AS x FROM memberships WHERE org_id = ? AND person_id = ? AND status = 'active'", orgId, target.id))) {
+      throw new HttpError(400, 'Only members can be admins or approvers. Invite them first, and add them once they’ve accepted.');
+    }
     const existing = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, target.id);
     if (existing && !unitInScope(scope, existing.unit_id)) throw new HttpError(409, 'This person already looks after another part of the organisation');
     if (existing?.role === 'owner') throw new HttpError(409, 'This person is an owner. Owners look after the whole organisation.');

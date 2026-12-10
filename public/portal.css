@@ -860,3 +860,9 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .unit-actions .chip { min-height: 40px; }
 .unit-actions .ghost-chip { margin-left: auto; }
 .pick-list .orow { width: 100%; text-align: left; }
+/* Add an admin: pick from members (v0.47) */
+.tm-results { margin: 4px 0 10px; max-height: 340px; overflow: auto; }
+.tm-pick { width: 100%; text-align: left; border-radius: 14px; }
+.tm-pick.on { background: rgba(200,245,90,.12); outline: 1px solid rgba(200,245,90,.5); }
+.tm-pick[disabled] { opacity: .5; cursor: default; }
+.tm-none { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 16px; border: 1px dashed var(--line); margin-bottom: 12px; }
