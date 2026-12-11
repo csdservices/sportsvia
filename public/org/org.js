@@ -87,7 +87,7 @@ const NAV = [
   { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
   { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards']] },
-  { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['documents', 'Documents'], ['reports', 'Reports']] },
+  { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports']] },
   { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
 ];
 const navPages = (g) => g.pages.filter(([id]) => id !== 'billing' || isOrgAdmin()).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
@@ -172,7 +172,7 @@ const fresh = () => { cache = {}; options = null; };
 async function render() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
   try {
@@ -213,7 +213,7 @@ async function render() {
     if (page === 'manage') { shell('', page); return drawManage(); }
     if (page === 'compliance') { await load('equipment').catch(() => null); shell('', page); return drawComplianceHub(); }
     if (page === 'documents') { await Promise.all([load('documents'), load('units').catch(() => null)]); shell('', page); return drawDocuments(); }
-    if (page === 'inspections') { await Promise.all([load('equipment'), load('units').catch(() => null)]); shell('', page); return drawInspections(); }
+    if (page === 'inspections' || page === 'checklists') { await Promise.all([load('equipment'), load('units').catch(() => null)]); shell('', page); return drawInspections(page); }
     if (page === 'billing') { await load('members').catch(() => {}); shell('', page); return drawBilling(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
     if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
@@ -683,11 +683,13 @@ async function drawPersonWork(m) {
 // ------------------------------------------------------------ Compliance (phones): inspections, documents, reports
 function drawComplianceHub() {
   const probs = cache.equipment?.problems.length || 0;
-  const items = [['inspections', 'clip', 'Inspections', probs ? `${probs} problem${probs === 1 ? '' : 's'} to fix` : 'Equipment checks and what staff found'],
+  const eqProbs = (cache.equipment?.problems || []).filter((x) => cache.equipment.equipment.find((e) => e.id === x.equipmentId)?.kind !== 'checklist').length, clProbs = probs - eqProbs;
+  const items = [['inspections', 'clip', 'Inspections', eqProbs ? `${eqProbs} problem${eqProbs === 1 ? '' : 's'} to fix` : 'Equipment checks and what staff found'],
+    ['checklists', 'ok', 'Checklists', clProbs ? `${clProbs} task${clProbs === 1 ? '' : 's'} not done` : 'Opening, closing and other flows of tasks'],
     ['documents', 'doc', 'Policies and documents', 'Shared with your staff, and who’s read them'], ['reports', 'pack', 'Reports', 'Compliance report, evidence packs and spreadsheets']];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Compliance</h1></div>
     <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
-      <div class="grow"><div class="title">${t}</div><div class="meta ${id === 'inspections' && probs ? 'bad-text' : ''}">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
+      <div class="grow"><div class="title">${t}</div><div class="meta ${(id === 'inspections' && eqProbs) || (id === 'checklists' && clProbs) ? 'bad-text' : ''}">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
 }
 
 // ------------------------------------------------------------ Policies and documents
@@ -877,39 +879,45 @@ function jpegFrom(file, max = 1400) {
     img.src = url;
   });
 }
-function drawInspections() {
+function drawInspections(mode = 'inspections') {
+  // Two pages share this: Inspections (equipment checks) and Checklists (flows of tasks)
+  const cl = mode === 'checklists';
   const d = cache.equipment, main = document.querySelector('main');
-  const eqs = d.equipment, done = eqs.filter((e) => e.checked).length;
+  const eqs = d.equipment.filter((e) => (e.kind === 'checklist') === cl), ids = new Set(eqs.map((e) => e.id));
+  const problems = d.problems.filter((x) => ids.has(x.equipmentId)), recent = d.recent.filter((x) => ids.has(x.equipmentId));
+  const done = eqs.filter((e) => e.checked).length;
   const n = (s) => eqs.filter((e) => e.status === s).length;
-  const counts = { problem: d.problems.length, out: n('out'), overdue: n('overdue'), missed: n('missed'), due: n('due') };
+  const counts = { overdue: n('overdue'), missed: n('missed'), due: n('due') };
   const card = (e) => { const [t, w] = EQ_STATUS[e.status];
     return `<button type="button" class="glass eq-card t-${t} ${e.status === 'out' ? 'is-out' : ''}" data-eq="${esc(e.id)}">
-      <span class="eq-photo">${e.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="" loading="lazy">` : svg('clip', 28, 1.8)}${e.status === 'out' ? '<span class="eq-out-tag">Out of service</span>' : ''}</span>
+      <span class="eq-photo">${e.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="" loading="lazy">` : svg(cl ? 'ok' : 'clip', 28, 1.8)}${e.status === 'out' ? '<span class="eq-out-tag">Out of service</span>' : ''}</span>
       <span class="eq-body"><span class="eq-top"><b>${esc(e.name)}</b>${orb(t, 22)}</span>
         <small>${esc([e.place, e.location].filter(Boolean).join(' · ') || 'Whole organisation')}</small>
         <span class="eq-meta"><span class="eq-freq">${e.frequencyWord}${e.dueTime ? ` · by ${timeWord(e.dueTime)}` : ''}</span><span class="eq-st">${w}</span></span>
-        <small class="eq-last">${e.last ? `Last checked ${ago(e.last.at)} by ${esc(e.last.by)}` : 'Not checked yet'}</small></span></button>`; };
+        <small class="eq-last">${e.last ? `${cl ? 'Last done' : 'Last checked'} ${ago(e.last.at)} by ${esc(e.last.by)}` : cl ? 'Not done yet' : 'Not checked yet'}</small></span></button>`; };
   const order = { out: 0, problem: 1, overdue: 2, missed: 3, due: 4, done: 5, off: 6 };
+  const sorted = [...eqs].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
+  const addBtn = canManage() ? (cl ? `<button class="btn" id="addcl">${svg('plus', 16, 2.6)} Checklist</button>` : `<button class="btn" id="addeq">${svg('plus', 16, 2.6)} Equipment</button>`) : '';
   main.innerHTML = `
-    <div class="page-head insp-head"><div><h1>Inspections</h1><div class="muted small">Checklists and equipment your staff work through, and what they found.</div></div>
-      <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} Inspection log</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} Print QR codes</button>` : ''}
-      ${canManage() ? `<button class="btn ghost" id="addcl">${svg('plus', 16, 2.6)} Checklist</button><button class="btn" id="addeq">${svg('plus', 16, 2.6)} Equipment</button>` : ''}</div></div>
+    <div class="page-head insp-head"><div><h1>${cl ? 'Checklists' : 'Inspections'}</h1><div class="muted small">${cl ? 'Flows of tasks your staff work through, like opening and closing, and anything they couldn’t do.' : 'Equipment your staff check, and what they found.'}</div></div>
+      <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} ${cl ? 'Checklist log' : 'Inspection log'}</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} Print QR codes</button>` : ''}${addBtn}</div></div>
     ${eqs.length ? `<div class="tiles insp-tiles">
-      ${[[done + ' of ' + eqs.length, 'Checked this period', 'ok'], [eqs.filter((e) => e.status === 'out' || e.status === 'problem' || e.openFlagId).length, 'With a problem or out of service', eqs.some((e) => e.status === 'out' || e.openFlagId) ? 'bad' : 'none'],
+      ${[[done + ' of ' + eqs.length, cl ? 'Done this period' : 'Checked this period', 'ok'],
+        cl ? [problems.length, 'Tasks not done', problems.length ? 'bad' : 'none'] : [eqs.filter((e) => e.status === 'out' || e.status === 'problem' || e.openFlagId).length, 'With a problem or out of service', eqs.some((e) => e.status === 'out' || e.openFlagId) ? 'bad' : 'none'],
         [counts.overdue + counts.missed, 'Overdue or missed', counts.overdue + counts.missed ? 'warn' : 'none'], [counts.due, 'Still due', 'none']].map(([v, l, t]) => `<div class="glass tile t-${t}"><div class="n">${v}</div><div class="l">${l}</div></div>`).join('')}</div>` : ''}
-    ${d.problems.length ? `<section class="glass panel insp-problems"><div class="todo-head"><h2>Problems to fix</h2></div><ul class="olist">${d.problems.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb('bad', 30)}
+    ${problems.length ? `<section class="glass panel insp-problems"><div class="todo-head"><h2>${cl ? 'Couldn’t be done' : 'Problems to fix'}</h2></div><ul class="olist">${problems.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb('bad', 30)}
       <div class="grow"><div class="title">${esc(x.equipmentName)}${eqs.find((e) => e.id === x.equipmentId)?.status === 'out' ? ' <span class="eq-out-pill">Out of service</span>' : ''}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.note ? ` · “${esc(x.note)}”` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
-    ${(() => { const sorted = [...eqs].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)), cls = sorted.filter((e) => e.kind === 'checklist');
-      return cls.length ? `<h2 class="sect">Checklists</h2><div class="eq-grid">${cls.map(card).join('')}</div>` : canManage() && eqs.length ? `<section class="glass panel cl-hint"><div class="grow"><b>Checklists</b><div class="small muted">Push a flow of tasks to staff, like an opening or closing checklist, on the days you choose.</div></div><button class="btn ghost sm" id="addcl2">${svg('plus', 14, 2.6)} Add a checklist</button></section>` : ''; })()}
-    ${eqs.some((e) => e.kind !== 'checklist') ? `<h2 class="sect">Equipment</h2><div class="eq-grid">${[...eqs].filter((e) => e.kind !== 'checklist').sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)).map(card).join('')}</div>`
-      : eqs.length ? ''
+    ${sorted.length ? `<div class="eq-grid">${sorted.map(card).join('')}</div>`
+      : cl ? `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Add your first checklist</h2>
+        <p class="muted">Push a flow of tasks to staff, like an opening or closing checklist, on the days you choose. Start from a ready-made one and adjust it to your venue. Staff tick each task as done, or say why they couldn’t, and you’re told straight away.</p>
+        ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="addcl2">${svg('plus', 16, 2.6)} Add a checklist</button></div>` : ''}</section>`
       : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Set up your first piece of equipment</h2>
-        <p class="muted">Start from a ready-made checklist (defibrillator, first aid kit, pool water test and more), add a photo and choose how often it’s checked. The staff responsible see it in their SportsVIA Passport, can scan its QR code to start, and anything wrong is flagged to you straight away.</p>
-        ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="addeq2">${svg('plus', 16, 2.6)} Add equipment</button><button class="btn ghost" id="addcl3">${svg('plus', 16, 2.6)} Add a checklist</button></div>` : ''}</section>`}
-    ${d.recent.length ? `<h2 class="sect">Recent inspections</h2><section class="glass panel"><ul class="olist">${d.recent.slice(0, 15).map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">
-      ${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 26)}<div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.flags ? ` · ${x.flags} problem${x.flags === 1 ? '' : 's'}${x.resolved ? ', fixed' : ''}` : ''}${x.scanned ? ' · scanned' : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}`;
+        <p class="muted">Start from a ready-made check (defibrillator, first aid kit, pool water test and more), add a photo and choose how often it’s checked. The staff responsible see it in their SportsVIA Passport, can scan its QR code to start, and anything wrong is flagged to you straight away.</p>
+        ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="addeq2">${svg('plus', 16, 2.6)} Add equipment</button></div>` : ''}</section>`}
+    ${recent.length ? `<h2 class="sect">${cl ? 'Recently completed' : 'Recent inspections'}</h2><section class="glass panel"><ul class="olist">${recent.slice(0, 15).map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">
+      ${orb(x.flags ? (x.resolved ? 'info' : 'bad') : 'ok', 26)}<div class="grow"><div class="title">${esc(x.equipmentName)}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.flags ? ` · ${x.flags} ${cl ? 'not done' : `problem${x.flags === 1 ? '' : 's'}`}${x.resolved ? ', sorted' : ''}` : ''}${x.scanned ? ' · scanned' : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}`;
   for (const id of ['addeq', 'addeq2']) { const b = document.getElementById(id); if (b) b.onclick = () => equipmentForm(); }
-  for (const id of ['addcl', 'addcl2', 'addcl3']) { const b = document.getElementById(id); if (b) b.onclick = () => equipmentForm(null, 'checklist'); }
+  for (const id of ['addcl', 'addcl2']) { const b = document.getElementById(id); if (b) b.onclick = () => equipmentForm(null, 'checklist'); }
   document.getElementById('logpdf')?.addEventListener('click', () => logForm());
   document.getElementById('qrall')?.addEventListener('click', () => printQr(eqs));
   for (const b of main.querySelectorAll('[data-eq]')) b.onclick = () => equipmentSheet(b.dataset.eq);
@@ -1216,11 +1224,14 @@ document.addEventListener('keydown', (e) => {
 // Everything that needs someone in the organisation to act, most urgent first.
 function todoItems(members, approvals) {
   const items = [];
-  // Site inspections: problems found, and checks nobody did last time
-  for (const x of cache.equipment?.problems || []) items.push({ rank: 0.5, tone: 'bad', title: `Problem found: ${x.equipmentName}`, sub: `${x.by}${x.note ? `: “${x.note}”` : ''}`, go: `#/inspections?i=${x.id}`, goLabel: 'View' });
-  for (const e of (cache.equipment?.equipment || []).filter((e) => e.status === 'out' && !(cache.equipment?.problems || []).some((x) => x.equipmentId === e.id))) items.push({ rank: 0.6, tone: 'bad', title: `${e.name} is out of service`, sub: e.outOfService?.note || 'Put it back in service once it’s fixed', go: '#/inspections', goLabel: 'Inspections' });
-  for (const e of (cache.equipment?.equipment || []).filter((e) => e.status === 'overdue')) items.push({ rank: 1.5, tone: 'bad', title: `${e.name} check is overdue`, sub: `It was due by ${timeWord(e.dueTime)} today`, go: '#/inspections', goLabel: 'Inspections' });
-  for (const e of (cache.equipment?.equipment || []).filter((e) => e.status === 'missed')) items.push({ rank: 4.5, tone: 'warn', title: `${e.name} wasn’t checked last ${({ daily: 'day', weekly: 'week', monthly: 'month' })[e.frequency]}`, sub: [e.place, e.frequencyWord + ' check'].filter(Boolean).join(' · '), go: '#/inspections', goLabel: 'Inspections' });
+  // Site inspections and checklists: problems found, and checks nobody did last time
+  const eqAll = cache.equipment?.equipment || [];
+  const isCl = (id) => eqAll.find((e) => e.id === id)?.kind === 'checklist';
+  const pg = (e) => (e.kind === 'checklist' ? ['#/checklists', 'Checklists'] : ['#/inspections', 'Inspections']);
+  for (const x of cache.equipment?.problems || []) items.push({ rank: 0.5, tone: 'bad', title: isCl(x.equipmentId) ? `Not done: ${x.equipmentName}` : `Problem found: ${x.equipmentName}`, sub: `${x.by}${x.note ? `: “${x.note}”` : ''}`, go: `${isCl(x.equipmentId) ? '#/checklists' : '#/inspections'}?i=${x.id}`, goLabel: 'View' });
+  for (const e of eqAll.filter((e) => e.status === 'out' && !(cache.equipment?.problems || []).some((x) => x.equipmentId === e.id))) items.push({ rank: 0.6, tone: 'bad', title: `${e.name} is out of service`, sub: e.outOfService?.note || 'Put it back in service once it’s fixed', go: pg(e)[0], goLabel: pg(e)[1] });
+  for (const e of eqAll.filter((e) => e.status === 'overdue')) items.push({ rank: 1.5, tone: 'bad', title: `${e.name} ${e.kind === 'checklist' ? '' : 'check '}is overdue`, sub: `It was due by ${timeWord(e.dueTime)} today`, go: pg(e)[0], goLabel: pg(e)[1] });
+  for (const e of eqAll.filter((e) => e.status === 'missed')) items.push({ rank: 4.5, tone: 'warn', title: `${e.name} wasn’t ${e.kind === 'checklist' ? 'done' : 'checked'} last ${({ daily: 'day', weekly: 'week', monthly: 'month' })[e.frequency]}`, sub: [e.place, e.frequencyWord + (e.kind === 'checklist' ? '' : ' check')].filter(Boolean).join(' · '), go: pg(e)[0], goLabel: pg(e)[1] });
   const active = members.filter((m) => m.status === 'active');
   const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
   const blocking = (m) => m.roles.filter((r) => !r.ended).flatMap((r) => r.blocking);

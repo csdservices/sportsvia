@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.9 — 2026-12-11
+- Organisation portal: **Checklists** is its own page in the menu (Compliance → Inspections · **Checklists** · Documents · Reports), with its own counts, "Couldn’t be done" list, recent completions and empty state. **Inspections** now shows equipment only. Requires attention items link to the right page.
+
 ## 0.51.8 — 2026-12-11
 - Control Centre **Today redesigned**: a greeting with one status line ("All caught up" or "3 things need you"), four key numbers (to check, checked this week, active members, organisations), then Requires attention and a tidy **This week** list. Smaller, calmer headings.
 - Phones: the Control Centre header is one slim row, and only the current tab in the bottom bar is coloured.
