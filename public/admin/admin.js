@@ -208,8 +208,16 @@ const NAV_GROUPS = [
   ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['requests', 'Qualification requests', 'inbox']]],
   ['People and messages', [['people', 'People', 'users'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
   ['Insights', [['reports', 'Reports', 'report'], ['activity', 'Activity log', 'list'], ['system', 'System', 'gear']]],
+  ['Team', [['team', 'SportsVIA team', 'users']]],
 ];
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
+// What each page needs from the person's SportsVIA role (no entry: any staff member)
+const PAGE_PERM = { business: 'billing', orgs: 'customers', org: 'customers', person: 'customers', pipeline: 'sales', invoices: 'billing', licences: 'billing', queue: 'check', notices: 'check', requests: 'check',
+  people: 'customers', announce: 'sales', enquiries: 'sales', reports: 'system', activity: 'customers', system: 'system', team: 'team', search: 'customers' };
+const can = (perm) => !perm || (me?.person?.adminPerms || []).includes(perm);
+const canPage = (id) => can(PAGE_PERM[id]);
+const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([id]) => canPage(id))]).filter(([, items]) => items.length);
+const phoneBar = () => PHONE_BAR.filter(([id]) => id === 'more' || canPage(id));
 const PHONE_BAR = [['today', 'Today', 'home'], ['queue', 'Queue', 'check'], ['search', 'Search', 'search'], ['orgs', 'Customers', 'building'], ['more', 'More', 'more']];
 // Pages reached from another page (kept highlighted under their parent in the menu)
 const SUB = { person: 'people', org: 'orgs' };
@@ -234,7 +242,7 @@ function openSearch() {
   const item = (href, ic, t, sub) => `<a class="pal-item" href="${href}">${svg(ic, 16, 2.2)}<span class="grow"><b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>`;
   const draw = async () => {
     const t = q.value.trim().toLowerCase();
-    const pages = NAV.filter(([, l]) => !t || l.toLowerCase().includes(t)).slice(0, t ? 4 : 8).map(([id, l, ic]) => item(`#/${id}`, ic, l, 'Go to page'));
+    const pages = NAV.filter(([id]) => canPage(id)).filter(([, l]) => !t || l.toLowerCase().includes(t)).slice(0, t ? 4 : 8).map(([id, l, ic]) => item(`#/${id}`, ic, l, 'Go to page'));
     if (t.length < 2) { res.innerHTML = `<div class="pal-h">Pages</div>${pages.join('')}`; return; }
     let r = { people: [], organisations: [], licences: [], invoices: [] };
     try { r = await api('/admin/search?q=' + encodeURIComponent(t)); } catch {}
@@ -250,10 +258,10 @@ function openSearch() {
   q.onkeydown = (e) => { if (e.key === 'Enter') { const a = res.querySelector('.pal-item'); if (a) { location.hash = a.getAttribute('href'); close(); } } };
   draw(); q.focus();
 }
-document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); } });
+document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && can('customers')) { e.preventDefault(); openSearch(); } });
 // Phone: every section, from the More button
 function openMore(active, n) {
-  const dr = sheet(`<h2>Control Centre</h2>${NAV_GROUPS.map(([g, items]) => `<div class="cc-group">${esc(g)}</div><div class="more-grid">${items.map(([id, label, ic]) => `<a href="#/${id}" class="${id === active ? 'on' : ''}" data-close>${svg(ic, 20, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</div>`).join('')}
+  const dr = sheet(`<h2>Control Centre</h2>${navGroups().map(([g, items]) => `<div class="cc-group">${esc(g)}</div><div class="more-grid">${items.map(([id, label, ic]) => `<a href="#/${id}" class="${id === active ? 'on' : ''}" data-close>${svg(ic, 20, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</div>`).join('')}
     <a class="exit-org" href="/" style="margin-top:14px"><span class="exit-ic">${svg('exit', 18)}</span><span><b>Exit Control Centre</b><small>Go back to my passport</small></span></a>`);
   return dr;
 }
@@ -274,17 +282,17 @@ function shell(content, active) {
         <button type="button" class="theme-btn" id="themebtn" aria-label="Switch to ${document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'} mode">${document.documentElement.dataset.theme === 'light'
           ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'
           : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'}</button></div>
-      <button type="button" class="cc-search-btn" id="ccsearch">${svg('search', 16, 2.4)}<span>Search everything</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>
-      <nav class="navlist cc-nav" aria-label="Sections">${NAV_GROUPS.map(([g, items]) => `<div class="cc-group">${esc(g)}</div>${items.map(([id, label, ic]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${svg(ic, 17, 2)}<span class="grow">${label}</span>${n[id] ? `<span class="badge-n">${n[id]}</span>` : ''}</a>`).join('')}`).join('')}
-        <a class="nav" href="/#/catalogue">Qualification list ${svg('ext', 13)}</a>
-        <a class="nav" href="/org/?org=demo#/overview">Demo organisation ${svg('ext', 13)}</a></nav>
+      ${can('customers') ? '' : '<!--'}<button type="button" class="cc-search-btn" id="ccsearch">${svg('search', 16, 2.4)}<span>Search everything</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>${can('customers') ? '' : '-->'}
+      <nav class="navlist cc-nav" aria-label="Sections">${navGroups().map(([g, items]) => `<div class="cc-group">${esc(g)}</div>${items.map(([id, label, ic]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${svg(ic, 17, 2)}<span class="grow">${label}</span>${n[id] ? `<span class="badge-n">${n[id]}</span>` : ''}</a>`).join('')}`).join('')}
+        ${can('check') ? `<a class="nav" href="/#/catalogue">Qualification list ${svg('ext', 13)}</a>` : ''}
+        ${can('system') ? `<a class="nav" href="/org/?org=demo#/overview">Demo organisation ${svg('ext', 13)}</a>` : ''}</nav>
       <a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18)}</span><span><b>Exit Control Centre</b><small>Go back to my passport</small></span></a>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>
-    <nav class="cc-tabbar" aria-label="Main">${PHONE_BAR.map(([id, label, ic]) => `<a class="${id === active || (id === 'more' && !PHONE_BAR.some((x) => x[0] === active)) ? 'on' : ''}" href="${id === 'search' || id === 'more' ? '#' : '#/' + id}" data-bar="${id}">${svg(ic, 21, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</nav>`;
-  document.getElementById('ccsearch').onclick = openSearch;
-  root.querySelector('[data-bar=search]').onclick = (e) => { e.preventDefault(); openSearch(); };
+    <nav class="cc-tabbar" aria-label="Main">${phoneBar().map(([id, label, ic]) => `<a class="${id === active || (id === 'more' && !PHONE_BAR.some((x) => x[0] === active)) ? 'on' : ''}" href="${id === 'search' || id === 'more' ? '#' : '#/' + id}" data-bar="${id}">${svg(ic, 21, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</nav>`;
+  const ccs = document.getElementById('ccsearch'); if (ccs) ccs.onclick = openSearch;
+  root.querySelector('[data-bar=search]')?.addEventListener('click', (e) => { e.preventDefault(); openSearch(); });
   root.querySelector('[data-bar=more]').onclick = (e) => { e.preventDefault(); openMore(active, n); };
   document.getElementById('themebtn').onclick = () => {
     const light = document.documentElement.dataset.theme !== 'light';
@@ -300,7 +308,7 @@ const main = () => document.querySelector('main');
 
 async function render() {
   const [page, qs] = (location.hash.replace(/^#\//, '') || 'today').split('?');
-  if (!NAV.some(([id]) => id === page) && !SUB[page]) { location.hash = '#/today'; return; }
+  if ((!NAV.some(([id]) => id === page) && !SUB[page]) || !canPage(page)) { location.hash = '#/today'; return; }
   const params = new URLSearchParams(qs || '');
   const navPage = SUB[page] || page;
   // Leaving the queue: send any decision still waiting to be undone
@@ -308,7 +316,7 @@ async function render() {
   if (!data.queue) shell('<div class="spinner"></div>', navPage);
   try {
     // Counts for the menu, then the page
-    [data.queue, data.notices, data.requests] = await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests')]);
+    [data.queue, data.notices, data.requests] = can('check') ? await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests')]) : [[], [], []];
     shell('', navPage);
     if (me.person.twoStepProblem) main().insertAdjacentHTML('afterbegin', `<details class="cc-alert"><summary><span class="cc-alert-dot"></span><span class="grow"><b>Admin sign-in isn’t protected by a code yet</b><span class="cc-sub">Tap to see how to fix it</span></span><span class="cc-go">›</span></summary>
       <p>The ID_SECRET setting in Cloudflare is missing or shorter than 20 characters, so two-step sign-in can’t start. In Cloudflare go to Workers → sportsvia → Settings → Variables and secrets, add <b>ID_SECRET</b> as a <b>Secret</b> with a long random value, then sign in again to set up your authenticator.</p></details>`);
@@ -329,6 +337,7 @@ async function render() {
     if (page === 'announce') return drawAnnouncements();
     if (page === 'activity') return drawActivity();
     if (page === 'licences') return drawLicences();
+    if (page === 'team') return drawTeam();
   } catch (e) { main().innerHTML = `<div class="error">${esc(e.message)}</div>`; }
 }
 
@@ -702,12 +711,12 @@ async function drawToday() {
   const stat = (n, label, sub = '', tone = '', href = '') => { const tag = href ? 'a' : 'div';
     return `<${tag} class="cc-stat${tone ? ' t-' + tone : ''}"${href ? ` href="${href}"` : ''}><span class="cc-sl">${esc(label)}</span><b>${typeof n === 'number' ? n0(n) : esc(n)}</b>${sub ? `<span class="cc-sub">${sub}</span>` : ''}</${tag}>`; };
   const needs = [
-    urgent && row('#/queue?f=urgent', urgent, 'needed to start work', 'bad', 'Check these first'),
-    t.notices && row('#/notices', t.notices, 'Blue Card notices open', 'bad'),
-    t.queue && row('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `Oldest has waited ${ago(t.oldest)}` : ''),
-    t.requests && row('#/requests', t.requests, 'qualification requests', 'warn'),
-    t.plansEnding && row('#/licences', t.plansEnding, `plan${t.plansEnding === 1 ? '' : 's'} ending in the next 30 days`, 'warn', 'Renew or invoice before they end'),
-    t.enquiries && row('#/enquiries', t.enquiries, `website enquir${t.enquiries === 1 ? 'y' : 'ies'} to answer`, 'warn'),
+    can('check') && urgent && row('#/queue?f=urgent', urgent, 'needed to start work', 'bad', 'Check these first'),
+    can('check') && t.notices && row('#/notices', t.notices, 'Blue Card notices open', 'bad'),
+    can('check') && t.queue && row('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `Oldest has waited ${ago(t.oldest)}` : ''),
+    can('check') && t.requests && row('#/requests', t.requests, 'qualification requests', 'warn'),
+    can('billing') && t.plansEnding && row('#/licences', t.plansEnding, `plan${t.plansEnding === 1 ? '' : 's'} ending in the next 30 days`, 'warn', 'Renew or invoice before they end'),
+    can('sales') && t.enquiries && row('#/enquiries', t.enquiries, `website enquir${t.enquiries === 1 ? 'y' : 'ies'} to answer`, 'warn'),
   ].filter(Boolean);
   // Speed compared with last week
   const wk = t.week.medianHours, lw = t.lastWeek.medianHours;
@@ -729,10 +738,10 @@ async function drawToday() {
       <a class="td-status ${needN ? 'warn' : 'ok'}" href="${needN ? '#/queue' : '#/activity'}"><i></i>${needN ? `${needN} thing${needN === 1 ? '' : 's'} need${needN === 1 ? 's' : ''} you` : 'All caught up'}</a>
     </div>
     <div class="td-kpis">
-      ${kpi(t.queue || 0, 'To check', t.oldest ? `Oldest ${esc(ago(t.oldest))}` : 'Queue is clear', '#/queue', t.queue ? 'warn' : '')}
+      ${!can('check') ? '' : kpi(t.queue || 0, 'To check', t.oldest ? `Oldest ${esc(ago(t.oldest))}` : 'Queue is clear', '#/queue', t.queue ? 'warn' : '')}
       ${kpi(t.week.checked, 'Checked this week', `${n0(t.week.verified)} accepted · ${n0(t.week.rejected)} not`)}
       ${kpi(t.activeMembers ?? 0, 'Active members', 'Billed', '', 'ok')}
-      ${kpi(t.orgs, 'Organisations', '', '#/orgs')}
+      ${kpi(t.orgs, 'Organisations', '', can('customers') ? '#/orgs' : '')}
     </div>
     <div class="td-grid">
       ${needN ? `<section class="glass panel cc-card td-card"><h2 class="td-h">Requires attention</h2><ul class="cc-rows">${needs.join('')}</ul></section>` : ''}
@@ -741,12 +750,89 @@ async function drawToday() {
       <section class="glass panel cc-card td-card"><h2 class="td-h">This week</h2><ul class="td-lines">
         ${line('Qualifications submitted', n0(t.submitted7))}
         ${line('Typical time to check', esc(hrs(wk)), speed)}
-        ${line('People', n0(t.people), `${n0(t.newPeople)} new this week`, '#/people')}
+        ${line('People', n0(t.people), `${n0(t.newPeople)} new this week`, can('customers') ? '#/people' : '')}
         ${line('Invitations waiting', n0(t.invites), 'Sent, not accepted yet')}
       </ul></section>
-      <a class="glass panel cc-card cc-linkcard td-card" href="#/activity">${svg('list', 18, 2.2)}<span class="grow"><b>Recent activity</b><span class="cc-sub">Everything that’s happened, searchable</span></span><span class="cc-go">›</span></a>
+      ${can('customers') ? '' : '<!--'}<a class="glass panel cc-card cc-linkcard td-card" href="#/activity">${svg('list', 18, 2.2)}<span class="grow"><b>Recent activity</b><span class="cc-sub">Everything that’s happened, searchable</span></span><span class="cc-go">›</span></a>${can('customers') ? '' : '-->'}
     </div>`;
   main().querySelectorAll('[data-tdone]').forEach((c) => c.onchange = async () => { await api(`/admin/notes/${c.dataset.tdone}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) }); c.closest('li').classList.toggle('done', c.checked); flash(c.checked ? 'Done' : 'Not done'); });
+}
+
+// ------------------------------------------------------------ SportsVIA team: staff, their roles, and what each role can do
+async function drawTeam() {
+  const t = await api('/admin/team');
+  const roleName = (id) => t.roles.find((r) => r.id === id)?.name || id;
+  const permLabel = (k) => t.perms.find((x) => x.key === k)?.label || k;
+  const ini = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  const owners = t.staff.filter((x) => x.role === 'owner').length;
+  const roleSelect = (s) => `<select class="tm-role" data-person="${esc(s.id)}" aria-label="Role for ${esc(s.name)}" ${s.fromSettings || (s.role === 'owner' && owners <= 1) ? 'disabled' : ''}>
+    ${t.roles.map((r) => `<option value="${esc(r.id)}" ${r.id === s.role ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>`;
+  main().innerHTML += `<div class="cc-head cc-head-row"><div><div class="cc-kicker">Who works in the Control Centre</div><h1>SportsVIA team</h1></div>
+      <button class="btn" id="tmadd">${svg('plus', 16, 2.6)} Add staff</button></div>
+    <section class="glass panel cc-card"><h2 class="td-h">Staff <span class="eq-count">${t.staff.length}</span></h2>
+      <ul class="tm-list">${t.staff.map((s) => `<li class="tm-row">
+        <span class="tm-av">${esc(ini(s.name) || '?')}</span>
+        <div class="grow tm-who"><b>${esc(s.name)}${s.you ? ' <span class="tm-you">You</span>' : ''}</b><span>${esc(s.email)}</span>
+          <span class="tm-meta">${s.twoStep ? `${svg('lock', 11, 2.6)} Two-step on` : '<span class="bad-text">Two-step not set up yet</span>'}${s.lastSeen ? ` · active ${esc(ago(s.lastSeen))}` : ''}${s.fromSettings ? ' · owner through Cloudflare settings' : ''}</span></div>
+        <div class="tm-acts">${roleSelect(s)}${s.you || s.fromSettings ? '' : `<button class="btn ghost sm" data-remove="${esc(s.id)}" data-name="${esc(s.name)}">Remove</button>`}</div></li>`).join('')}</ul>
+      ${t.invites.length ? `<h3 class="eq-loc-h">Added, waiting for their first sign-in</h3><ul class="tm-list">${t.invites.map((i) => `<li class="tm-row"><span class="tm-av tm-wait">${svg('mail', 16, 2.2)}</span>
+        <div class="grow tm-who"><b>${esc(i.email)}</b><span>${esc(roleName(i.role))} · added ${esc(ago(i.at))}. They get access when they sign in to SportsVIA with this email.</span></div>
+        <div class="tm-acts"><button class="btn ghost sm" data-uninvite="${esc(i.email)}">Cancel</button></div></li>`).join('')}</ul>` : ''}
+    </section>
+    <section class="glass panel cc-card"><div class="cc-head-row" style="margin-bottom:8px"><h2 class="td-h" style="margin:0">Roles</h2><button class="btn ghost sm" id="tmrole">${svg('plus', 14, 2.6)} New role</button></div>
+      <p class="small muted" style="margin:0 0 12px">A role is a set of things someone can do. Give each person the role that fits their job; change a role and everyone with it changes too.</p>
+      <div class="tm-roles">${t.roles.map((r) => `<div class="tm-rolecard"><div class="tm-rolehead"><b>${esc(r.name)}</b><span class="tm-count">${r.count} ${r.count === 1 ? 'person' : 'people'}</span></div>
+        <div class="tm-perms">${r.perms.map((k) => `<span class="tm-perm">${esc(permLabel(k))}</span>`).join('')}</div>
+        ${r.id === 'owner' ? '<div class="small muted">Always has full access, including managing the team.</div>' : `<button class="link-btn small" data-editrole="${esc(r.id)}">Edit</button>`}</div>`).join('')}</div>
+    </section>
+    <p class="small muted">Everyone on the team signs in with their own SportsVIA account and must set up two-step sign-in. Changes are recorded in the activity log.</p>`;
+  const m = main();
+  m.querySelector('#tmadd').onclick = () => teamAddForm(t);
+  m.querySelector('#tmrole').onclick = () => roleForm(t);
+  m.querySelectorAll('[data-editrole]').forEach((b) => b.onclick = () => roleForm(t, t.roles.find((r) => r.id === b.dataset.editrole)));
+  m.querySelectorAll('.tm-role').forEach((sel) => sel.onchange = async () => {
+    try { await api(`/admin/team/${encodeURIComponent(sel.dataset.person)}`, { method: 'POST', body: JSON.stringify({ role: sel.value }) }); flash(`Role changed to ${roleName(sel.value)}`); render(); }
+    catch (e) { flash(e.message, 'bad'); render(); }
+  });
+  m.querySelectorAll('[data-remove]').forEach((b) => b.onclick = async () => {
+    if (!(await confirmBox(`Remove ${b.dataset.name}?`, 'They lose access to the Control Centre straight away. Their SportsVIA Passport is not affected.', 'Remove', true))) return;
+    try { await api(`/admin/team/${encodeURIComponent(b.dataset.remove)}`, { method: 'DELETE' }); flash('Removed from the team'); render(); } catch (e) { flash(e.message, 'bad'); }
+  });
+  m.querySelectorAll('[data-uninvite]').forEach((b) => b.onclick = async () => {
+    try { await api(`/admin/team/invites/${encodeURIComponent(b.dataset.uninvite)}`, { method: 'DELETE' }); flash('Cancelled'); render(); } catch (e) { flash(e.message, 'bad'); }
+  });
+}
+function teamAddForm(t) {
+  const dr = sheet(`<h2>Add staff</h2><p class="small muted" style="margin-top:-4px">They sign in to SportsVIA with this email. If they don’t have an account yet, they get access the first time they sign in.</p>
+    <form id="tmf" class="stack">
+      <label class="field">Email<input type="email" name="email" required placeholder="name@example.com" autocomplete="off"></label>
+      <div class="field"><span>Role</span><div class="tm-pick">${t.roles.map((r, i) => `<label class="tm-pickrow"><input type="radio" name="role" value="${esc(r.id)}" ${r.id === 'checker' || (i === 0 && !t.roles.some((x) => x.id === 'checker')) ? 'checked' : ''}>
+        <span><b>${esc(r.name)}</b><small>${esc(r.perms.map((k) => t.perms.find((x) => x.key === k)?.label || k).join(' · '))}</small></span></label>`).join('')}</div></div>
+      <button class="btn block">Add to the team</button></form>`);
+  const f = dr.querySelector('#tmf');
+  f.onsubmit = async (e) => { e.preventDefault();
+    try { const r = await api('/admin/team', { method: 'POST', body: JSON.stringify({ email: f.email.value, role: f.role.value }) }); closeSheet(); flash(r.invited ? 'Added. They’ll get access when they first sign in.' : 'Added to the team'); render(); }
+    catch (x) { flash(x.message, 'bad'); }
+  };
+  f.email.focus();
+}
+function roleForm(t, r = null) {
+  const dr = sheet(`<h2>${r ? `Edit ${esc(r.name)}` : 'New role'}</h2>
+    <form id="rlf" class="stack">
+      <label class="field">Name<input name="name" required maxlength="60" value="${esc(r?.name || '')}" placeholder="e.g. Checker and support"></label>
+      <div class="field"><span>What they can do</span><div class="tm-pick">${t.perms.map((x) => `<label class="tm-pickrow"><input type="checkbox" name="perm" value="${esc(x.key)}" ${r?.perms.includes(x.key) ? 'checked' : ''}>
+        <span><b>${esc(x.label)}</b><small>${esc(x.sub)}</small></span></label>`).join('')}</div></div>
+      <button class="btn block">${r ? 'Save role' : 'Create role'}</button>
+      ${r && !r.builtin ? `<button type="button" class="btn ghost block" id="rldel">Remove this role</button>` : ''}</form>`);
+  const f = dr.querySelector('#rlf');
+  f.onsubmit = async (e) => { e.preventDefault();
+    const perms = [...f.querySelectorAll('[name=perm]:checked')].map((c) => c.value);
+    try { await api(r ? `/admin/team/roles/${encodeURIComponent(r.id)}` : '/admin/team/roles', { method: 'POST', body: JSON.stringify({ name: f.name.value, perms }) }); closeSheet(); flash(r ? 'Role saved' : 'Role created'); render(); }
+    catch (x) { flash(x.message, 'bad'); }
+  };
+  dr.querySelector('#rldel')?.addEventListener('click', async () => {
+    try { await api(`/admin/team/roles/${encodeURIComponent(r.id)}`, { method: 'DELETE' }); closeSheet(); flash('Role removed'); render(); } catch (x) { flash(x.message, 'bad'); }
+  });
 }
 
 // ------------------------------------------------------------ shared bits for the business pages

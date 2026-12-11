@@ -15,6 +15,7 @@ import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
 import { notify, listNotifications, markRead, deleteNotifications } from './notify.js';
+import { permsOf, permFor, grantOnSignIn, teamApi } from './team.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
 import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runInspectionTimers } from './inspections.js';
@@ -130,7 +131,9 @@ async function api(request, env, url) {
 
   if (p === '/me' && m === 'GET') {
     const unread = await first(db, "SELECT count(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL AND audience IN ('staff','sportsvia')", person.id);
-    return json({ ...(await personSummary(db, person)), unread: unread.n, checks: await checksFor(db, person.id), documents: await documentsFor(db, person.id) });
+    const sum = await personSummary(db, person);
+    if (person.is_platform_admin) { sum.person.adminPerms = await permsOf(db, person); sum.person.adminRole = person.platform_role || 'owner'; }
+    return json({ ...sum, unread: unread.n, checks: await checksFor(db, person.id), documents: await documentsFor(db, person.id) });
   }
   // Equipment checks this person is responsible for (site inspections)
   if (p.startsWith('/me/checks')) { const r = await personChecksApi(request, env, person, p); if (r) return r; }
@@ -435,6 +438,10 @@ async function api(request, env, url) {
   // ---- SportsVIA verifier (platform admin) ----
   if (p.startsWith('/admin/')) {
     if (!person.is_platform_admin) throw new HttpError(403, 'Not allowed');
+    // Each SportsVIA staff member's role decides which parts of the Control Centre they can use
+    const need = permFor(p, m);
+    if (need && !(await permsOf(db, person)).includes(need)) throw new HttpError(403, 'Your SportsVIA role doesn’t include this. Ask an owner to change your role.');
+    if (p.startsWith('/admin/team')) { const r = await teamApi(request, env, person, p); if (r) return r; }
     // Demo organisation: wipe and rebuild (you become its owner)
     // Data protection: is encryption on, recent backups, make a backup now
     if (p === '/admin/protection' && m === 'GET') {
@@ -1038,10 +1045,8 @@ async function verifyLogin(request, env, url) {
     WHERE m.person_id IS NULL AND m.email = ? AND m.status = 'invited'`, person.email);
   await run(db, 'UPDATE memberships SET person_id = ? WHERE person_id IS NULL AND email = ?', person.id, person.email);
   await notify(db, waiting.map((w) => ({ personId: person.id, kind: 'invite', title: `${w.name} wants to link with you`, body: 'Tap to review and accept.', link: '/#/orgs', tone: 'info' })));
-  const admins = String(env.ADMIN_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-  if (admins.includes(person.email.toLowerCase()) && !person.is_platform_admin) {
-    await run(db, 'UPDATE people SET is_platform_admin = 1 WHERE id = ?', person.id);
-  }
+  // SportsVIA team: owners from ADMIN_EMAILS, and staff added in the Control Centre before they had an account
+  await grantOnSignIn(db, env, person);
   const session = randomToken();
   const expires = new Date(Date.now() + SESSION_DAYS * 86400e3).toISOString();
   await run(db, 'INSERT INTO sessions (token_hash, person_id, expires_at) VALUES (?, ?, ?)', await sha256(session), person.id, expires);
@@ -1199,7 +1204,7 @@ async function addAppointment(db, { membership, positionId, unitId = null, start
 // Returns false, or how they can see it: 'owner', 'sportsvia', or the organisation's id.
 async function canViewRecord(db, viewer, rec) {
   if (rec.person_id === viewer.id) return 'owner';
-  if (viewer.is_platform_admin) return 'sportsvia';
+  if (viewer.is_platform_admin) { const pm = await permsOf(db, viewer); if (pm.includes('check') || pm.includes('customers')) return 'sportsvia'; }
   const mems = await all(db, `SELECT m.* FROM memberships m JOIN org_users u ON u.org_id = m.org_id AND u.person_id = ?
     WHERE m.person_id = ? AND m.status IN ('active','ended')`, viewer.id, rec.person_id);
   if (!mems.length) return false;
@@ -1221,7 +1226,7 @@ async function orgApi(request, env, person, orgId, p) {
   if (!org) throw new HttpError(404, 'Not found');
   let link = await first(db, 'SELECT role, unit_id FROM org_users WHERE org_id = ? AND person_id = ?', orgId, person.id);
   // SportsVIA staff can look at any organisation's portal to help it (read-only, and logged)
-  const support = !link && !!person.is_platform_admin;
+  const support = !link && !!person.is_platform_admin && (await permsOf(db, person)).includes('support');
   if (support) link = { role: 'support', unit_id: null };
   if (!link) throw new HttpError(403, 'Not allowed');
   if (support && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {

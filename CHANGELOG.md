@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.54.0 — 2026-12-11
+- **SportsVIA team** in the Control Centre (Team → SportsVIA team, `src/team.js`, migration 0044): add staff by email (now, or when they first sign in), give each person a **role**, change or remove them. Shows who has two-step set up and when they were last active.
+- **Roles are sets of permissions**: Check qualifications · View customers and people · Open support view · Sales · Billing and licences · System · Manage the team. Built-in roles: **Owner** (everything, fixed), **Checker**, **Support**, **Sales and billing**; owners can edit roles and make their own.
+- Enforced on the server for every Control Centre address (`permFor`), the support view and seeing people's documents; the Control Centre only shows what each role can use (menu, phone bar, search, Today).
+- Guard rails: people in ADMIN_EMAILS are always owners (changed only in Cloudflare); the team always keeps an owner; you can't remove yourself; roles in use can't be deleted.
+
 ## 0.53.3 — 2026-12-11
 - Organisation portal on phones: the big top tile is now **one slim header**: logo, a lime **ORGANISATION VIEW** tag (or Support view) over the organisation's name, a search button (opens the search box) and **Exit**. The compliance status stays on the Overview. Computers unchanged.
 
