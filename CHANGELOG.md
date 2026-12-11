@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.8 — 2026-12-11
+- Control Centre **Today redesigned**: a greeting with one status line ("All caught up" or "3 things need you"), four key numbers (to check, checked this week, active members, organisations), then Requires attention and a tidy **This week** list. Smaller, calmer headings.
+- Phones: the Control Centre header is one slim row, and only the current tab in the bottom bar is coloured.
+
 ## 0.51.7 — 2026-12-11
 - **Digital ID QR code**: black on a white background (drawn as an image, so a phone's dark mode can't recolour it), with the moving colours in the frame around it. Full-screen view has the SportsVIA logo and a dark background.
 - **Delete notifications**: an × on each notification, plus **Clear all** (tap twice to confirm).

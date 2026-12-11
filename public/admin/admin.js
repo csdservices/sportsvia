@@ -713,42 +713,39 @@ async function drawToday() {
   const wk = t.week.medianHours, lw = t.lastWeek.medianHours;
   const speed = wk === null ? 'No checks yet this week' : lw === null ? 'Nothing to compare with last week'
     : wk <= lw ? `<span class="good">▼ faster</span> than last week (${esc(hrs(lw))})` : `<span class="slow">▲ slower</span> than last week (${esc(hrs(lw))})`;
-  // Recent activity: the same thing by the same person in a row is shown once, with a count
-  const grouped = [];
-  for (const a of t.activity) {
-    const prev = grouped[grouped.length - 1];
-    if (prev && prev.action === a.action && prev.by === a.by && !a.detail?.decision && !prev.detail?.decision) prev.times++;
-    else grouped.push({ ...a, times: 1 });
-  }
   const date = new Date().toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Australia/Brisbane' });
-  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">${esc(date)}</div><h1>Today</h1></div>
-    <section class="glass panel cc-card">
-      <h2 class="cc-h">Requires attention</h2>
-      ${needs.length ? `<ul class="cc-rows">${needs.join('')}</ul>`
-        : `<div class="cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>All caught up</b><div class="small muted">Nothing waiting to be checked, and no open notices, requests or enquiries.</div></div></div>`}
-    </section>
-    ${dueTasks.length ? `<section class="glass panel cc-card"><h2 class="cc-h">Your follow-ups</h2><ul class="note-list">${dueTasks.map((n) => `<li class="task"><input type="checkbox" data-tdone="${esc(n.id)}" aria-label="Done">
-      <div class="grow"><div class="note-body">${esc(n.body)}</div><div class="cc-sub">${n.org_name ? `<a href="#/org?id=${encodeURIComponent(n.org_id)}">${esc(n.org_name)}</a> · ` : ''}${n.due_on ? `<b class="${n.due_on < todayIso ? 'bad-text' : ''}">Due ${day(n.due_on + 'T00:00:00+10:00')}</b>` : 'No due date'}</div></div></li>`).join('')}</ul></section>` : ''}
-    <div class="cc-pair">
-      <section class="glass panel cc-card">
-        <h2 class="cc-h">Checking this week</h2>
-        <div class="cc-stats">
-          ${stat(t.week.checked, 'Checked', `${n0(t.week.verified)} accepted · ${n0(t.week.rejected)} not`)}
-          ${stat(t.submitted7, 'Submitted')}
-          <div class="cc-stat wide"><span class="cc-sl">Typical time to check</span><b>${esc(hrs(wk))}</b><span class="cc-sub">${speed}</span></div>
-        </div>
-      </section>
-      <section class="glass panel cc-card">
-        <h2 class="cc-h">Platform</h2>
-        <div class="cc-stats">
-          ${stat(t.orgs, 'Organisations', '', '', '#/orgs')}
-          ${stat(t.activeMembers ?? 0, 'Active members', 'Linked with a current role (billed)', 'ok')}
-          ${stat(t.people, 'People', `${n0(t.newPeople)} new this week`, '', '#/people')}
-          ${stat(t.invites, 'Invitations waiting', 'Sent, not accepted yet')}
-        </div>
-      </section>
+  const hr = Number(new Date().toLocaleString('en-AU', { hour: 'numeric', hour12: false, timeZone: 'Australia/Brisbane' }));
+  const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  const first = me.person.givenName || me.person.name?.split(' ')[0] || '';
+  const needN = needs.length;
+  // A key number: big figure, short label, optional hint; tappable when it leads somewhere
+  const kpi = (n, label, hint = '', href = '', tone = '') => `<${href ? 'a' : 'div'} class="td-kpi${tone ? ' t-' + tone : ''}"${href ? ` href="${href}"` : ''}>
+    <span class="td-kl">${esc(label)}</span><b>${typeof n === 'number' ? n0(n) : esc(n)}</b>${hint ? `<span class="td-kh">${hint}</span>` : ''}</${href ? 'a' : 'div'}>`;
+  // One line of "This week": label on the left, figure on the right
+  const line = (label, value, hint = '', href = '') => `<li><${href ? 'a' : 'div'} class="td-line"${href ? ` href="${href}"` : ''}><span class="grow"><span class="td-ll">${esc(label)}</span>${hint ? `<span class="td-lh">${hint}</span>` : ''}</span><b>${value}</b>${href ? '<span class="cc-go">›</span>' : ''}</${href ? 'a' : 'div'}></li>`;
+  main().innerHTML += `<div class="td-hero">
+      <div class="cc-kicker">${esc(date)}</div>
+      <h1>${esc(hello)}${first ? `, ${esc(first)}` : ''}</h1>
+      <a class="td-status ${needN ? 'warn' : 'ok'}" href="${needN ? '#/queue' : '#/activity'}"><i></i>${needN ? `${needN} thing${needN === 1 ? '' : 's'} need${needN === 1 ? 's' : ''} you` : 'All caught up'}</a>
     </div>
-    <a class="glass panel cc-card cc-linkcard" href="#/activity">${svg('list', 18, 2.2)}<span class="grow"><b>Recent activity</b><span class="cc-sub">Everything that’s happened, searchable</span></span><span class="cc-go">›</span></a>`;
+    <div class="td-kpis">
+      ${kpi(t.queue || 0, 'To check', t.oldest ? `Oldest ${esc(ago(t.oldest))}` : 'Queue is clear', '#/queue', t.queue ? 'warn' : '')}
+      ${kpi(t.week.checked, 'Checked this week', `${n0(t.week.verified)} accepted · ${n0(t.week.rejected)} not`)}
+      ${kpi(t.activeMembers ?? 0, 'Active members', 'Billed', '', 'ok')}
+      ${kpi(t.orgs, 'Organisations', '', '#/orgs')}
+    </div>
+    <div class="td-grid">
+      ${needN ? `<section class="glass panel cc-card td-card"><h2 class="td-h">Requires attention</h2><ul class="cc-rows">${needs.join('')}</ul></section>` : ''}
+      ${dueTasks.length ? `<section class="glass panel cc-card td-card"><h2 class="td-h">Your follow-ups</h2><ul class="note-list">${dueTasks.map((n) => `<li class="task"><input type="checkbox" data-tdone="${esc(n.id)}" aria-label="Done">
+        <div class="grow"><div class="note-body">${esc(n.body)}</div><div class="cc-sub">${n.org_name ? `<a href="#/org?id=${encodeURIComponent(n.org_id)}">${esc(n.org_name)}</a> · ` : ''}${n.due_on ? `<b class="${n.due_on < todayIso ? 'bad-text' : ''}">Due ${day(n.due_on + 'T00:00:00+10:00')}</b>` : 'No due date'}</div></div></li>`).join('')}</ul></section>` : ''}
+      <section class="glass panel cc-card td-card"><h2 class="td-h">This week</h2><ul class="td-lines">
+        ${line('Qualifications submitted', n0(t.submitted7))}
+        ${line('Typical time to check', esc(hrs(wk)), speed)}
+        ${line('People', n0(t.people), `${n0(t.newPeople)} new this week`, '#/people')}
+        ${line('Invitations waiting', n0(t.invites), 'Sent, not accepted yet')}
+      </ul></section>
+      <a class="glass panel cc-card cc-linkcard td-card" href="#/activity">${svg('list', 18, 2.2)}<span class="grow"><b>Recent activity</b><span class="cc-sub">Everything that’s happened, searchable</span></span><span class="cc-go">›</span></a>
+    </div>`;
   main().querySelectorAll('[data-tdone]').forEach((c) => c.onchange = async () => { await api(`/admin/notes/${c.dataset.tdone}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) }); c.closest('li').classList.toggle('done', c.checked); flash(c.checked ? 'Done' : 'Not done'); });
 }
 
