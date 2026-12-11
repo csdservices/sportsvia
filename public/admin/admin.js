@@ -102,38 +102,97 @@ const REVIEW_REPLIES = [
 let me = null;
 let data = { queue: null, notices: null, requests: null, orgs: null };
 let current = null; // record id open in the queue
-// Opening sequence: a code is entered digit by digit, then "Access granted". Plays every time (about 2 s); tap or any key skips it.
-(function intro() {
-  const code = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
+// Opening sequence. Normally a code is entered digit by digit, then "Access granted" (about 2 s; tap or any key skips).
+// When this sign-in still needs its two-step code, the same screen is where the admin types it:
+// right code → Access granted → in; wrong code → Access denied → back to the passport.
+const intro = (() => {
   const w = document.createElement('div');
-  w.className = 'cc-intro'; w.setAttribute('aria-hidden', 'true');
+  w.className = 'cc-intro'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', 'Control Centre sign-in');
   w.innerHTML = `<div class="ci-grid"></div><div class="ci-scan"></div>
     <div class="ci-top"><span>SPORTSVIA</span><span>// CONTROL CENTRE</span><span class="ci-blink">● SECURE LINK</span></div>
     <div class="ci-core"><img src="/brand/orb.svg" alt="" class="ci-orb">
       <div class="ci-label">ENTER AUTHORISATION CODE</div>
-      <div class="ci-digits">${code.map(() => '<span class="ci-d">0</span>').join('')}</div>
-      <div class="ci-status"><span class="ci-st">VERIFYING OPERATOR</span><span class="ci-dots"></span></div>
-      <div class="ci-bar"><i></i></div></div>
-    <div class="ci-foot">${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false })} AEST · NODE SYD-01 · TAP TO SKIP</div>`;
+      <div class="ci-digits">${'<span class="ci-d">·</span>'.repeat(6)}</div>
+      <div class="ci-status"><span class="ci-st">ESTABLISHING LINK</span><span class="ci-dots"></span></div>
+      <div class="ci-bar"><i></i></div><div class="ci-extra"></div></div>
+    <div class="ci-foot">${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false })} AEST · NODE SYD-01</div>`;
   document.body.appendChild(w);
-  const ds = [...w.querySelectorAll('.ci-d')], timers = [];
-  const done = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); w.classList.add('ci-out'); setTimeout(() => w.remove(), 360); document.removeEventListener('keydown', done); };
-  w.addEventListener('click', done); document.addEventListener('keydown', done, { once: true });
-  // Each digit spins, then locks in turn
-  ds.forEach((d, i) => {
-    const spin = setInterval(() => { d.textContent = Math.floor(Math.random() * 10); }, 45);
-    timers.push(spin);
-    timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; d.classList.add('lock'); }, 300 + i * 150));
-  });
-  const lockAt = 300 + ds.length * 150;
-  timers.push(setTimeout(() => { w.querySelector('.ci-st').textContent = 'ACCESS GRANTED'; w.classList.add('ci-ok'); }, lockAt + 80));
-  timers.push(setTimeout(done, lockAt + 450));
+  const ds = [...w.querySelectorAll('.ci-d')], st = w.querySelector('.ci-st'), timers = [];
+  const clear = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); timers.length = 0; };
+  const close = () => { clear(); w.classList.add('ci-out'); setTimeout(() => w.remove(), 360); };
+  const status = (t, cls) => { st.textContent = t; w.classList.remove('ci-ok', 'ci-no', 'ci-wait'); if (cls) w.classList.add(cls); };
+  // Plain opening: the code types itself
+  function auto() {
+    w.querySelector('.ci-foot').insertAdjacentHTML('beforeend', ' · TAP TO SKIP');
+    w.classList.add('ci-run'); status('VERIFYING OPERATOR');
+    const skip = () => { document.removeEventListener('keydown', skip); close(); };
+    w.addEventListener('click', skip); document.addEventListener('keydown', skip);
+    const code = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
+    ds.forEach((d, i) => {
+      const spin = setInterval(() => { d.textContent = Math.floor(Math.random() * 10); }, 45);
+      timers.push(spin);
+      timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; d.classList.add('lock'); }, 300 + i * 150));
+    });
+    const lockAt = 300 + ds.length * 150;
+    timers.push(setTimeout(() => status('ACCESS GRANTED', 'ci-ok'), lockAt + 80));
+    timers.push(setTimeout(skip, lockAt + 450));
+  }
+  // Two-step: the admin types their authenticator code here. Resolves once access is granted.
+  function gate() {
+    return new Promise((resolve) => {
+      w.classList.add('ci-gate'); status('AWAITING OPERATOR CODE', 'ci-wait');
+      w.querySelector('.ci-label').textContent = 'ENTER YOUR 6-DIGIT CODE';
+      w.querySelector('.ci-extra').innerHTML = `<input class="ci-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Code from your authenticator app" autofocus>
+        <div class="ci-links"><button type="button" class="ci-link" id="cirec">Use a recovery code</button><a class="ci-link" href="/">Back to passport</a></div>
+        <form class="ci-rec" hidden><input class="ci-recin" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="Recovery code" aria-label="Recovery code"><button class="ci-go">Unlock</button></form>`;
+      const inp = w.querySelector('.ci-input'), rec = w.querySelector('.ci-rec');
+      ds.forEach((d) => { d.textContent = ''; });
+      let busy = false;
+      const paint = () => { const v = inp.value; ds.forEach((d, i) => { d.textContent = v[i] || ''; d.classList.toggle('typed', !!v[i]); d.classList.toggle('cur', i === v.length && !busy); }); };
+      w.addEventListener('click', (e) => { if (!e.target.closest('.ci-links, .ci-rec')) inp.focus(); });
+      inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 6); paint(); if (inp.value.length === 6) submit(inp.value); });
+      w.querySelector('#cirec').onclick = () => { rec.hidden = false; w.querySelector('.ci-recin').focus(); };
+      rec.onsubmit = (e) => { e.preventDefault(); const v = w.querySelector('.ci-recin').value.trim(); if (v) submit(v, true); };
+      async function submit(code, recovery) {
+        if (busy) return; busy = true; paint(); inp.blur();
+        status('VERIFYING', 'ci-wait');
+        if (!recovery) ds.forEach((d, i) => { const spin = setInterval(() => { d.textContent = Math.floor(Math.random() * 10); }, 40); timers.push(spin); timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; }, 120 + i * 70)); });
+        const wait = new Promise((r) => setTimeout(r, recovery ? 300 : 650));
+        let ok = false, msg = '', left = null;
+        try {
+          const res = await fetch('/api/two-step/verify', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
+          const d = await res.json().catch(() => ({})); ok = res.ok; msg = d.error || ''; left = d.recoveryCodesLeft ?? null;
+        } catch { msg = 'No connection'; }
+        await wait; clear();
+        if (ok) {
+          ds.forEach((d) => d.classList.add('lock'));
+          w.querySelector('.ci-extra').innerHTML = '';
+          status(left != null ? `ACCESS GRANTED · ${left} RECOVERY CODES LEFT` : 'ACCESS GRANTED', 'ci-ok');
+          setTimeout(() => resolve(close), 650);
+        } else {
+          ds.forEach((d) => d.classList.add('deny'));
+          w.querySelector('.ci-orb').outerHTML = '<span class="ci-orb ci-x"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></span>';
+          w.querySelector('.ci-label').textContent = /too many/i.test(msg) ? 'TOO MANY TRIES · WAIT 15 MINUTES' : 'CODE NOT RECOGNISED';
+          status('ACCESS DENIED', 'ci-no');
+          w.querySelector('.ci-extra').innerHTML = '<div class="ci-back">RETURNING TO PASSPORT</div>';
+          setTimeout(() => { location.href = '/'; }, 2000);
+        }
+      }
+      paint(); setTimeout(() => inp.focus(), 50);
+    });
+  }
+  return { auto, gate, close };
 })();
 start();
 async function start() {
-  try { me = await api('/me'); } catch { return; }
-  // Two-step sign-in happens in the passport app, then comes back here
-  if (me.person.adminStep) { location.href = '/#/admin'; return; }
+  try { me = await api('/me'); } catch { intro.close(); return; }
+  // First-time two-step setup happens in the passport app; the code itself is entered on the opening screen
+  if (me.person.adminStep === 'setup') { location.href = '/#/admin'; return; }
+  if (me.person.adminStep === 'verify') {
+    const done = await intro.gate();
+    try { me = await api('/me'); } catch { return; }
+    done();
+  } else intro.auto();
   if (!me.person.isAdmin) {
     root.innerHTML = `<div class="glass soon-card" style="margin:60px auto;max-width:480px"><h1 style="margin-top:0">SportsVIA staff only</h1>
       <p class="muted">This is where SportsVIA checks qualifications. Your account doesn’t have access.</p><a class="btn" href="/">Go to my passport</a></div>`;

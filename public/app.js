@@ -2108,6 +2108,8 @@ async function viewNotifications() {
 // ------------------------------------------------------------ two-step sign-in (SportsVIA admins)
 async function viewTwoStep() {
   const setup = me.person.adminStep === 'setup';
+  // Entering the code happens on the Control Centre's opening screen
+  if (!setup) { location.href = '/admin/'; return; }
   show(`
     ${topbar('Two-step sign-in', '#/me')}
     <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${icon('shield', 18)} ${setup ? 'Protect your admin access' : 'Enter your code'}</div>
