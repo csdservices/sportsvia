@@ -5,6 +5,7 @@ import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
 
 const app = document.getElementById('app');
+let myOrgsCache = null, prefetchedOrgs = false; // Settings: organisation portal buttons, kept between visits
 const MOTION = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const tabbar = document.getElementById('tabbar');
 let me = null;          // /api/me summary
@@ -305,6 +306,8 @@ function show(html, { nav = true, tone = null } = {}) {
       <button type="button" class="add" id="plusbtn" aria-label="Add">${icon('plus', 24, 2.4)}</button>
       <a href="#/me" class="tab ${meOn ? 'on' : ''}" aria-label="Settings">${icon('gear', 22, 1.9)}<span>Settings</span></a>`;
     document.getElementById('plusbtn').onclick = plusSheet;
+    // Fetch what Settings shows ahead of time, so switching to it is instant
+    if (!myOrgsCache && !prefetchedOrgs && me) { prefetchedOrgs = true; api('/my-organisations').then((o) => { myOrgsCache = o; }).catch(() => { prefetchedOrgs = false; }); }
   }
   window.scrollTo(0, 0);
 }
@@ -2004,6 +2007,19 @@ function myRoleBadges(orgAccess) {
   }
   return badges.map(([k, t]) => `<span class="role-badge ${k}">${esc(t)}</span>`).join('');
 }
+// Organisation portal buttons and role badges on Settings. Kept from last time so the page appears whole, then refreshed quietly.
+function paintPortals(o) {
+    const pb = document.getElementById('portalbtn');
+    // One button per organisation, each opening that organisation's portal
+    if (o.length && pb) {
+      const ROLE = { owner: 'Owner', admin: 'Admin', approver: 'Approver' };
+      const ini = (n) => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+      pb.innerHTML = `${o.length > 1 || me.person.isAdmin || me.person.adminStep ? `<div class="label me-label">Organisation portal${o.length > 1 ? 's' : ''}</div>` : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
+        ${x.logoUrl ? `<img src="${esc(x.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic org-ini" style="${x.accent ? `background:${esc(x.accent)};color:#0b1a10` : ''}">${esc(ini(x.name))}</span>`}
+        <div class="grow"><div class="t">${o.length > 1 ? esc(x.name) : 'Open organisation portal'}</div><div class="s">${o.length > 1 ? `${esc(ROLE[x.role] || '')}${x.scopeName ? ` · ${esc(x.scopeName)}` : ''} · open the portal` : `${esc(x.scopeName ? `${x.name} › ${x.scopeName}` : x.name)} · members, approvals and reports`}</div></div>${icon('chev', 20)}</a>`).join('');
+    }
+    const el = document.getElementById('myroles'); if (el) el.innerHTML = myRoleBadges(o);
+}
 function viewProfile() {
   const p = me.person;
   show(`
@@ -2086,17 +2102,11 @@ function viewProfile() {
     try { await api('/profile', { method: 'POST', body: JSON.stringify({ givenName: nf.g.value, familyName: nf.f.value, phone: nf.phone.value, dateOfBirth: nf.dob.value }) }); await refresh(); toast('Details saved'); render(); }
     catch (e) { document.getElementById('nameout').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
+  if (myOrgsCache) paintPortals(myOrgsCache);
   api('/my-organisations').then((o) => {
-    const pb = document.getElementById('portalbtn');
-    // One button per organisation, each opening that organisation's portal
-    if (o.length && pb) {
-      const ROLE = { owner: 'Owner', admin: 'Admin', approver: 'Approver' };
-      const ini = (n) => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-      pb.innerHTML = `${o.length > 1 || me.person.isAdmin || me.person.adminStep ? `<div class="label me-label">Organisation portal${o.length > 1 ? 's' : ''}</div>` : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
-        ${x.logoUrl ? `<img src="${esc(x.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic org-ini" style="${x.accent ? `background:${esc(x.accent)};color:#0b1a10` : ''}">${esc(ini(x.name))}</span>`}
-        <div class="grow"><div class="t">${o.length > 1 ? esc(x.name) : 'Open organisation portal'}</div><div class="s">${o.length > 1 ? `${esc(ROLE[x.role] || '')}${x.scopeName ? ` · ${esc(x.scopeName)}` : ''} · open the portal` : `${esc(x.scopeName ? `${x.name} › ${x.scopeName}` : x.name)} · members, approvals and reports`}</div></div>${icon('chev', 20)}</a>`).join('');
-    }
-    const el = document.getElementById('myroles'); if (el) el.innerHTML = myRoleBadges(o);
+    const changed = JSON.stringify(o) !== JSON.stringify(myOrgsCache);
+    myOrgsCache = o;
+    if (changed && location.hash.startsWith('#/me')) paintPortals(o);
   }).catch(() => {});
   document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); try { await caches.delete('sv-data'); } catch {} me = null; types = null; go('#/login'); };
 }

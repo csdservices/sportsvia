@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.53.1 — 2026-12-11
+- Passport **Settings opens smoothly**: the organisation portal buttons and role badges are fetched ahead of time and kept, so the page appears whole instead of jumping when they arrive; cards rise in one after another like Me.
+
 ## 0.53.0 — 2026-12-11
 - **Equipment grouped by site and location** on the portal Inspections page (site headings with counts, then each location).
 - **How to get to it**: equipment can have a short note (e.g. "Key on the front desk hook", migration 0043 `access_note`). Before scanning, staff see the equipment photo, the site and location, and that note under **Where to find it**.
