@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.53.2 — 2026-12-11
+- QR stickers show the **organisation's logo** in the header (on a white tile), or its name if there's no logo.
+- Sticker page **stays white with dark mode on**: it opts out of the browser's dark mode, and the QR code is drawn as an image so it can't be recoloured.
+
 ## 0.53.1 — 2026-12-11
 - Passport **Settings opens smoothly**: the organisation portal buttons and role badges are fetched ahead of time and kept, so the page appears whole instead of jumping when they arrive; cards rise in one after another like Me.
 

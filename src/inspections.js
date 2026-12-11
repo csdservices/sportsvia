@@ -413,21 +413,22 @@ export async function orgInspectionsApi(ctx) {
     const url = new URL(request.url), want = (url.searchParams.get('ids') || '').split(',').filter(Boolean);
     const eqs = (await all(db, 'SELECT * FROM equipment WHERE org_id = ? AND archived_at IS NULL ORDER BY name', orgId)).filter(visible).filter((e) => !want.length || want.includes(e.id));
     for (const e of eqs) if (!e.qr_token && canManage) { e.qr_token = randomToken(12); await run(db, 'UPDATE equipment SET qr_token = ? WHERE id = ?', e.qr_token, e.id); }
-    const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
+    const org = await first(db, 'SELECT name, logo_key, logo_version FROM organisations WHERE id = ?', orgId);
     const h = escapeHtml, origin = url.origin;
+    const logo = org.logo_key ? `${origin}/api/orgs/${encodeURIComponent(orgId)}/logo?v=${org.logo_version || 0}` : null;
     const small = url.searchParams.get('size') === 'small';
     const orb = '<svg viewBox="0 0 24 24" width="100%" height="100%"><circle cx="12" cy="12" r="11" fill="#c8f55a"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#0b1a10" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const cards = eqs.filter((e) => e.qr_token).map((e) => {
       const where = [e.unit_id ? unitPath(units, e.unit_id) : null, e.location].filter(Boolean).join(' · ');
       const when = `${freqWord(e)}${e.frequency === 'daily' && e.due_time ? ' · by ' + timeWord(e.due_time) : ''}`;
-      return `<div class="st"><div class="st-top"><span class="st-orb">${orb}</span><span class="st-brand">Sports<b>VIA</b></span><span class="st-tag">${h(org.name)}</span></div>
+      return `<div class="st"><div class="st-top"><span class="st-orb">${orb}</span><span class="st-brand">Sports<b>VIA</b></span>${logo ? `<span class="st-logo"><img src="${h(logo)}" alt="${h(org.name)}"></span>` : `<span class="st-tag">${h(org.name)}</span>`}</div>
         <div class="st-scan">SCAN TO INSPECT</div>
-        <div class="st-qr">${qrSVG(`${origin}/#/q/${e.qr_token}`, { quiet: 1, dark: '#000000' })}</div>
+        <div class="st-qr"><img alt="QR code" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSVG(`${origin}/#/q/${e.qr_token}`, { quiet: 1, dark: '#000000' }))}"></div>
         <div class="st-name">${h(e.name)}</div>${where ? `<div class="st-where">${h(where)}</div>` : ''}
         <div class="st-foot"><div class="st-how"><b>Scan in the SportsVIA app</b><span>Open SportsVIA → <b>+</b> → Inspect equipment</span></div><div class="st-when">${h(when)}</div></div></div>`; }).join('');
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR stickers · ${h(org.name)}</title><style>
-      @page { size: A4; margin: 10mm; } * { box-sizing: border-box; } html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0b1a10; background: #e9eee9; }
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><title>QR stickers · ${h(org.name)}</title><style>
+      @page { size: A4; margin: 10mm; } * { box-sizing: border-box; } html { -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: only light; background: #fff; }
+      body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0b1a10; background: #fff; }
       .bar { position: sticky; top: 0; z-index: 2; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 18px; background: #0b1a10; color: #fff; font-size: 14px; }
       .bar button, .bar a { font: inherit; font-weight: 700; padding: 10px 18px; border-radius: 999px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; text-decoration: none; }
       .bar a.alt { background: rgba(255,255,255,.12); color: #fff; } .bar a.on { outline: 2px solid #c8f55a; }
@@ -436,10 +437,12 @@ export async function orgInspectionsApi(ctx) {
       .st-top { width: 100%; display: flex; align-items: center; gap: 1.6mm; padding: ${small ? '2mm 3mm' : '3mm 4mm'}; background: #0b1a10; color: #fff; }
       .st-orb { width: ${small ? '4.5mm' : '6mm'}; height: ${small ? '4.5mm' : '6mm'}; flex-shrink: 0; }
       .st-brand { font-weight: 800; font-size: ${small ? '9pt' : '12pt'}; letter-spacing: -.01em; } .st-brand b { color: #c8f55a; }
+      .st-logo { margin-left: auto; height: ${small ? '6.5mm' : '9mm'}; max-width: ${small ? '22mm' : '32mm'}; padding: ${small ? '.6mm 1.4mm' : '.8mm 2mm'}; background: #fff; border-radius: ${small ? '1.2mm' : '1.8mm'}; display: flex; align-items: center; }
+      .st-logo img { max-height: 100%; max-width: 100%; object-fit: contain; display: block; }
       .st-tag { margin-left: auto; max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: ${small ? '5.5pt' : '7pt'}; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.7); }
       .st-scan { width: 100%; background: #c8f55a; color: #0b1a10; font-weight: 900; letter-spacing: .14em; font-size: ${small ? '9pt' : '13pt'}; padding: ${small ? '1.6mm' : '2.4mm'} 0; }
       .st-qr { margin: ${small ? '3mm' : '4.5mm'} 0 ${small ? '2mm' : '3mm'}; padding: ${small ? '1.5mm' : '2.5mm'}; border: ${small ? '1mm' : '1.4mm'} solid #c8f55a; border-radius: ${small ? '3mm' : '4mm'}; background: #fff; }
-      .st-qr svg { display: block; width: ${small ? '34mm' : '50mm'}; height: ${small ? '34mm' : '50mm'}; }
+      .st-qr img { display: block; width: ${small ? '34mm' : '50mm'}; height: ${small ? '34mm' : '50mm'}; }
       .st-name { font-weight: 900; font-size: ${small ? '11pt' : '16pt'}; line-height: 1.1; padding: 0 3mm; letter-spacing: -.01em; }
       .st-where { font-size: ${small ? '7pt' : '9pt'}; font-weight: 600; color: #3b4a41; margin-top: 1mm; padding: 0 3mm; }
       .st-foot { width: 100%; margin-top: ${small ? '2.5mm' : '4mm'}; display: flex; align-items: stretch; border-top: 0.4mm solid #0b1a10; }
