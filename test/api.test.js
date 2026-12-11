@@ -913,8 +913,8 @@ test('a new admin session needs the code again; recovery codes work once', async
   const code = await totp(unbase32(adminSecret), Math.floor(Date.now() / 30000));
   assert.equal((await post('/api/two-step/verify', s2, { code })).status, 200);
   assert.equal((await call('/api/admin/queue', { cookie: s2 })).status, 200);
-  // The code is asked again after 12 hours, even in the same sign-in
-  env.DB._raw.prepare("UPDATE sessions SET mfa_at = datetime('now', '-13 hours') WHERE rowid = (SELECT max(rowid) FROM sessions WHERE mfa_at IS NOT NULL)").run();
+  // The code is asked again after 2 hours, even in the same sign-in
+  env.DB._raw.prepare("UPDATE sessions SET mfa_at = datetime('now', '-3 hours') WHERE rowid = (SELECT max(rowid) FROM sessions WHERE mfa_at IS NOT NULL)").run();
   assert.equal((await get('/api/me', s2)).person.adminStep, 'verify');
   assert.equal((await call('/api/admin/queue', { cookie: s2 })).status, 403);
   // Recovery code (lost phone)

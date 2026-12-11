@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.6 — 2026-12-11
+- Control Centre two-step code is now asked again **every 2 hours** (was 12).
+
 ## 0.51.5 — 2026-12-11
 - Control Centre two-step code is asked again **every 12 hours**, not just once per sign-in (`ADMIN_TWO_STEP_HOURS` can change it).
 - The authorisation screen only appears when the code is needed. Already authorised? The Control Centre opens straight away with **Authorisation approved … ago**, and the side menu shows **Authorised … ago**.

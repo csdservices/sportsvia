@@ -1058,7 +1058,7 @@ async function currentPerson(request, env) {
   // after the second sign-in step (a code from an authenticator app) in this session.
   // The code is asked again once the last one is more than ADMIN_TWO_STEP_HOURS old (default 12).
   if (p?.session_mfa_at) {
-    const hours = Number(env.ADMIN_TWO_STEP_HOURS) || 12;
+    const hours = Number(env.ADMIN_TWO_STEP_HOURS) || 2;
     const at = Date.parse(String(p.session_mfa_at).replace(' ', 'T') + (String(p.session_mfa_at).endsWith('Z') ? '' : 'Z'));
     if (!(at > Date.now() - hours * 3600e3)) p.session_mfa_at = null;
   }
