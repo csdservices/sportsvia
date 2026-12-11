@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.1 — 2026-12-11
+- Passport: the "Share your passport with your workplace" card is now a **small pop-up above the bottom bar**, shown only while someone isn't linked to an organisation. Tap it for how it works, **Share** to send the link, or × to hide it for a week. The automatic one-time sheet is gone.
+
 ## 0.51.0 — 2026-12-11
 - **Control Centre rebuilt for running the business**
   - **Layout**: grouped side menu on a computer (Overview, Customers, Checking, People and messages, Insights); on a phone a bottom bar (**Today · Queue · Search · Customers · More**) with every section under More. **Search everything** (Ctrl/⌘ K): customers, people, invoices, licence keys and pages.

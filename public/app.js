@@ -494,9 +494,15 @@ async function shareSportsVIA() {
     await navigator.clipboard.writeText(shareText()); toast('Message copied. Paste it to your manager.');
   } catch (e) { if (e?.name !== 'AbortError') toast('Couldn’t share. Try again.', 'bad'); }
 }
-const shareCard = (s) => unlinked(s) ? `<section class="glass card share-card"><div class="share-top"><span class="share-ic">${icon('link', 22, 2.2)}</span>
-    <div class="grow"><div class="title">Share your passport with your workplace</div><div class="meta">Ask your club, pool or employer to link you on SportsVIA. They’ll see your verified qualifications straight away, with no paperwork.</div></div></div>
-    <div class="share-btns"><button class="btn" id="sharesv">Share SportsVIA with them</button><button class="btn ghost" id="sharehow">How it works</button></div></section>` : '';
+// A small pop-up above the bottom bar, only while someone isn't linked to an organisation (can be closed for a week)
+const shareCard = (s) => {
+  if (!unlinked(s)) return '';
+  try { if (Number(localStorage.getItem('sv_share_hide') || 0) > Date.now()) return ''; } catch {}
+  return `<div class="share-pop glass" id="sharepop" role="region" aria-label="Share SportsVIA">
+    <button type="button" class="share-pop-txt" id="sharehow"><span class="share-ic">${icon('link', 18, 2.2)}</span><span><b>Share your passport with your workplace</b><small>They link you, and see your checked qualifications</small></span></button>
+    <button type="button" class="btn sm" id="sharesv">Share</button>
+    <button type="button" class="share-x" id="sharex" aria-label="Close">×</button></div>`;
+};
 function shareSheet() {
   const wrap = document.createElement('div');
   wrap.className = 'sheet-backdrop';
@@ -518,15 +524,10 @@ function shareSheet() {
 function bindShareCard() {
   document.getElementById('sharesv')?.addEventListener('click', shareSportsVIA);
   document.getElementById('sharehow')?.addEventListener('click', shareSheet);
-  // Once, the first time an unlinked person opens their passport (after the data notice)
-  if (me && unlinked(me) && me.person.dataNoticeAt) {
-    let seen = false; try { seen = localStorage.getItem('sv_share_intro') === '1'; } catch {}
-    if (!seen) setTimeout(() => {
-      if (document.querySelector('.sheet-backdrop') || !document.getElementById('sharesv')) return;
-      try { localStorage.setItem('sv_share_intro', '1'); } catch {}
-      shareSheet();
-    }, 1200);
-  }
+  document.getElementById('sharex')?.addEventListener('click', () => {
+    try { localStorage.setItem('sv_share_hide', String(Date.now() + 7 * 864e5)); } catch {}
+    document.getElementById('sharepop')?.remove();
+  });
 }
 function bindInstallCard() {
   const c = document.getElementById('installcard');
