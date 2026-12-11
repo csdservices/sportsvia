@@ -899,3 +899,9 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
   .quick-links, .quick-links.phone-only { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .quick-links .ql { min-width: 0; }
 }
+
+/* v0.53 Equipment grouped by site, then location */
+.eq-site + .eq-site { margin-top: 10px; }
+.eq-site-h { display: flex; align-items: center; gap: 8px; }
+.eq-count { font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(255,255,255,.1); }
+.eq-loc-h { font-size: 13px; font-weight: 700; color: var(--muted); margin: 14px 4px 8px; text-transform: none; letter-spacing: 0; }

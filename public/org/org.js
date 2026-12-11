@@ -506,7 +506,7 @@ function drawOverview(members, approvals) {
         [cleared.length, `${cleared.length} ${cleared.length === 1 ? 'person is' : 'people are'} compliant`, '#/members'],
         [checking.length, `${checking.length} being checked by SportsVIA, nothing for you to do`, '#/members'],
         [!approvals.waiting.length && active.length, 'No approvals waiting', '#/approvals'],
-        [eq.length && !eq.some((e) => ['overdue', 'missed', 'out'].includes(e.status)), `Equipment checks on track (${eq.length} item${eq.length === 1 ? '' : 's'})`, '#/inspections'],
+        [eq.length && !eq.some((e) => ['overdue', 'missed', 'out'].includes(e.status)), `Equipment inspections on track (${eq.length} item${eq.length === 1 ? '' : 's'})`, '#/inspections'],
         [docs.length && !docs.some((d2) => d2.reviewDate && d2.reviewDate <= new Date(Date.now() + 36e6).toISOString().slice(0, 10)), `Policies and documents up to date (${docs.length})`, '#/documents'],
       ].filter(([n]) => n);
       return `<div class="ov-groups">
@@ -662,9 +662,9 @@ async function drawPersonWork(m) {
   const first = (m.name || '').split(' ')[0] || 'They';
   const due = w.checks.filter((c) => !c.done), toRead = w.documents.filter((d) => d.mustRead && !d.readAt), read = w.documents.filter((d) => d.mustRead && d.readAt);
   box.innerHTML = `
-    <div class="work-switch"><div class="grow"><b>Site inspections</b><div class="meta">${w.inspections ? `${esc(first)} gets the equipment checks they’re responsible for.` : `Switched off: ${esc(first)} doesn’t get equipment checks.`}</div></div>
+    <div class="work-switch"><div class="grow"><b>Site inspections</b><div class="meta">${w.inspections ? `${esc(first)} gets the equipment inspections they’re responsible for.` : `Switched off: ${esc(first)} doesn’t get equipment checks.`}</div></div>
       ${canManage() ? `<input type="checkbox" class="switch" id="winsp" aria-label="Site inspections" ${w.inspections ? 'checked' : ''}>` : pill(w.inspections ? 'ok' : 'none', w.inspections ? 'On' : 'Off')}</div>
-    ${w.inspections ? `<div class="label" style="margin-top:14px">Equipment checks</div>
+    ${w.inspections ? `<div class="label" style="margin-top:14px">Equipment inspections</div>
       <ul class="reqs">${w.checks.map((c) => `<li><span class="dot ${c.done ? (c.done.flags ? 'bad' : 'ok') : 'warn'}"></span><span class="grow">${esc(c.name)}</span><span class="meta">${c.done ? `${c.done.flags ? 'problem reported' : 'checked'} by ${esc(c.done.by === 'You' ? first : c.done.by)}` : esc(c.due)}</span></li>`).join('') || '<li class="muted small">None assigned to them.</li>'}</ul>` : ''}
     <div class="label" style="margin-top:14px">Policies and documents</div>
     <ul class="reqs">${[...toRead, ...read].map((d) => `<li><span class="dot ${d.readAt ? 'ok' : 'warn'}"></span><span class="grow">${esc(d.title)}</span><span class="meta">${d.readAt ? `read ${dmy(d.readAt)}` : 'not read yet'}</span></li>`).join('') || '<li class="muted small">Nothing they need to read.</li>'}</ul>
@@ -684,7 +684,7 @@ async function drawPersonWork(m) {
 function drawComplianceHub() {
   const probs = cache.equipment?.problems.length || 0;
   const eqProbs = (cache.equipment?.problems || []).filter((x) => cache.equipment.equipment.find((e) => e.id === x.equipmentId)?.kind !== 'checklist').length, clProbs = probs - eqProbs;
-  const items = [['inspections', 'clip', 'Inspections', eqProbs ? `${eqProbs} problem${eqProbs === 1 ? '' : 's'} to fix` : 'Equipment checks and what staff found'],
+  const items = [['inspections', 'clip', 'Inspections', eqProbs ? `${eqProbs} problem${eqProbs === 1 ? '' : 's'} to fix` : 'Equipment inspections and what staff found'],
     ['checklists', 'ok', 'Checklists', clProbs ? `${clProbs} task${clProbs === 1 ? '' : 's'} not done` : 'Opening, closing and other flows of tasks'],
     ['documents', 'doc', 'Policies and documents', 'Shared with your staff, and who’s read them'], ['reports', 'pack', 'Reports', 'Compliance report, evidence packs and spreadsheets']];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Compliance</h1></div>
@@ -879,6 +879,16 @@ function jpegFrom(file, max = 1400) {
     img.src = url;
   });
 }
+// Equipment grouped by site (the place in the structure), then by location within it
+function groupedCards(list, card) {
+  const sites = new Map();
+  for (const e of list) { const site = e.place || 'Whole organisation'; if (!sites.has(site)) sites.set(site, new Map()); const locs = sites.get(site), loc = e.location || ''; if (!locs.has(loc)) locs.set(loc, []); locs.get(loc).push(e); }
+  if (sites.size === 1 && [...sites.values()][0].size === 1) return `<div class="eq-grid">${list.map(card).join('')}</div>`;
+  const siteNames = [...sites.keys()].sort((a, b) => (a === 'Whole organisation') - (b === 'Whole organisation') || a.localeCompare(b));
+  return siteNames.map((site) => { const locs = sites.get(site), names = [...locs.keys()].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b)), count = [...locs.values()].reduce((n, l) => n + l.length, 0);
+    return `<section class="eq-site"><h2 class="sect eq-site-h">${svg('tree', 16, 2.2)} ${esc(site)} <span class="eq-count">${count}</span></h2>
+      ${names.map((loc) => `${names.length > 1 || loc ? `<h3 class="eq-loc-h">${esc(loc || 'Other')}</h3>` : ''}<div class="eq-grid">${locs.get(loc).map(card).join('')}</div>`).join('')}</section>`; }).join('');
+}
 function drawInspections(mode = 'inspections') {
   // Two pages share this: Inspections (equipment checks) and Checklists (flows of tasks)
   const cl = mode === 'checklists';
@@ -899,15 +909,15 @@ function drawInspections(mode = 'inspections') {
   const sorted = [...eqs].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
   const addBtn = canManage() ? (cl ? `<button class="btn" id="addcl">${svg('plus', 16, 2.6)} Checklist</button>` : `<button class="btn" id="addeq">${svg('plus', 16, 2.6)} Equipment</button>`) : '';
   main.innerHTML = `
-    <div class="page-head insp-head"><div><h1>${cl ? 'Checklists' : 'Inspections'}</h1><div class="muted small">${cl ? 'Flows of tasks your staff work through, like opening and closing, and anything they couldn’t do.' : 'Equipment your staff check, and what they found.'}</div></div>
-      <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} ${cl ? 'Checklist log' : 'Inspection log'}</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} Print QR codes</button>` : ''}${addBtn}</div></div>
+    <div class="page-head insp-head"><div><h1>${cl ? 'Checklists' : 'Inspections'}</h1><div class="muted small">${cl ? 'Flows of tasks your staff work through, like opening and closing, and anything they couldn’t do.' : 'Equipment inspections your staff do, grouped by site and location, and what they found.'}</div></div>
+      <div class="head-btns">${eqs.length ? `<button class="btn ghost" id="logpdf">${svg('down', 16, 2.6)} ${cl ? 'Checklist log' : 'Inspection log'}</button><button class="btn ghost" id="qrall">${svg('qr', 16, 2.2)} Print stickers</button>` : ''}${addBtn}</div></div>
     ${eqs.length ? `<div class="tiles insp-tiles">
       ${[[done + ' of ' + eqs.length, cl ? 'Done this period' : 'Checked this period', 'ok'],
         cl ? [problems.length, 'Tasks not done', problems.length ? 'bad' : 'none'] : [eqs.filter((e) => e.status === 'out' || e.status === 'problem' || e.openFlagId).length, 'With a problem or out of service', eqs.some((e) => e.status === 'out' || e.openFlagId) ? 'bad' : 'none'],
         [counts.overdue + counts.missed, 'Overdue or missed', counts.overdue + counts.missed ? 'warn' : 'none'], [counts.due, 'Still due', 'none']].map(([v, l, t]) => `<div class="glass tile t-${t}"><div class="n">${v}</div><div class="l">${l}</div></div>`).join('')}</div>` : ''}
     ${problems.length ? `<section class="glass panel insp-problems"><div class="todo-head"><h2>${cl ? 'Couldn’t be done' : 'Problems to fix'}</h2></div><ul class="olist">${problems.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb('bad', 30)}
       <div class="grow"><div class="title">${esc(x.equipmentName)}${eqs.find((e) => e.id === x.equipmentId)?.status === 'out' ? ' <span class="eq-out-pill">Out of service</span>' : ''}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.note ? ` · “${esc(x.note)}”` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
-    ${sorted.length ? `<div class="eq-grid">${sorted.map(card).join('')}</div>`
+    ${sorted.length ? groupedCards(sorted, card)
       : cl ? `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Add your first checklist</h2>
         <p class="muted">Push a flow of tasks to staff, like an opening or closing checklist, on the days you choose. Start from a ready-made one and adjust it to your venue. Staff tick each task as done, or say why they couldn’t, and you’re told straight away.</p>
         ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="addcl2">${svg('plus', 16, 2.6)} Add a checklist</button></div>` : ''}</section>`
@@ -1067,10 +1077,11 @@ function equipmentForm(e = null, kind = e?.kind || 'equipment') {
       ${e ? '' : `<div class="field"><span>Start from a ready-made checklist</span><div class="tpl-grid">${TPL.map((t) => `<button type="button" class="tpl" data-tpl="${t.id}">${esc(t.name)}<small>${t.questions.length} ${cl ? 'tasks' : 'questions'} · ${t.frequency}</small></button>`).join('')}<button type="button" class="tpl" data-tpl="">Blank<small>Write your own</small></button></div>
         <div class="small muted" style="margin-top:6px">${cl ? 'Adjust any checklist to your venue and how you work.' : 'Adjust any checklist to your equipment, the manufacturer’s instructions and your local guidelines.'}</div></div>`}
       ${cl ? '' : `<div class="eq-photo-pick"><span class="eq-photo big" id="eqprev">${e?.photoUrl ? `<img src="${esc(e.photoUrl)}" alt="">` : svg('camera', 28, 1.8)}</span>
-        <div><b>Photo</b><div class="small muted">So staff know exactly what to check.</div><label class="btn ghost sm" style="margin-top:8px;cursor:pointer">${e?.photoUrl ? 'Change photo' : 'Add a photo'}<input type="file" id="eqfile" accept="image/*" hidden></label></div></div>`}
+        <div><b>Photo</b><div class="small muted">Staff see it before they scan, so they can find the right equipment and know what to check.</div><label class="btn ghost sm" style="margin-top:8px;cursor:pointer">${e?.photoUrl ? 'Change photo' : 'Add a photo'}<input type="file" id="eqfile" accept="image/*" hidden></label></div></div>`}
       <label class="field">Name<input name="name" required maxlength="100" value="${esc(e?.name || '')}" placeholder="${cl ? 'e.g. Opening checklist, Closing checklist' : 'e.g. Defibrillator, Main pool water, Spinal board'}"></label>
       ${cache.units?.units.length || !orgLevel() ? `<label class="field">Place<select name="unitId">${placeOptions(e ? e.unitId : currentOrg().unitId)}</select></label>` : ''}
-      <label class="field">${cl ? 'Where (optional)' : 'Where exactly (optional)'}<input name="location" maxlength="120" value="${esc(e?.location || '')}" placeholder="${cl ? 'e.g. Front desk' : 'e.g. First aid room, beside the door'}"></label>
+      <label class="field">${cl ? 'Where (optional)' : 'Location (optional)'}<input name="location" maxlength="120" value="${esc(e?.location || '')}" placeholder="${cl ? 'e.g. Front desk' : 'e.g. First aid room, Pool deck, Plant room'}">${cl ? '' : '<small class="muted">Equipment in the same location is grouped together.</small>'}</label>
+      ${cl ? '' : `<label class="field">How to get to it (optional)<textarea name="accessNote" rows="2" maxlength="300" placeholder="e.g. In the white cabinet beside the door. Key is on the front desk hook.">${esc(e?.accessNote || '')}</textarea></label>`}
       <div class="field"><span>How often</span><div class="seg-theme" role="group" id="freqs">${FREQ.map(([v, l]) => `<button type="button" data-f="${v}" class="${freq === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div id="dailywrap" ${freq === 'daily' ? '' : 'hidden'}>
         <div class="field"><span>Which days</span><div class="day-pick" role="group" aria-label="Which days">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((l, i) => `<button type="button" data-day="${i + 1}" class="${!e?.days || e.days.includes(i + 1) ? 'on' : ''}" aria-pressed="${!e?.days || e.days.includes(i + 1)}">${l}</button>`).join('')}</div>
@@ -1140,7 +1151,7 @@ function equipmentForm(e = null, kind = e?.kind || 'equipment') {
   dr.querySelector('#eqf').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target, btn = f.querySelector('[type=submit]');
-    const body = { id: e?.id, kind, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '', days: freq === 'daily' ? chosenDays() : null,
+    const body = { id: e?.id, kind, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, accessNote: f.accessNote ? f.accessNote.value : '', frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '', days: freq === 'daily' ? chosenDays() : null,
       positions: [...f.querySelectorAll('[name=pos]:checked')].map((x) => x.value), people: [...f.querySelectorAll('[name=ppl]:checked')].map((x) => x.value), questions: qs.filter((q) => q.text.trim()) };
     if (freq === 'daily' && !body.days.length) { flash('Choose at least one day for the check', 'bad'); return; }
     btn.disabled = true;
@@ -2121,7 +2132,7 @@ function bindBulk(members) {
     const ps = people().filter((m) => m.status === 'active');
     if (!ps.length) return flash('Choose people who’ve accepted their invitation', 'bad');
     const d = modal(`<div class="meta">${ps.length} ${ps.length === 1 ? 'person' : 'people'}</div><h2>Site inspections</h2>
-      <p class="small muted">Switched on, people get the equipment checks they’re responsible for in their passport. Switched off, they don’t.</p>
+      <p class="small muted">Switched on, people get the equipment inspections they’re responsible for in their passport. Switched off, they don’t.</p>
       <div class="row-btns" style="justify-content:flex-start"><button class="btn" data-on="1">Switch on</button><button class="btn ghost" data-on="0">Switch off</button></div>`);
     for (const b of d.querySelectorAll('[data-on]')) b.onclick = async () => {
       try { await api(`/org/${encodeURIComponent(orgId)}/members/inspections`, { method: 'POST', body: JSON.stringify({ ids: ps.map((m) => m.membershipId), enabled: b.dataset.on === '1' }) }); }

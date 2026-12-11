@@ -67,6 +67,7 @@ const I = {
   chev: '<path d="m9 5 7 7-7 7"/>', qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 12.5l2 2 4-4.5"/>',
@@ -595,7 +596,7 @@ function plusSheet() {
   const linked = (me?.organisations || []).length || checks.length;
   const actions = [...PLUS_ACTIONS,
     ...(linked ? [{ href: '#/scan', icon: 'qr', title: 'Inspect equipment', meta: 'Scan the QR code on the equipment to start its inspection' }] : []),
-    ...(checks.length ? [{ href: '#/checks', icon: 'clip', title: 'Checklists and checks',
+    ...(checks.length ? [{ href: '#/checks', icon: 'clip', title: 'Checklists and inspections',
       meta: due.length ? `${due.length} to do${due.some((c) => c.overdue) ? ', including overdue' : ''}` : 'Everything your organisation has asked you to do' }] : [])];
   const wrap = document.createElement('div');
   wrap.className = 'sheet-backdrop';
@@ -860,7 +861,7 @@ function viewHome() {
 // What an organisation is waiting on from you, outside your qualifications: equipment checks and documents to read
 function workSummary(s) {
   const due = (s.checks || []).filter(checkPending), late = due.filter((c) => c.overdue), read = (s.documents || []).filter((d) => d.mustRead && !d.readAt);
-  const bits = [late.length ? `${late.length} overdue check${late.length === 1 ? '' : 's'}` : due.length ? `${due.length} equipment check${due.length === 1 ? '' : 's'}` : '',
+  const bits = [late.length ? `${late.length} overdue check${late.length === 1 ? '' : 's'}` : due.length ? `${due.length} equipment inspection${due.length === 1 ? '' : 's'}` : '',
     read.length ? `${read.length} document${read.length === 1 ? '' : 's'} to read` : ''].filter(Boolean);
   const orgs = [...new Set([...due.map((c) => c.orgName), ...read.map((d) => d.orgName)])];
   return { n: due.length + read.length, late: late.length, bits, orgs };
@@ -987,7 +988,7 @@ async function flushChecks() {
     }
   } finally { flushing = false; }
   await loadQueued();
-  if (sent) { toast(`${sent} equipment check${sent === 1 ? '' : 's'} sent`, 'ok'); try { await refresh(); render(); } catch {} }
+  if (sent) { toast(`${sent} equipment inspection${sent === 1 ? '' : 's'} sent`, 'ok'); try { await refresh(); render(); } catch {} }
 }
 window.addEventListener('online', () => setTimeout(flushChecks, 1500));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushChecks(); });
@@ -1005,7 +1006,7 @@ function checksCard(s) {
   const due = list.filter(checkPending), late = due.filter((c) => c.overdue);
   return `<a class="glass card row checks-card ${late.length ? 'has-late' : due.length ? 'has-due' : ''}" href="#/checks" style="padding:16px;margin-top:12px">
     <span class="dn-ic" style="width:48px;height:48px;border-radius:16px">${icon('clip', 24)}</span>
-    <div class="grow"><div class="title" style="font-size:16px">Equipment checks</div>
+    <div class="grow"><div class="title" style="font-size:16px">Equipment inspections</div>
       <div class="meta">${late.length ? `<b class="late">${late.length} overdue</b>` : due.length ? `${due.length} to do · ${esc(due[0].due.toLowerCase())}` : 'All done for now'}</div></div>
     ${due.length ? `<span class="count-badge ${late.length ? 'late' : ''}">${due.length}</span>` : ''}${icon('chev')}</a>`;
 }
@@ -1018,7 +1019,7 @@ function viewChecks() {
     <div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">${esc([c.place, c.location].filter(Boolean).join(' · ') || c.orgName)}</div>
       <div class="meta">${c.outOfService ? '<b class="late">Out of service: don’t use it</b>' : c.done ? `${c.done.flags ? '⚠︎ Problem reported' : 'Checked'} by ${esc(c.done.by)}` : c.overdue ? `<b class="late">Overdue · ${esc(c.due.replace(' today', ''))}</b>` : `<b class="due">${esc(c.due)}</b> · ${c.questionCount} question${c.questionCount === 1 ? '' : 's'}`}</div></div>${icon('chev', 18)}</a></li>`;
   show(`
-    ${topbar(list.some((c) => c.kind === 'checklist') ? 'Checklists and checks' : 'Equipment checks')}
+    ${topbar(list.some((c) => c.kind === 'checklist') ? 'Checklists and inspections' : 'Equipment inspections')}
     ${queuedNote()}
     ${savedHere.length ? `<section class="glass card"><h2>Saved on your phone</h2><ul class="list">${savedHere.map((c) => `<li class="row check-row"><span class="check-thumb">${icon('clock', 20)}</span><div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">Done · waiting for signal to send</div></div></li>`).join('')}</ul></section>` : ''}
     <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone. Equipment inspections start by scanning the QR code on the equipment: tap + then Inspect equipment.</p>
@@ -1150,11 +1151,11 @@ function viewMyOrg() {
       ${upNext.length ? `<ul class="up-next">${upNext.map((x) => `<li><a class="un-row t-${x.tone}" href="${x.href}"><span class="un-ic">${icon(x.ic, 20)}</span><div class="grow"><div class="title">${esc(x.t)}</div><div class="meta">${esc(x.m)}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul>`
         : `<div class="all-done">${dot('ok')}<span>Nothing waiting. You’re up to date with ${esc(org.orgName)}.</span></div>`}
     </section>
-    ${[['Checklists', tiles.filter((c) => c.kind === 'checklist')], ['Equipment checks', tiles.filter((c) => c.kind !== 'checklist')]].filter(([, list]) => list.length).map(([title, list]) => `<section class="glass card"><div class="org-sect-h"><h2>${title}</h2><a class="more-link" href="#/checks">All ${icon('chev', 14)}</a></div>
+    ${[['Checklists', tiles.filter((c) => c.kind === 'checklist')], ['Equipment inspections', tiles.filter((c) => c.kind !== 'checklist')]].filter(([, list]) => list.length).map(([title, list]) => `<section class="glass card"><div class="org-sect-h"><h2>${title}</h2><a class="more-link" href="#/checks">All ${icon('chev', 14)}</a></div>
       <ul class="eq-list">${list.slice(0, 6).map((c) => { const [t, l] = checkState(c); return `<li><a class="eq-row t-${t} ${c.outOfService ? 'is-out' : ''}" href="#/check/${esc(c.id)}">
         <span class="eq-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon(c.kind === 'checklist' ? 'list' : 'clip', 24, 2)}</span>
-        <span class="grow eq-txt"><span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || (c.kind === 'checklist' ? `${c.questionCount} tasks` : 'Equipment check'))}</span>${pill(t, l)}</span>
-        ${['warn', 'bad'].includes(t) && !c.outOfService ? `<span class="eq-go">${c.kind === 'checklist' ? 'Start' : 'Check'}</span>` : icon('chev', 18)}</a></li>`; }).join('')}</ul></section>`).join('')}
+        <span class="grow eq-txt"><span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || (c.kind === 'checklist' ? `${c.questionCount} tasks` : 'Equipment inspection'))}</span>${pill(t, l)}</span>
+        ${['warn', 'bad'].includes(t) && !c.outOfService ? `<span class="eq-go">${c.kind === 'checklist' ? 'Start' : c.needsScan ? 'Scan' : 'Inspect'}</span>` : icon('chev', 18)}</a></li>`; }).join('')}</ul></section>`).join('')}
     ${docs.length ? (() => { const toRead = docsSorted.filter(docToRead);
       return `<section class="glass card"><div class="org-sect-h"><h2>Policies and documents</h2>${toRead.length ? `<span class="count-badge">${toRead.length}</span>` : ''}</div>
       ${toRead.length ? `<p class="meta" style="margin:-4px 0 6px">To read</p><ul class="list">${toRead.slice(0, 5).map((d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${docIcon(d)}<div class="grow"><div class="title">${esc(d.title)}</div>
@@ -1343,9 +1344,12 @@ async function viewCheck(id) {
   const qr = c.needsScan ? scannedToken(c.id) : null;
   if (c.needsScan && !qr) {
     return show(`${topbar(c.name, '#/checks')}
+      ${c.photoUrl ? `<div class="find-photo"><img src="${esc(c.photoUrl)}" alt="Photo of the ${esc(c.name)}"></div>` : ''}
+      <section class="glass card find-card"><h2 style="margin:0 0 10px">Where to find it</h2>
+        <div class="find-row">${icon('pin', 18)}<div><b>${esc([c.place, c.location].filter(Boolean).join(' · ') || c.orgName)}</b>${c.accessNote ? `<div class="meta" style="margin-top:4px">${esc(c.accessNote)}</div>` : ''}</div></div></section>
       <div class="glass card center scan-gate"><span class="scan-gate-ic">${icon('qr', 30, 2)}</span>
         <h2 style="margin:12px 0 6px">Scan to start</h2>
-        <p class="meta" style="margin:0 0 16px">Go to the ${esc(c.name)}${c.location ? ` (${esc(c.location)})` : ''} and scan its QR code with the SportsVIA scanner to start the inspection.</p>
+        <p class="meta" style="margin:0 0 16px">At the ${esc(c.name)}, scan its QR code with the SportsVIA scanner to start the inspection.</p>
         <a class="btn block" href="#/scan">${icon('qr', 18)} Scan the QR code</a></div>`);
   }
   const answers = {}, photos = {};

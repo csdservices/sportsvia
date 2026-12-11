@@ -920,3 +920,6 @@ body:has(.share-pop) .view { padding-bottom: 170px; }
 .scan-hint { text-align: center; margin: 0 0 12px; color: var(--muted, rgba(255,255,255,.75)); }
 .scan-gate-ic { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: rgba(200,245,90,.14); color: #c8f55a; }
 .scan-wrap[hidden] { display: none; }
+.find-photo { border-radius: 22px; overflow: hidden; margin-bottom: 12px; background: #000; aspect-ratio: 4 / 3; }
+.find-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.find-row { display: flex; gap: 10px; align-items: flex-start; } .find-row svg { flex-shrink: 0; margin-top: 2px; color: #c8f55a; }

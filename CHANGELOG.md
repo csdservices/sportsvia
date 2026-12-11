@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.53.0 — 2026-12-11
+- **Equipment grouped by site and location** on the portal Inspections page (site headings with counts, then each location).
+- **How to get to it**: equipment can have a short note (e.g. "Key on the front desk hook", migration 0043 `access_note`). Before scanning, staff see the equipment photo, the site and location, and that note under **Where to find it**.
+- **New QR stickers**: bold design with a SportsVIA header, a lime **SCAN TO INSPECT** band, a large black-on-white code in a lime frame, the equipment name, site and location, how often, and "Open SportsVIA → + → Inspect equipment". Large (86 mm) or Small (56 mm); colours print. "Print QR codes" is now **Print stickers**. (The old sticker told people to use their phone camera.)
+- Wording: **equipment inspections** everywhere (no more "equipment checks").
+
 ## 0.52.0 — 2026-12-11
 - **In-app equipment scanner**: + → **Inspect equipment** opens the camera in the passport and reads the equipment's QR code (the phone's built-in QR reader where there is one, otherwise SportsVIA's own reader, `public/qrscan.js`, no outside code). Works with no signal by matching the scan to checks saved on the phone.
 - **Equipment inspections need an in-app scan**: the inspection only opens after scanning, and the server only accepts it with the code read from the sticker (`qr`). Scanning with the phone's own camera opens a page that says to use the app's scanner. Checklists (opening, closing …) don't need a scan. Who can do each inspection is still whoever the organisation assigned.

@@ -174,7 +174,7 @@ export async function checksFor(db, personId, day = todayBrisbane(), now = brisb
   return mine.map((e) => {
     const d = done.find((x) => x.equipment_id === e.id && x.period === periodKey(e.frequency, day));
     const org = mems.find((m) => m.org_id === e.org_id);
-    return { id: e.id, kind: e.kind || 'equipment', orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null,
+    return { id: e.id, kind: e.kind || 'equipment', orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null, accessNote: e.access_note || null,
       frequency: e.frequency, dueTime: e.frequency === 'daily' ? e.due_time : null, due: checkDay(e, day) ? dueLabel(e.frequency, e.due_time) : 'Not needed today', overdue: isOverdue(e, d, now), dayOff: !checkDay(e, day),
       questionCount: (parseJSON(e.questions, []) || []).length, photoUrl: photoUrlMe(e), outOfService: outOfService(e),
       done: d ? { at: d.submitted_at, by: d.person_id === personId ? 'You' : personName(d), flags: d.flags } : null,
@@ -315,7 +315,7 @@ export async function orgInspectionsApi(ctx) {
       const openFlag = mine.find((i) => i.equipment_id === e.id && i.flags > 0 && !i.resolved_at);
       const existedLastPeriod = e.frequency === 'daily' ? brisbaneDay(e.created_at) <= prevKey : brisbaneDay(e.created_at) < periodStart(e.frequency, day);
       const status = e.out_of_service_at ? 'out' : openFlag ? 'problem' : isOverdue(e, cur, now) ? 'overdue' : cur ? 'done' : existedLastPeriod && !prev ? 'missed' : dayOff ? 'off' : 'due';
-      return { id: e.id, kind: e.kind || 'equipment', name: e.name, unitId: e.unit_id, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, frequency: e.frequency,
+      return { id: e.id, kind: e.kind || 'equipment', name: e.name, unitId: e.unit_id, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, accessNote: e.access_note || null, frequency: e.frequency,
         frequencyWord: freqWord(e), days: e.frequency === 'daily' && e.days ? [...e.days].map(Number) : null, dueTime: e.due_time, due: dueLabel(e.frequency, e.due_time), questions: parseJSON(e.questions, []) || [],
         positions: parseJSON(e.assign_positions, []) || [], people: parseJSON(e.assign_people, []) || [], photoUrl: photoUrlOrg(orgId, e), status, checked: !!cur,
         outOfService: outOfService(e), hasQr: !!e.qr_token,
@@ -341,6 +341,7 @@ export async function orgInspectionsApi(ctx) {
     const positions = (Array.isArray(b.positions) ? b.positions : []).map(String).slice(0, 50);
     const people = (Array.isArray(b.people) ? b.people : []).map(String).slice(0, 200);
     const location = String(b.location || '').trim().slice(0, 120) || null;
+    const accessNote = String(b.accessNote || '').trim().slice(0, 300) || null;
     const dueTime = b.frequency === 'daily' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.dueTime || '') ? b.dueTime : null;
     let days = null;
     if (b.frequency === 'daily' && Array.isArray(b.days)) {
@@ -351,14 +352,14 @@ export async function orgInspectionsApi(ctx) {
     const kind = b.kind === 'checklist' ? 'checklist' : 'equipment';
     if (b.id) {
       const e = await getEq(b.id);
-      await run(db, `UPDATE equipment SET name = ?, unit_id = ?, location = ?, frequency = ?, due_time = ?, days = ?, questions = ?, assign_positions = ?, assign_people = ?, updated_at = datetime('now') WHERE id = ?`,
-        name, unitId, location, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), e.id);
+      await run(db, `UPDATE equipment SET name = ?, unit_id = ?, location = ?, access_note = ?, frequency = ?, due_time = ?, days = ?, questions = ?, assign_positions = ?, assign_people = ?, updated_at = datetime('now') WHERE id = ?`,
+        name, unitId, location, accessNote, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), e.id);
       await audit(db, person.id, 'equipment_updated', 'equipment', e.id, { orgId, name });
       return json({ id: e.id });
     }
     const id = newId();
-    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, frequency, due_time, days, questions, assign_positions, assign_people, created_by, qr_token, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, orgId, unitId, name, location, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12), kind);
+    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, access_note, frequency, due_time, days, questions, assign_positions, assign_people, created_by, qr_token, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, orgId, unitId, name, location, accessNote, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12), kind);
     await audit(db, person.id, kind === 'checklist' ? 'checklist_added' : 'equipment_added', 'equipment', id, { orgId, name });
     return json({ id }, 201);
   }
@@ -414,21 +415,41 @@ export async function orgInspectionsApi(ctx) {
     for (const e of eqs) if (!e.qr_token && canManage) { e.qr_token = randomToken(12); await run(db, 'UPDATE equipment SET qr_token = ? WHERE id = ?', e.qr_token, e.id); }
     const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
     const h = escapeHtml, origin = url.origin;
-    const cards = eqs.filter((e) => e.qr_token).map((e) => `<div class="card"><div class="brand"><img src="/brand/orb.svg" alt=""><span>Sports<b>VIA</b></span><span class="o">· ${h(org.name)}</span></div>
-      ${qrSVG(`${origin}/#/q/${e.qr_token}`, { quiet: 1 })}<div class="name">${h(e.name)}</div>
-      <div class="meta">${h([e.unit_id ? unitPath(units, e.unit_id) : null, e.location, `${freqWord(e)} check${e.frequency === 'daily' && e.due_time ? ' by ' + timeWord(e.due_time) : ''}`].filter(Boolean).join(' · '))}</div>
-      <div class="how">Scan with your phone camera to do this check</div></div>`).join('');
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR codes · ${h(org.name)}</title><style>
-      @page { size: A4; margin: 12mm; } * { box-sizing: border-box; } body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0b1a10; background: #fff; }
-      .bar { position: sticky; top: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 18px; background: #0b1a10; color: #fff; font-size: 15px; }
-      .bar button { font: inherit; font-weight: 700; padding: 12px 22px; border-radius: 999px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78mm, 1fr)); gap: 8mm; padding: 8mm; }
-      .card { border: 2px solid #0b1a10; border-radius: 14px; padding: 6mm; text-align: center; break-inside: avoid; display: flex; flex-direction: column; align-items: center; min-height: 80mm; }
-      .card svg { width: 44mm; height: 44mm; } .name { font-weight: 800; font-size: 15pt; margin: 3mm 0 1mm; } .meta { font-size: 9pt; color: #4a5a50; } .how { margin-top: auto; padding-top: 3mm; font-size: 9pt; font-weight: 700; }
-      .brand { display: flex; gap: 5px; align-items: center; font-weight: 800; font-size: 9.5pt; margin-bottom: 2mm; } .brand img { width: 15px; height: 15px; } .brand b { color: #6aa416; } .brand .o { font-weight: 600; }
+    const small = url.searchParams.get('size') === 'small';
+    const orb = '<svg viewBox="0 0 24 24" width="100%" height="100%"><circle cx="12" cy="12" r="11" fill="#c8f55a"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#0b1a10" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const cards = eqs.filter((e) => e.qr_token).map((e) => {
+      const where = [e.unit_id ? unitPath(units, e.unit_id) : null, e.location].filter(Boolean).join(' · ');
+      const when = `${freqWord(e)}${e.frequency === 'daily' && e.due_time ? ' · by ' + timeWord(e.due_time) : ''}`;
+      return `<div class="st"><div class="st-top"><span class="st-orb">${orb}</span><span class="st-brand">Sports<b>VIA</b></span><span class="st-tag">${h(org.name)}</span></div>
+        <div class="st-scan">SCAN TO INSPECT</div>
+        <div class="st-qr">${qrSVG(`${origin}/#/q/${e.qr_token}`, { quiet: 1, dark: '#000000' })}</div>
+        <div class="st-name">${h(e.name)}</div>${where ? `<div class="st-where">${h(where)}</div>` : ''}
+        <div class="st-foot"><div class="st-how"><b>Scan in the SportsVIA app</b><span>Open SportsVIA → <b>+</b> → Inspect equipment</span></div><div class="st-when">${h(when)}</div></div></div>`; }).join('');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR stickers · ${h(org.name)}</title><style>
+      @page { size: A4; margin: 10mm; } * { box-sizing: border-box; } html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0b1a10; background: #e9eee9; }
+      .bar { position: sticky; top: 0; z-index: 2; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 18px; background: #0b1a10; color: #fff; font-size: 14px; }
+      .bar button, .bar a { font: inherit; font-weight: 700; padding: 10px 18px; border-radius: 999px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; text-decoration: none; }
+      .bar a.alt { background: rgba(255,255,255,.12); color: #fff; } .bar a.on { outline: 2px solid #c8f55a; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, ${small ? '56mm' : '86mm'}); gap: 6mm; padding: 8mm; justify-content: center; }
+      .st { width: ${small ? '56mm' : '86mm'}; border-radius: ${small ? '4mm' : '6mm'}; overflow: hidden; background: #fff; border: 0.6mm solid #0b1a10; break-inside: avoid; display: flex; flex-direction: column; align-items: center; text-align: center; position: relative; box-shadow: 0 2mm 6mm rgba(0,0,0,.12); }
+      .st-top { width: 100%; display: flex; align-items: center; gap: 1.6mm; padding: ${small ? '2mm 3mm' : '3mm 4mm'}; background: #0b1a10; color: #fff; }
+      .st-orb { width: ${small ? '4.5mm' : '6mm'}; height: ${small ? '4.5mm' : '6mm'}; flex-shrink: 0; }
+      .st-brand { font-weight: 800; font-size: ${small ? '9pt' : '12pt'}; letter-spacing: -.01em; } .st-brand b { color: #c8f55a; }
+      .st-tag { margin-left: auto; max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: ${small ? '5.5pt' : '7pt'}; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.7); }
+      .st-scan { width: 100%; background: #c8f55a; color: #0b1a10; font-weight: 900; letter-spacing: .14em; font-size: ${small ? '9pt' : '13pt'}; padding: ${small ? '1.6mm' : '2.4mm'} 0; }
+      .st-qr { margin: ${small ? '3mm' : '4.5mm'} 0 ${small ? '2mm' : '3mm'}; padding: ${small ? '1.5mm' : '2.5mm'}; border: ${small ? '1mm' : '1.4mm'} solid #c8f55a; border-radius: ${small ? '3mm' : '4mm'}; background: #fff; }
+      .st-qr svg { display: block; width: ${small ? '34mm' : '50mm'}; height: ${small ? '34mm' : '50mm'}; }
+      .st-name { font-weight: 900; font-size: ${small ? '11pt' : '16pt'}; line-height: 1.1; padding: 0 3mm; letter-spacing: -.01em; }
+      .st-where { font-size: ${small ? '7pt' : '9pt'}; font-weight: 600; color: #3b4a41; margin-top: 1mm; padding: 0 3mm; }
+      .st-foot { width: 100%; margin-top: ${small ? '2.5mm' : '4mm'}; display: flex; align-items: stretch; border-top: 0.4mm solid #0b1a10; }
+      .st-how { flex: 1; text-align: left; padding: ${small ? '1.6mm 2.5mm' : '2.4mm 3.5mm'}; display: flex; flex-direction: column; gap: .4mm; font-size: ${small ? '6pt' : '7.5pt'}; } .st-how b { font-weight: 800; }
+      .st-when { display: flex; align-items: center; padding: 0 ${small ? '2.5mm' : '3.5mm'}; background: #0b1a10; color: #c8f55a; font-weight: 800; font-size: ${small ? '6.5pt' : '8pt'}; text-transform: capitalize; }
       .empty { padding: 30px; font-size: 16px; }
-      @media print { .bar { display: none; } .grid { grid-template-columns: 1fr 1fr; padding: 0; } }</style></head><body>
-      <div class="bar"><span>${eqs.length} QR code${eqs.length === 1 ? '' : 's'}. Print, cut out and stick each one on (or beside) its equipment.</span><span style="flex:1"></span><button onclick="print()">Print</button></div>
+      @media print { body { background: #fff; } .bar { display: none; } .grid { padding: 0; } .st { box-shadow: none; } }</style></head><body>
+      <div class="bar"><span>${eqs.length} sticker${eqs.length === 1 ? '' : 's'}. Print on sticker paper (or print and laminate), cut out, and stick each one on its equipment.</span><span style="flex:1"></span>
+        <a class="alt ${small ? '' : 'on'}" href="?${new URLSearchParams({ ...(want.length ? { ids: want.join(',') } : {}) })}">Large</a><a class="alt ${small ? 'on' : ''}" href="?${new URLSearchParams({ ...(want.length ? { ids: want.join(',') } : {}), size: 'small' })}">Small</a>
+        <button onclick="print()">Print</button></div>
       ${cards ? `<div class="grid">${cards}</div>` : '<p class="empty">No QR codes yet. An admin needs to open this page once to create them.</p>'}</body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' } });
   }
@@ -539,7 +560,7 @@ export async function runInspectionJobs(env, now = new Date()) {
     const due = (await checksFor(db, person_id, day)).filter((c) => !c.done && !c.outOfService && starts.includes(c.frequency));
     if (!due.length) continue;
     rows.push({ personId: person_id, kind: 'check_due', audience: 'staff', tone: 'info', link: '/#/checks',
-      title: due.length === 1 ? `Equipment check due: ${due[0].name}` : `${due.length} equipment checks due`,
+      title: due.length === 1 ? `Equipment inspection due: ${due[0].name}` : `${due.length} equipment inspections due`,
       body: due.slice(0, 3).map((c) => `${c.name} (${c.due.toLowerCase()})`).join(' · ') + (due.length > 3 ? ` and ${due.length - 3} more` : '') });
   }
   await notify(db, rows);
