@@ -14,7 +14,7 @@ import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED
 import { ensureMigrated } from './migrate.js';
 import { VERSION, APP_NAME, DATA_NOTICE_VERSION } from './version.js';
 import { renderVerifyPage } from './verify-page.js';
-import { notify, listNotifications, markRead } from './notify.js';
+import { notify, listNotifications, markRead, deleteNotifications } from './notify.js';
 import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
 import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runInspectionTimers } from './inspections.js';
@@ -207,6 +207,8 @@ async function api(request, env, url) {
   // The bell (passport side). Organisation-portal notifications are under /org/:id/inbox
   if (p === '/notifications' && m === 'GET') return json(await listNotifications(db, person.id));
   if (p === '/notifications/read' && m === 'POST') { await markRead(db, person.id); return json({ ok: true }); }
+  if (p === '/notifications' && m === 'DELETE') { await deleteNotifications(db, person.id); return json({ ok: true }); }
+  if (p.startsWith('/notifications/') && m === 'DELETE') { await deleteNotifications(db, person.id, decodeURIComponent(p.slice(15))); return json({ ok: true }); }
 
   // ---- two-step sign-in (SportsVIA admins) ----
   if (p.startsWith('/two-step/') && m === 'POST') {

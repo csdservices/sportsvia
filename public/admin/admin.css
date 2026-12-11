@@ -430,3 +430,54 @@ form.stack > p { text-align: left; }
 .ci-d.typed.lock { color: #0b1a10; background: #c8f55a; border-color: #c8f55a; box-shadow: 0 0 22px rgba(200,245,90,.6); }
 .ci-x { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #ff8a8a, #d42f2f 70%); filter: drop-shadow(0 0 24px rgba(255,80,80,.6)) !important; animation: none !important; }
 .cc-auth { display: flex; align-items: center; gap: 4px; margin-top: 2px; opacity: .8; }
+
+/* ---- v0.51.7 Authorisation screen: professional operations-console look ---- */
+.cc-intro { background: #070b09 !important; color: #e8efe9; font-family: inherit; }
+.cc-intro .ci-scan, .cc-intro .ci-blink { display: none; }
+.cc-intro .ci-grid { inset: 0; transform: none; animation: none; background-size: 32px 32px;
+  background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+  mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%); }
+.ci-panel { position: relative; width: min(440px, calc(100vw - 32px)); border: 1px solid rgba(255,255,255,.09); border-radius: 18px; background: linear-gradient(180deg, #0f1612, #0b110e); box-shadow: 0 30px 80px rgba(0,0,0,.55); overflow: hidden; }
+.ci-panel::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, #c8f55a, transparent); opacity: .7; }
+.cc-intro .ci-top { position: static; display: flex; align-items: center; gap: 10px; justify-content: flex-start; padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 13px; letter-spacing: 0; color: #e8efe9; }
+.cc-intro .ci-top b { display: block; font-size: 14px; } .cc-intro .ci-top span { color: rgba(232,239,233,.55); font-size: 12px; }
+.cc-intro .ci-top .ci-orb { width: 28px; height: 28px; filter: none; animation: none; }
+.ci-secure { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px !important; letter-spacing: .14em; text-transform: uppercase; color: rgba(200,245,90,.75) !important; }
+.cc-intro .ci-core { padding: 28px 24px 22px; gap: 0; }
+.cc-intro .ci-label { font-size: 20px; font-weight: 800; letter-spacing: -.01em; color: #fff; }
+.ci-sub { margin: 6px 0 22px; font-size: 13px; color: rgba(232,239,233,.6); text-align: center; }
+.cc-intro .ci-digits { gap: 8px; }
+.cc-intro .ci-d { width: 50px; height: 60px; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 600; color: #fff; background: #0a0f0c; border: 1px solid rgba(255,255,255,.14); box-shadow: none; transform: none; }
+.cc-intro .ci-d.typed { color: #fff; background: #111a14; border-color: rgba(200,245,90,.45); }
+.cc-intro .ci-d.cur { border-color: #c8f55a; box-shadow: 0 0 0 3px rgba(200,245,90,.15); animation: none; }
+.cc-intro .ci-d.lock, .cc-intro .ci-d.typed.lock { color: #0b1a10; background: #c8f55a; border-color: #c8f55a; box-shadow: none; transform: none; }
+.cc-intro .ci-d.deny { color: #fff; background: #3a1414; border-color: #e5484d; box-shadow: none; }
+.cc-intro .ci-status { display: flex; align-items: center; gap: 8px; margin-top: 18px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: rgba(232,239,233,.6); min-height: 16px; }
+.ci-led { width: 7px; height: 7px; border-radius: 50%; background: #6b7a70; }
+.cc-intro.ci-wait .ci-led { background: #c8f55a; animation: ci-led 1.4s ease-in-out infinite; }
+@keyframes ci-led { 50% { opacity: .3; } }
+.cc-intro.ci-ok .ci-led { background: #c8f55a; } .cc-intro.ci-no .ci-led { background: #e5484d; }
+.cc-intro .ci-dots { display: none; }
+.cc-intro.ci-ok .ci-st { color: #c8f55a; text-shadow: none; } .cc-intro.ci-no .ci-st { color: #ff9592; text-shadow: none; font-weight: 400; }
+.cc-intro .ci-bar { width: 100%; height: 2px; margin-top: 16px; background: rgba(255,255,255,.06); }
+.cc-intro .ci-bar i { box-shadow: none; }
+.cc-intro.ci-no .ci-bar i { background: #e5484d; box-shadow: none; }
+.cc-intro .ci-extra { margin-top: 16px; min-height: 0; }
+.cc-intro .ci-link { font-family: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; color: rgba(232,239,233,.65); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255,255,255,.2); }
+.cc-intro .ci-link:hover { color: #fff; }
+.cc-intro .ci-recin { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; background: #0a0f0c; border-color: rgba(255,255,255,.18); }
+.cc-intro .ci-foot { position: static; display: flex; justify-content: space-between; gap: 10px; padding: 12px 20px; border-top: 1px solid rgba(255,255,255,.07); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: rgba(232,239,233,.4); }
+/* Denied: the panel turns, not the whole room */
+.cc-intro.ci-no { background: #070b09 !important; }
+.cc-intro.ci-no .ci-grid { background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px); }
+.cc-intro.ci-no .ci-panel { border-color: rgba(229,72,77,.45); }
+.cc-intro.ci-no .ci-panel::before { background: linear-gradient(90deg, transparent, #e5484d, transparent); }
+.cc-intro.ci-no .ci-label { color: #ff9592; }
+.cc-intro.ci-no .ci-top, .cc-intro.ci-no .ci-foot { color: inherit; }
+.cc-intro.ci-no .ci-top .ci-orb { filter: none; }
+.cc-intro.ci-ok .ci-panel { border-color: rgba(200,245,90,.4); }
+.cc-intro.ci-ok .ci-digits { animation: none; }
+.cc-intro.ci-no .ci-digits { animation: ci-shake .4s ease-in-out; }
+@media (max-width: 420px) { .cc-intro .ci-d { width: 42px; height: 54px; font-size: 24px; } .cc-intro .ci-digits { gap: 6px; } .ci-secure { display: none !important; } }
+.cc-intro.ci-no { color: #e8efe9 !important; }
+.cc-intro.ci-no .ci-top b { color: #fff; } .cc-intro.ci-no .ci-foot { color: rgba(232,239,233,.4) !important; }

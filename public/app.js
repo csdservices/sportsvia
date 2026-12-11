@@ -1429,15 +1429,19 @@ function viewId() {
   bindInstallCard();
 }
 let idUrl = null;
+// The code is drawn as an image (black on white) so a phone's forced dark mode can't recolour it;
+// the moving colours sit in the frame around it.
+const qrImg = (url, quiet) => `<img class="qr-img" alt="QR code" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSVG(url, { quiet, dark: '#000000' }))}">`;
 function openBigQr() {
   if (!idUrl) return;
   const o = overallInfo(me);
   const wrap = document.createElement('div');
   wrap.className = 'bigqr'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'QR code');
-  wrap.innerHTML = `<div class="bigqr-name">${esc(me.person.givenName)} ${esc(me.person.familyName)}</div>
+  wrap.innerHTML = `<div class="bigqr-brand"><img src="/brand/orb.svg" alt=""><span>Sports<b>VIA</b></span><small>Digital ID</small></div>
+    <div class="bigqr-name">${esc(me.person.givenName)} ${esc(me.person.familyName)}</div>
     <div class="bigqr-status ${o.tone}">${icon(o.icon, 18, 3)} ${esc(o.word)}</div>
-    <div id="bigqr-code" class="live">${qrSVG(idUrl, { quiet: 3, animated: MOTION })}</div>
-    <div class="bigqr-hint">The moving colours show this is a live code, not a screenshot.<br>Turn your screen brightness up. Tap anywhere to close.</div>`;
+    <div id="bigqr-code" class="live">${qrImg(idUrl, 3)}</div>
+    <div class="bigqr-hint">The moving colours around the code show it’s live, not a screenshot.<br>Turn your screen brightness up. Tap anywhere to close.</div>`;
   wrap.onclick = () => wrap.remove();
   document.body.appendChild(wrap);
 }
@@ -1447,12 +1451,12 @@ async function loadIdCode() {
   if (!box) return;
   try {
     const d = await api('/id/code');
-    box.innerHTML = qrSVG(d.url, { animated: MOTION });
+    box.innerHTML = qrImg(d.url, 2);
     box.classList.add('live');
     box.onclick = () => openBigQr();
     idUrl = d.url;
     const big = document.getElementById('bigqr-code');
-    if (big) big.innerHTML = qrSVG(d.url, { quiet: 3, animated: MOTION });
+    if (big) big.innerHTML = qrImg(d.url, 3);
     let left = Math.ceil(d.expiresInMs / 1000);
     const cd = document.getElementById('countdown');
     const tick = () => {
@@ -2099,10 +2103,30 @@ async function viewNotifications() {
   const n = await api('/notifications');
   show(`
     ${topbar('Notifications', '#/')}
-    ${n.items.length ? `<section class="glass card"><ul class="list notes">${n.items.map((x) => `<li><a class="row note ${x.read ? '' : 'unread'}" href="${esc(x.link || '#/')}">
-      ${dot(x.tone || 'info')}<div class="grow"><div class="title">${esc(x.title)}</div>${x.body ? `<div class="meta">${esc(x.body)}</div>` : ''}<div class="meta when">${esc(ago(x.at))}</div></div></a></li>`).join('')}</ul></section>`
+    ${n.items.length ? `<div class="notes-head"><span class="small muted">${n.items.length} notification${n.items.length === 1 ? '' : 's'}</span><button type="button" class="btn ghost" id="noteclear" style="min-height:36px;padding:6px 14px;font-size:13px">Clear all</button></div>
+      <section class="glass card"><ul class="list notes">${n.items.map((x) => `<li class="note-li" data-n="${esc(x.id)}"><a class="row note ${x.read ? '' : 'unread'}" href="${esc(x.link || '#/')}">
+      ${dot(x.tone || 'info')}<div class="grow"><div class="title">${esc(x.title)}</div>${x.body ? `<div class="meta">${esc(x.body)}</div>` : ''}<div class="meta when">${esc(ago(x.at))}</div></div></a>
+      <button type="button" class="note-del" aria-label="Delete this notification">${icon('x', 16, 2.4)}</button></li>`).join('')}</ul></section>`
       : '<div class="glass card"><p class="muted" style="margin:0">Nothing yet. Reminders, approvals and messages from your organisations will show here.</p></div>'}`);
+  for (const b of document.querySelectorAll('.note-del')) b.onclick = async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const li = b.closest('.note-li'); li.classList.add('going');
+    try { await api(`/notifications/${encodeURIComponent(li.dataset.n)}`, { method: 'DELETE' }); setTimeout(() => { li.remove(); if (!document.querySelector('.note-li')) viewNotifications(); }, 200); }
+    catch (x) { li.classList.remove('going'); toast(x.message, 'bad'); }
+  };
+  const clr = document.getElementById('noteclear');
+  if (clr) clr.onclick = async () => {
+    if (!confirmTwice(clr, 'Tap again to delete all')) return;
+    try { await api('/notifications', { method: 'DELETE' }); me.unread = 0; toast('Notifications cleared', 'ok'); viewNotifications(); } catch (x) { toast(x.message, 'bad'); }
+  };
   if (n.unread) { await api('/notifications/read', { method: 'POST', body: '{}' }); me.unread = 0; }
+}
+// Second tap confirms (no browser dialogs)
+function confirmTwice(btn, label) {
+  if (btn.dataset.armed) return true;
+  const old = btn.textContent; btn.dataset.armed = '1'; btn.textContent = label; btn.classList.add('danger');
+  setTimeout(() => { delete btn.dataset.armed; btn.textContent = old; btn.classList.remove('danger'); }, 3000);
+  return false;
 }
 
 // ------------------------------------------------------------ two-step sign-in (SportsVIA admins)

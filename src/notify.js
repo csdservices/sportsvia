@@ -40,3 +40,8 @@ export async function listNotifications(db, personId, { audience, orgId } = {}) 
 export const markRead = (db, personId, { audience, orgId } = {}) => run(db,
   `UPDATE notifications SET read_at = datetime('now') WHERE person_id = ? AND read_at IS NULL AND ${audience === 'org' ? "audience = 'org' AND org_id = ?" : "audience IN ('staff','sportsvia')"}`,
   personId, ...(audience === 'org' ? [orgId] : []));
+
+// A person removes notifications from their own list (one, or all of them)
+export const deleteNotifications = (db, personId, id) => id
+  ? run(db, "DELETE FROM notifications WHERE id = ? AND person_id = ? AND audience IN ('staff','sportsvia')", id, personId)
+  : run(db, "DELETE FROM notifications WHERE person_id = ? AND audience IN ('staff','sportsvia')", personId);

@@ -1044,6 +1044,12 @@ test('Role check: an organisation scanning a Digital ID sees compliance for its 
   assert.equal((await get('/api/me', cara)).unread, 4);
   await post('/api/notifications/read', cara, {});
   assert.equal((await get('/api/notifications', cara)).unread, 0);
+  // People can delete one notification, or clear them all
+  const firstId = (await get('/api/notifications', cara)).items[0].id;
+  assert.equal((await call(`/api/notifications/${firstId}`, { cookie: cara, method: 'DELETE' })).status, 200);
+  assert.equal((await get('/api/notifications', cara)).items.length, 3);
+  assert.equal((await call('/api/notifications', { cookie: cara, method: 'DELETE' })).status, 200);
+  assert.equal((await get('/api/notifications', cara)).items.length, 0);
   assert.match(await (await call('/v/' + code, { cookie: owner })).text(), /COMPLIANT/);
 });
 

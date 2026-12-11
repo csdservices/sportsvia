@@ -109,14 +109,18 @@ const intro = (() => {
   function build() {
   w = document.createElement('div');
   w.className = 'cc-intro'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', 'Control Centre sign-in');
-  w.innerHTML = `<div class="ci-grid"></div><div class="ci-scan"></div>
-    <div class="ci-top"><span>SPORTSVIA</span><span>// CONTROL CENTRE</span><span class="ci-blink">● SECURE LINK</span></div>
-    <div class="ci-core"><img src="/brand/orb.svg" alt="" class="ci-orb">
-      <div class="ci-label">ENTER AUTHORISATION CODE</div>
-      <div class="ci-digits">${'<span class="ci-d">·</span>'.repeat(6)}</div>
-      <div class="ci-status"><span class="ci-st">ESTABLISHING LINK</span><span class="ci-dots"></span></div>
-      <div class="ci-bar"><i></i></div><div class="ci-extra"></div></div>
-    <div class="ci-foot">${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false })} AEST · NODE SYD-01</div>`;
+  w.innerHTML = `<div class="ci-grid"></div>
+    <div class="ci-panel">
+      <div class="ci-top"><img src="/brand/orb.svg" alt="" class="ci-orb"><div><b>SportsVIA</b><span>Control Centre</span></div><span class="ci-secure">${svg('lock', 12, 2.4)} Secure sign-in</span></div>
+      <div class="ci-core">
+        <div class="ci-label">Authorisation required</div>
+        <p class="ci-sub">Enter the 6-digit code from your authenticator app.</p>
+        <div class="ci-digits">${'<span class="ci-d"></span>'.repeat(6)}</div>
+        <div class="ci-status"><i class="ci-led"></i><span class="ci-st">Connecting</span></div>
+        <div class="ci-bar"><i></i></div><div class="ci-extra"></div>
+      </div>
+      <div class="ci-foot"><span>${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false, dateStyle: 'medium', timeStyle: 'short' })} AEST</span><span>Re-authorise every 2 hours</span></div>
+    </div>`;
   document.body.appendChild(w);
   ds = [...w.querySelectorAll('.ci-d')]; st = w.querySelector('.ci-st');
   }
@@ -127,8 +131,8 @@ const intro = (() => {
   function gate() {
     build();
     return new Promise((resolve) => {
-      w.classList.add('ci-gate'); status('AWAITING OPERATOR CODE', 'ci-wait');
-      w.querySelector('.ci-label').textContent = 'ENTER YOUR 6-DIGIT CODE';
+      w.classList.add('ci-gate'); status('Awaiting code', 'ci-wait');
+      
       w.querySelector('.ci-extra').innerHTML = `<input class="ci-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Code from your authenticator app" autofocus>
         <div class="ci-links"><button type="button" class="ci-link" id="cirec">Use a recovery code</button><a class="ci-link" href="/">Back to passport</a></div>
         <form class="ci-rec" hidden><input class="ci-recin" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="Recovery code" aria-label="Recovery code"><button class="ci-go">Unlock</button></form>`;
@@ -142,7 +146,7 @@ const intro = (() => {
       rec.onsubmit = (e) => { e.preventDefault(); const v = w.querySelector('.ci-recin').value.trim(); if (v) submit(v, true); };
       async function submit(code, recovery) {
         if (busy) return; busy = true; paint(); inp.blur();
-        status('VERIFYING', 'ci-wait');
+        status('Verifying', 'ci-wait');
         if (!recovery) ds.forEach((d, i) => { const spin = setInterval(() => { d.textContent = Math.floor(Math.random() * 10); }, 40); timers.push(spin); timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; }, 120 + i * 70)); });
         const wait = new Promise((r) => setTimeout(r, recovery ? 300 : 650));
         let ok = false, msg = '', left = null;
@@ -154,14 +158,14 @@ const intro = (() => {
         if (ok) {
           ds.forEach((d) => d.classList.add('lock'));
           w.querySelector('.ci-extra').innerHTML = '';
-          status(left != null ? `ACCESS GRANTED · ${left} RECOVERY CODES LEFT` : 'ACCESS GRANTED', 'ci-ok');
+          w.querySelector('.ci-label').textContent = 'Authorised'; w.querySelector('.ci-sub').textContent = 'Opening the Control Centre…';
+          status(left != null ? `Access granted · ${left} recovery codes left` : 'Access granted', 'ci-ok');
           setTimeout(() => resolve(close), 650);
         } else {
           ds.forEach((d) => d.classList.add('deny'));
-          w.querySelector('.ci-orb').outerHTML = '<span class="ci-orb ci-x"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></span>';
-          w.querySelector('.ci-label').textContent = /too many/i.test(msg) ? 'TOO MANY TRIES · WAIT 15 MINUTES' : 'CODE NOT RECOGNISED';
-          status('ACCESS DENIED', 'ci-no');
-          w.querySelector('.ci-extra').innerHTML = '<div class="ci-back">RETURNING TO PASSPORT</div>';
+          w.querySelector('.ci-label').textContent = 'Access denied'; w.querySelector('.ci-sub').textContent = /too many/i.test(msg) ? 'Too many tries. Wait 15 minutes before trying again.' : 'That code wasn’t recognised.';
+          status('Returning to passport', 'ci-no');
+          w.querySelector('.ci-extra').innerHTML = '';
           setTimeout(() => { location.href = '/'; }, 2000);
         }
       }

@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.7 — 2026-12-11
+- **Digital ID QR code**: black on a white background (drawn as an image, so a phone's dark mode can't recolour it), with the moving colours in the frame around it. Full-screen view has the SportsVIA logo and a dark background.
+- **Delete notifications**: an × on each notification, plus **Clear all** (tap twice to confirm).
+- **Control Centre authorisation screen** redesigned: a calm, professional sign-in panel (still dark, monospace details, granted in lime, denied in red) instead of the movie-style screen.
+
 ## 0.51.6 — 2026-12-11
 - Control Centre two-step code is now asked again **every 2 hours** (was 12).
 
