@@ -102,6 +102,36 @@ const REVIEW_REPLIES = [
 let me = null;
 let data = { queue: null, notices: null, requests: null, orgs: null };
 let current = null; // record id open in the queue
+// Opening sequence: a code is entered digit by digit, then "Access granted". Once per session; tap or any key skips it.
+(function intro() {
+  let seen = false; try { seen = sessionStorage.getItem('sv-cc-intro') === '1'; } catch {}
+  if (seen || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  try { sessionStorage.setItem('sv-cc-intro', '1'); } catch {}
+  const code = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
+  const w = document.createElement('div');
+  w.className = 'cc-intro'; w.setAttribute('aria-hidden', 'true');
+  w.innerHTML = `<div class="ci-grid"></div><div class="ci-scan"></div>
+    <div class="ci-top"><span>SPORTSVIA</span><span>// CONTROL CENTRE</span><span class="ci-blink">● SECURE LINK</span></div>
+    <div class="ci-core"><img src="/brand/orb.svg" alt="" class="ci-orb">
+      <div class="ci-label">ENTER AUTHORISATION CODE</div>
+      <div class="ci-digits">${code.map(() => '<span class="ci-d">0</span>').join('')}</div>
+      <div class="ci-status"><span class="ci-st">VERIFYING OPERATOR</span><span class="ci-dots"></span></div>
+      <div class="ci-bar"><i></i></div></div>
+    <div class="ci-foot">${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false })} AEST · NODE SYD-01 · TAP TO SKIP</div>`;
+  document.body.appendChild(w);
+  const ds = [...w.querySelectorAll('.ci-d')], timers = [];
+  const done = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); w.classList.add('ci-out'); setTimeout(() => w.remove(), 520); document.removeEventListener('keydown', done); };
+  w.addEventListener('click', done); document.addEventListener('keydown', done, { once: true });
+  // Each digit spins, then locks in turn
+  ds.forEach((d, i) => {
+    const spin = setInterval(() => { d.textContent = Math.floor(Math.random() * 10); }, 45);
+    timers.push(spin);
+    timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; d.classList.add('lock'); }, 450 + i * 190));
+  });
+  const lockAt = 450 + ds.length * 190;
+  timers.push(setTimeout(() => { w.querySelector('.ci-st').textContent = 'ACCESS GRANTED'; w.classList.add('ci-ok'); }, lockAt + 150));
+  timers.push(setTimeout(done, lockAt + 1050));
+})();
 start();
 async function start() {
   try { me = await api('/me'); } catch { return; }
@@ -175,6 +205,15 @@ function openMore(active, n) {
 }
 function shell(content, active) {
   const n = { queue: data.queue?.length, notices: data.notices?.filter((x) => x.open).length, requests: data.requests?.filter((x) => x.status === 'open').length };
+  // Already showing the Control Centre: keep the menu exactly where it is (no rebuild, no jump), just swap the page
+  const side = root.querySelector('aside.side'), mainEl = root.querySelector('main.content');
+  if (side && mainEl && !content.includes('class="spinner"')) {
+    side.querySelectorAll('a.nav').forEach((a) => { const id = a.getAttribute('href').slice(2); a.classList.toggle('on', id === active);
+      const b = a.querySelector('.badge-n'); if (n[id]) { if (b) b.textContent = n[id]; else a.insertAdjacentHTML('beforeend', `<span class="badge-n">${n[id]}</span>`); } else b?.remove(); });
+    root.querySelectorAll('.cc-tabbar a').forEach((a) => { const id = a.dataset.bar; a.classList.toggle('on', id === active || (id === 'more' && !PHONE_BAR.some((x) => x[0] === active))); });
+    mainEl.innerHTML = content;
+    return;
+  }
   root.innerHTML = `
     <aside class="glass side" aria-label="Admin menu">
       <div class="brand org-brand"><img src="/brand/orb.svg" alt="" class="cc-orb"><div class="grow"><div class="org-name">Control Centre</div><div class="meta">SportsVIA staff only</div></div>
@@ -273,7 +312,8 @@ function drawQueue(openId) {
 function openRecord(id) {
   history.replaceState(null, '', `#/queue?r=${encodeURIComponent(id)}`);
   drawQueue(id);
-  if (!window.matchMedia('(min-width: 1100px)').matches) window.scrollTo(0, 0);
+  // New page starts at its top; the side menu (sticky) stays exactly where it was
+  if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 // The review: the document beside what was entered and what was read from it
@@ -654,11 +694,7 @@ async function drawToday() {
         </div>
       </section>
     </div>
-    <section class="glass panel cc-card">
-      <h2 class="cc-h">Recent activity</h2>
-      ${grouped.length ? `<ul class="cc-feed">${grouped.slice(0, 8).map((a) => `<li><span class="cc-dot"></span><div class="grow"><div><b>${esc(a.by || 'SportsVIA')}</b> ${esc(actionWord(a.action))}${a.detail?.decision ? ` · ${esc(a.detail.decision)}` : ''}${a.times > 1 ? ` <span class="cc-times">×${a.times}</span>` : ''}</div>
-        <div class="cc-sub">${ago(a.at) === '0 min' ? 'Just now' : esc(ago(a.at)) + ' ago'}</div></div></li>`).join('')}</ul>` : '<p class="muted small">Nothing yet.</p>'}
-    </section>`;
+    <a class="glass panel cc-card cc-linkcard" href="#/activity">${svg('list', 18, 2.2)}<span class="grow"><b>Recent activity</b><span class="cc-sub">Everything that’s happened, searchable</span></span><span class="cc-go">›</span></a>`;
   main().querySelectorAll('[data-tdone]').forEach((c) => c.onchange = async () => { await api(`/admin/notes/${c.dataset.tdone}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) }); c.closest('li').classList.toggle('done', c.checked); flash(c.checked ? 'Done' : 'Not done'); });
 }
 
@@ -863,16 +899,27 @@ function invoiceForm({ orgs, biz, orgId = null }) {
 async function drawAnnouncements() {
   const list = await api('/admin/announcements');
   main().innerHTML += `<div class="cc-head"><div class="cc-kicker">Tell everyone something at once</div><h1>Announcements</h1></div>
-    <section class="glass panel cc-card"><h2 class="cc-h">New announcement</h2>
-      <form id="annf" class="stack">
-        <label class="field">Who it’s for<select name="audience"><option value="admins">Organisation owners and admins (in their portal)</option><option value="everyone">Everyone with a passport (in their app)</option></select></label>
-        <label class="field">Title<input name="title" maxlength="120" required placeholder="e.g. New: checklists for opening and closing"></label>
-        <label class="field">Message<textarea name="body" rows="4" maxlength="1000" placeholder="A few short sentences."></textarea></label>
-        <label class="field">Link (optional)<input name="link" placeholder="/org/#/inspections"></label>
-        <button class="btn">Send announcement</button></form>
-      <p class="small muted">It appears under the bell, straight away. It isn’t emailed.</p></section>
-    <h2 class="sect">Sent</h2><section class="glass panel">${list.length ? `<ul class="cc-feed">${list.map((a) => `<li><span class="cc-dot"></span><div class="grow"><div><b>${esc(a.title)}</b> <span class="cc-times">${a.audience === 'everyone' ? 'Everyone' : 'Admins'} · ${a.sent_to}</span></div>${a.body ? `<div class="small muted">${esc(a.body)}</div>` : ''}<div class="cc-sub">${esc(ago(a.created_at))} ago</div></div></li>`).join('')}</ul>` : '<p class="small muted">Nothing sent yet.</p>'}</section>`;
-  document.getElementById('annf').onsubmit = async (e) => { e.preventDefault(); const f = e.target;
+    <div class="ann-grid">
+      <section class="glass panel cc-card"><h2 class="cc-h">New announcement</h2>
+        <form id="annf" class="stack">
+          <div class="field"><span>Who it’s for</span><div class="seg2" role="radiogroup">
+            <label><input type="radio" name="audience" value="admins" checked><span><b>Organisation admins</b><small>Owners and admins, in their portal</small></span></label>
+            <label><input type="radio" name="audience" value="everyone"><span><b>Everyone</b><small>Every passport holder, in their app</small></span></label></div></div>
+          <label class="field">Title<input name="title" maxlength="120" required placeholder="e.g. New: checklists for opening and closing"></label>
+          <label class="field">Message<textarea name="body" rows="5" maxlength="1000" placeholder="A few short sentences."></textarea><small class="muted" id="annlen">0 / 1000</small></label>
+          <label class="field">Link (optional)<input name="link" placeholder="e.g. /org/#/inspections"><small class="muted">Where tapping it goes. Leave empty for none.</small></label>
+          <button class="btn block">Send announcement</button>
+          <p class="small muted" style="margin:0">It appears under the bell straight away. It isn’t emailed.</p></form></section>
+      <div class="ann-side">
+        <section class="glass panel cc-card"><h2 class="cc-h">How it will look</h2>
+          <div class="ann-prev"><span class="ann-bell">${svg('mega', 18, 2.2)}</span><div class="grow"><b id="pvt">Your title</b><div class="small muted" id="pvb">Your message</div><div class="cc-sub" id="pva">To organisation admins · just now</div></div></div></section>
+        <section class="glass panel cc-card"><h2 class="cc-h">Sent</h2>${list.length ? `<ul class="cc-feed">${list.map((a) => `<li><span class="cc-dot"></span><div class="grow"><div><b>${esc(a.title)}</b> <span class="cc-times">${a.audience === 'everyone' ? 'Everyone' : 'Admins'} · ${a.sent_to} people</span></div>${a.body ? `<div class="small muted">${esc(a.body)}</div>` : ''}<div class="cc-sub">${esc(ago(a.created_at))} ago</div></div></li>`).join('')}</ul>` : '<p class="small muted">Nothing sent yet.</p>'}</section>
+      </div></div>`;
+  const f = document.getElementById('annf');
+  const prev = () => { document.getElementById('pvt').textContent = f.title.value || 'Your title'; document.getElementById('pvb').textContent = f.body.value || 'Your message';
+    document.getElementById('pva').textContent = `To ${f.audience.value === 'everyone' ? 'everyone with a passport' : 'organisation admins'} · just now`; document.getElementById('annlen').textContent = `${f.body.value.length} / 1000`; };
+  f.oninput = prev; f.onchange = prev;
+  f.onsubmit = async (e) => { e.preventDefault();
     if (!(await confirmBox('Send this announcement?', f.audience.value === 'everyone' ? 'Everyone with a SportsVIA Passport will see it.' : 'Every organisation’s owners and admins will see it.', 'Send', false))) return;
     try { const r = await api('/admin/announcements', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(f))) }); flash(`Sent to ${r.sentTo} people`); render(); } catch (err) { flash(err.message, 'bad'); } };
 }

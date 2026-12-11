@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.2 — 2026-12-11
+- Control Centre **opening sequence**: an authorisation code is entered digit by digit over a moving grid, then "Access granted". Once per session; tap or any key skips it; off for people who prefer reduced motion.
+- **Side menu no longer jumps**: moving between pages keeps the menu exactly where it was and only swaps the page.
+- **Light mode**: deeper greens for the selected menu item, pills and links, so they read clearly on white.
+- **Announcements** redesigned: full-width form, choose the audience with two clear options, a live **How it will look** preview and the sent list beside it on a computer. Fixed Control Centre forms being squeezed to the right.
+- **Today**: recent activity moved off the page (a link to the Activity log instead).
+
 ## 0.51.1 — 2026-12-11
 - Passport: the "Share your passport with your workplace" card is now a **small pop-up above the bottom bar**, shown only while someone isn't linked to an organisation. Tap it for how it works, **Share** to send the link, or × to hide it for a week. The automatic one-time sheet is gone.
 
