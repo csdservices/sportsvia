@@ -63,7 +63,7 @@ export async function teamApi(request, env, person, p) {
   const ownerCount = async () => (await first(db, "SELECT count(*) AS n FROM people WHERE is_platform_admin = 1 AND COALESCE(platform_role, 'owner') = 'owner' AND closed_at IS NULL")).n;
 
   if (p === '/admin/team' && m === 'GET') {
-    const roles = await all(db, 'SELECT id, name, perms, builtin FROM sv_roles ORDER BY id = 'owner' DESC, builtin DESC, name');
+    const roles = await all(db, "SELECT id, name, perms, builtin FROM sv_roles ORDER BY id = 'owner' DESC, builtin DESC, name");
     const staff = await all(db, `SELECT id, email, given_name, family_name, COALESCE(platform_role, 'owner') AS role, totp_enabled_at, photo_key,
       (SELECT max(at) FROM audit_log WHERE actor_id = people.id) AS last_seen FROM people WHERE is_platform_admin = 1 AND closed_at IS NULL ORDER BY given_name, family_name`);
     const invites = await all(db, 'SELECT email, role, created_at FROM sv_team_invites ORDER BY created_at DESC');
