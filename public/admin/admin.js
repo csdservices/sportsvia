@@ -37,7 +37,7 @@ const ICON = {
   mega: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a3 3 0 0 1 0 6M19 6a7 7 0 0 1 0 12"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   report: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
-  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   tasks: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 15l2 2 4-4"/>',
   ok: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
   exit: '<path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/>',
@@ -102,11 +102,12 @@ const REVIEW_REPLIES = [
 let me = null;
 let data = { queue: null, notices: null, requests: null, orgs: null };
 let current = null; // record id open in the queue
-// Opening sequence. Normally a code is entered digit by digit, then "Access granted" (about 2 s; tap or any key skips).
-// When this sign-in still needs its two-step code, the same screen is where the admin types it:
+// Authorisation screen: shown only when this sign-in needs its two-step code (every 12 hours). The admin types it here:
 // right code → Access granted → in; wrong code → Access denied → back to the passport.
 const intro = (() => {
-  const w = document.createElement('div');
+  let w, ds, st; const timers = [];
+  function build() {
+  w = document.createElement('div');
   w.className = 'cc-intro'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', 'Control Centre sign-in');
   w.innerHTML = `<div class="ci-grid"></div><div class="ci-scan"></div>
     <div class="ci-top"><span>SPORTSVIA</span><span>// CONTROL CENTRE</span><span class="ci-blink">● SECURE LINK</span></div>
@@ -117,28 +118,14 @@ const intro = (() => {
       <div class="ci-bar"><i></i></div><div class="ci-extra"></div></div>
     <div class="ci-foot">${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false })} AEST · NODE SYD-01</div>`;
   document.body.appendChild(w);
-  const ds = [...w.querySelectorAll('.ci-d')], st = w.querySelector('.ci-st'), timers = [];
-  const clear = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); timers.length = 0; };
-  const close = () => { clear(); w.classList.add('ci-out'); setTimeout(() => w.remove(), 360); };
-  const status = (t, cls) => { st.textContent = t; w.classList.remove('ci-ok', 'ci-no', 'ci-wait'); if (cls) w.classList.add(cls); };
-  // Plain opening: the code types itself
-  function auto() {
-    w.querySelector('.ci-foot').insertAdjacentHTML('beforeend', ' · TAP TO SKIP');
-    w.classList.add('ci-run'); status('VERIFYING OPERATOR');
-    const skip = () => { document.removeEventListener('keydown', skip); close(); };
-    w.addEventListener('click', skip); document.addEventListener('keydown', skip);
-    const code = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
-    ds.forEach((d, i) => {
-      const spin = setInterval(() => { d.textContent = Math.floor(Math.random() * 10); }, 45);
-      timers.push(spin);
-      timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; d.classList.add('lock'); }, 300 + i * 150));
-    });
-    const lockAt = 300 + ds.length * 150;
-    timers.push(setTimeout(() => status('ACCESS GRANTED', 'ci-ok'), lockAt + 80));
-    timers.push(setTimeout(skip, lockAt + 450));
+  ds = [...w.querySelectorAll('.ci-d')]; st = w.querySelector('.ci-st');
   }
+  const clear = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); timers.length = 0; };
+  const close = () => { clear(); if (!w) return; w.classList.add('ci-out'); setTimeout(() => w.remove(), 360); };
+  const status = (t, cls) => { st.textContent = t; w.classList.remove('ci-ok', 'ci-no', 'ci-wait'); if (cls) w.classList.add(cls); };
   // Two-step: the admin types their authenticator code here. Resolves once access is granted.
   function gate() {
+    build();
     return new Promise((resolve) => {
       w.classList.add('ci-gate'); status('AWAITING OPERATOR CODE', 'ci-wait');
       w.querySelector('.ci-label').textContent = 'ENTER YOUR 6-DIGIT CODE';
@@ -181,8 +168,15 @@ const intro = (() => {
       paint(); setTimeout(() => inp.focus(), 50);
     });
   }
-  return { auto, gate, close };
+  return { gate, close };
 })();
+function agoText(iso) {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return `${h} h${r ? ` ${r} min` : ''} ago`;
+}
 start();
 async function start() {
   try { me = await api('/me'); } catch { intro.close(); return; }
@@ -192,7 +186,7 @@ async function start() {
     const done = await intro.gate();
     try { me = await api('/me'); } catch { return; }
     done();
-  } else intro.auto();
+  } else if (me.person.isAdmin && me.person.twoStepAt) flash(`Authorisation approved ${agoText(me.person.twoStepAt)}`);
   if (!me.person.isAdmin) {
     root.innerHTML = `<div class="glass soon-card" style="margin:60px auto;max-width:480px"><h1 style="margin-top:0">SportsVIA staff only</h1>
       <p class="muted">This is where SportsVIA checks qualifications. Your account doesn’t have access.</p><a class="btn" href="/">Go to my passport</a></div>`;
@@ -272,7 +266,7 @@ function shell(content, active) {
   }
   root.innerHTML = `
     <aside class="glass side" aria-label="Admin menu">
-      <div class="brand org-brand"><img src="/brand/orb.svg" alt="" class="cc-orb"><div class="grow"><div class="org-name">Control Centre</div><div class="meta">SportsVIA staff only</div></div>
+      <div class="brand org-brand"><img src="/brand/orb.svg" alt="" class="cc-orb"><div class="grow"><div class="org-name">Control Centre</div><div class="meta">SportsVIA staff only</div>${me.person.twoStepAt ? `<div class="meta cc-auth" title="Your two-step code is asked for again every 12 hours">${svg('lock', 12, 2.4)} Authorised ${esc(agoText(me.person.twoStepAt))}</div>` : ''}</div>
         <button type="button" class="theme-btn" id="themebtn" aria-label="Switch to ${document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'} mode">${document.documentElement.dataset.theme === 'light'
           ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'
           : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'}</button></div>

@@ -429,3 +429,4 @@ form.stack > p { text-align: left; }
 .ci-back::after { content: ''; animation: ci-dots 1s steps(4) infinite; }
 .ci-d.typed.lock { color: #0b1a10; background: #c8f55a; border-color: #c8f55a; box-shadow: 0 0 22px rgba(200,245,90,.6); }
 .ci-x { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #ff8a8a, #d42f2f 70%); filter: drop-shadow(0 0 24px rgba(255,80,80,.6)) !important; animation: none !important; }
+.cc-auth { display: flex; align-items: center; gap: 4px; margin-top: 2px; opacity: .8; }

@@ -294,7 +294,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
 
 export const publicPerson = (p) => ({
   id: p.id, publicId: p.public_id, email: p.email, givenName: p.given_name, familyName: p.family_name, phone: p.phone || null, dateOfBirth: p.date_of_birth || null,
-  isAdmin: !!p.is_platform_admin, adminStep: p.admin_step || null, twoStepProblem: p.two_step_problem || null, needsProfile: !p.given_name || !p.family_name || !p.date_of_birth,
+  isAdmin: !!p.is_platform_admin, adminStep: p.admin_step || null, twoStepProblem: p.two_step_problem || null, twoStepAt: p.session_mfa_at ? new Date(String(p.session_mfa_at).replace(' ', 'T') + (String(p.session_mfa_at).endsWith('Z') ? '' : 'Z')).toISOString() : null, needsProfile: !p.given_name || !p.family_name || !p.date_of_birth,
   dataNoticeAt: p.data_notice_version === DATA_NOTICE_VERSION ? p.data_notice_at : null,
   emailReminders: p.email_reminders !== 0,
   photoUrl: p.photo_key ? `/api/me/photo?v=${p.photo_version}` : null,

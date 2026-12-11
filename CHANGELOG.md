@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.5 — 2026-12-11
+- Control Centre two-step code is asked again **every 12 hours**, not just once per sign-in (`ADMIN_TWO_STEP_HOURS` can change it).
+- The authorisation screen only appears when the code is needed. Already authorised? The Control Centre opens straight away with **Authorisation approved … ago**, and the side menu shows **Authorised … ago**.
+
 ## 0.51.4 — 2026-12-11
 - **Two-step code on the Control Centre opening screen**: admins type their authenticator code into the code boxes. Right code → Access granted → in. Wrong code → red **Access denied**, then back to the passport. Recovery codes and Back to passport are on the same screen. First-time setup still happens in the passport.
 - Two-step sign-in: the **Turn on two-step sign-in** / confirm button now sits clearly below the code box instead of overlapping it.
