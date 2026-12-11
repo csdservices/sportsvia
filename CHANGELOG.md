@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.53.3 — 2026-12-11
+- Organisation portal on phones: the big top tile is now **one slim header**: logo, a lime **ORGANISATION VIEW** tag (or Support view) over the organisation's name, a search button (opens the search box) and **Exit**. The compliance status stays on the Overview. Computers unchanged.
+
 ## 0.53.2 — 2026-12-11
 - QR stickers show the **organisation's logo** in the header (on a white tile), or its name if there's no logo.
 - Sticker page **stays white with dark mode on**: it opts out of the browser's dark mode, and the QR code is drawn as an image so it can't be recoloured.

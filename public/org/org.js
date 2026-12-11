@@ -107,6 +107,10 @@ function shell(content, active) {
   const comp = cache.members ? orgCompliance(cache.members) : null;
   root.innerHTML = `
     <aside class="glass side org-side" aria-label="Organisation menu">
+      <div class="org-phonebar">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="opb-logo">` : `<span class="org-mono opb-logo">${esc(initialsOf(o.name))}</span>`}
+        <div class="grow opb-txt"><span class="opb-tag">${svg('tree', 11, 2.6)} ${o.support ? 'Support view' : 'Organisation view'}</span><b>${esc(o.name)}</b></div>
+        <button type="button" class="opb-btn" id="opbsearch" aria-label="Search">${svg('search', 18, 2.4)}</button>
+        <a class="opb-btn opb-exit" href="${o.support ? `/admin/#/org?id=${encodeURIComponent(o.id)}` : '/'}" aria-label="${o.support ? 'Exit support view' : 'Exit organisation view, back to my passport'}">${svg('exit', 18, 2.4)}<span>Exit</span></a></div>
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
         <div class="grow"><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
       ${comp ? `<a href="#/overview" class="org-status t-${comp.tone}">${orb(comp.tone, 40)}<span class="grow"><b>${esc(comp.word)}</b><small>${comp.pct === null ? 'Add roles to see status' : `${comp.pct}% compliant${comp.non ? ` · ${comp.non} need${comp.non === 1 ? 's' : ''} action` : ''}`}</small></span><span class="org-status-go" aria-hidden="true">›</span></a>` : ''}
@@ -127,6 +131,8 @@ function shell(content, active) {
     <nav class="obar glass" aria-label="Sections"> ${NAV.map((g) => { return `<a href="${barHref(g)}" class="${g === group ? 'on' : ''}" ${g === group ? 'aria-current="page"' : ''}>
       <span class="obar-ic">${svg(g.icon, 22, 2.2)}${g.id === 'approvals' && waiting ? `<span class="badge-n">${waiting}</span>` : g.id === 'home' ? '<span class="badge-n inboxn" hidden></span>' : ''}</span><span>${g.label}</span></a>`; }).join('')}</nav>`;
   bindSearch();
+  // Phones: the search box opens from the header's search button
+  document.getElementById('opbsearch')?.addEventListener('click', () => { const a = root.querySelector('aside.side'); a.classList.toggle('searching'); if (a.classList.contains('searching')) document.getElementById('osq')?.focus(); });
   if (o.support) root.insertAdjacentHTML('afterbegin', `<div class="support-bar" role="status"><b>SportsVIA support view</b> · read-only · you see what ${esc(o.name)}’s owners see, and opening it is logged</div>`);
   // Self-serve organisations only: the free trial, or read-only after it (organisations set up by SportsVIA have no account here)
   const ac = o.account;

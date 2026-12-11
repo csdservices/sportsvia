@@ -905,3 +905,22 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .eq-site-h { display: flex; align-items: center; gap: 8px; }
 .eq-count { font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(255,255,255,.1); }
 .eq-loc-h { font-size: 13px; font-weight: 700; color: var(--muted); margin: 14px 4px 8px; text-transform: none; letter-spacing: 0; }
+
+/* v0.53.3 Phones: one slim header that says clearly you're in the organisation view */
+.org-phonebar { display: none; }
+@media (max-width: 820px) {
+  aside.side.org-side { padding: 10px 12px; border-radius: 20px; border-color: rgba(200,245,90,.28); }
+  .org-phonebar { display: flex; align-items: center; gap: 10px; }
+  .opb-logo { width: 40px; height: 40px; border-radius: 11px; object-fit: contain; background: #fff; flex: none; }
+  span.opb-logo { display: grid; place-items: center; font-size: 14px; }
+  .opb-txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .opb-tag { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #c8f55a; color: #0b1a10; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .opb-txt b { font-size: 15.5px; font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .opb-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 40px; min-width: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid rgba(var(--tint),.18); background: rgba(var(--tint),.07); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; }
+  .opb-btn:link, .opb-btn:visited { color: var(--text); }
+  aside.side.org-side .org-brand, aside.side.org-side .org-status, aside.side.org-side .exit-org { display: none !important; }
+  aside.side.org-side .osearch { display: none; margin: 10px 0 0; }
+  aside.side.org-side.searching .osearch { display: block; }
+  aside.side.org-side.searching #opbsearch { background: #c8f55a; color: #0b1a10; border-color: #c8f55a; }
+  [data-theme="light"] .opb-tag { background: #1f4a06; color: #fff; }
+}
