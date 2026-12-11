@@ -1,6 +1,7 @@
 // SportsVIA staff app. Plain JavaScript, no build step.
 // Screens: sign in, welcome, home, Digital ID, qualifications, add, detail, roles, profile, verifier queue.
 import { qrSVG } from './qr.js';
+import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
 
 const app = document.getElementById('app');
@@ -273,6 +274,7 @@ async function render() {
       case 'checks': return viewChecks();
       case 'check': return viewCheck(parts.slice(1).join('/'));
       case 'q': return viewQr(parts[1]);
+      case 'scan': return viewScan();
       case 'docs': return viewDocs();
       case 'doc': return viewDoc(parts[1]);
       case 'read': return viewReader(parts[1]);
@@ -590,8 +592,11 @@ const PLUS_ACTIONS = [
 ];
 function plusSheet() {
   const checks = me?.checks || [], due = checks.filter(checkPending);
-  const actions = [...PLUS_ACTIONS, ...(checks.length ? [{ href: '#/checks', icon: 'clip', title: 'Add equipment check',
-    meta: due.length ? `${due.length} to do${due.some((c) => c.overdue) ? ', including overdue' : ''}` : 'Record a check on equipment you look after' }] : [])];
+  const linked = (me?.organisations || []).length || checks.length;
+  const actions = [...PLUS_ACTIONS,
+    ...(linked ? [{ href: '#/scan', icon: 'qr', title: 'Inspect equipment', meta: 'Scan the QR code on the equipment to start its inspection' }] : []),
+    ...(checks.length ? [{ href: '#/checks', icon: 'clip', title: 'Checklists and checks',
+      meta: due.length ? `${due.length} to do${due.some((c) => c.overdue) ? ', including overdue' : ''}` : 'Everything your organisation has asked you to do' }] : [])];
   const wrap = document.createElement('div');
   wrap.className = 'sheet-backdrop';
   wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="plus-t">
@@ -968,6 +973,7 @@ async function flushChecks() {
       const fd = new FormData();
       fd.set('answers', JSON.stringify(x.answers)); fd.set('note', x.note || ''); fd.set('takenAt', x.takenAt);
       if (x.scanned) fd.set('scanned', '1');
+      if (x.qr) fd.set('qr', x.qr);
       if (x.outOfService) fd.set('outOfService', '1');
       for (const [qid, blob] of Object.entries(x.photos || {})) fd.set(`photo_${qid}`, new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
       if (x.extra) fd.set('file', new File([x.extra], 'photo.jpg', { type: 'image/jpeg' }));
@@ -1015,17 +1021,95 @@ function viewChecks() {
     ${topbar(list.some((c) => c.kind === 'checklist') ? 'Checklists and checks' : 'Equipment checks')}
     ${queuedNote()}
     ${savedHere.length ? `<section class="glass card"><h2>Saved on your phone</h2><ul class="list">${savedHere.map((c) => `<li class="row check-row"><span class="check-thumb">${icon('clock', 20)}</span><div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">Done · waiting for signal to send</div></div></li>`).join('')}</ul></section>` : ''}
-    <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone. Tip: scan the QR code on the equipment to go straight to its check.</p>
+    <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone. Equipment inspections start by scanning the QR code on the equipment: tap + then Inspect equipment.</p>
     ${out.length ? `<section class="glass card out-card"><h2>Out of service</h2><ul class="list">${out.map(item).join('')}</ul></section>` : ''}
     ${due.length ? `<section class="glass card"><h2>To do</h2><ul class="list">${due.map(item).join('')}</ul></section>` : '<div class="glass card center"><p style="margin:0">All done. Nice work.</p></div>'}
     ${done.length ? `<section class="glass card"><h2>Done</h2><ul class="list">${done.map(item).join('')}</ul></section>` : ''}
   `);
 }
-// A QR code on a piece of equipment: find the check and open it
-async function viewQr(token) {
-  show(`${topbar('Equipment check', '#/checks')}<div class="glass card center"><p style="margin:0">Opening the check…</p></div>`);
-  try { const r = await api('/me/checks/qr/' + encodeURIComponent(token)); go(`#/check/${r.id}?scanned=1`); }
-  catch (e) { show(`${topbar('Equipment check', '#/checks')}<div class="glass card center">${dot('none')}<p style="margin:10px 0 0">${esc(e.message)}</p></div>`); }
+// Equipment QR codes only work when scanned inside the app. Opened from the phone's own camera: explain, and offer the scanner.
+function viewQr() {
+  show(`${topbar('Inspect equipment', '#/')}
+    <div class="glass card center scan-gate"><span class="scan-gate-ic">${icon('qr', 30, 2)}</span>
+      <h2 style="margin:12px 0 6px">Scan it in the SportsVIA app</h2>
+      <p class="meta" style="margin:0 0 16px">Equipment inspections start by scanning the QR code with the scanner in this app, so your organisation knows the check was done at the equipment.</p>
+      <a class="btn block" href="#/scan">${icon('qr', 18)} Open the scanner</a>
+      <p class="small muted" style="margin:12px 0 0">Next time: tap <b>+</b> at the bottom, then <b>Inspect equipment</b>.</p></div>`);
+}
+
+// Scanned codes, per check, for this visit. The code only ever comes from the in-app scanner.
+const scanKey = (id) => 'sv-scan-' + id;
+const scannedToken = (id) => { try { return sessionStorage.getItem(scanKey(id)); } catch { return null; } };
+const rememberScan = (id, token) => { try { sessionStorage.setItem(scanKey(id), token); } catch { /* private mode */ } };
+const forgetScan = (id) => { try { sessionStorage.removeItem(scanKey(id)); } catch { /* ignore */ } };
+async function qrHashOf(token) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sv-qr:' + token)));
+  return Array.from(d.slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// The in-app scanner: camera → read the code → open that equipment's inspection
+async function viewScan() {
+  show(`${topbar('Inspect equipment', '#/')}
+    <div class="scan-wrap"><video id="scv" playsinline muted autoplay></video>
+      <div class="scan-frame"><i></i><i></i><i></i><i></i><span class="scan-sweep"></span></div></div>
+    <p class="scan-hint" id="schint">Point your camera at the QR code on the equipment.</p>
+    <div id="scmsg"></div>`);
+  const video = document.getElementById('scv'), hint = document.getElementById('schint'), msgBox = document.getElementById('scmsg');
+  let stream = null, done = false;
+  const stop = () => { done = true; stream?.getTracks().forEach((t) => t.stop()); };
+  const problem = (text, again = true) => {
+    stop();
+    document.querySelector('.scan-wrap')?.setAttribute('hidden', ''); hint.textContent = '';
+    msgBox.innerHTML = `<div class="glass card center"><p style="margin:0 0 12px">${esc(text)}</p>${again ? `<button class="btn block" id="scagain">${icon('qr', 18)} Scan again</button>` : ''}</div>`;
+    document.getElementById('scagain')?.addEventListener('click', () => viewScan());
+  };
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+  catch { return problem('The camera is needed to scan. Allow camera access for SportsVIA in your browser settings, then try again.'); }
+  if (location.hash !== '#/scan') return stop();
+  video.srcObject = stream;
+  try { await video.play(); } catch { /* autoplay */ }
+  let detector = null;
+  try { if ('BarcodeDetector' in window && (await window.BarcodeDetector.getSupportedFormats()).includes('qr_code')) detector = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch { detector = null; }
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let lastBad = '';
+  const found = async (text) => {
+    const m = String(text).match(/#\/q\/([A-Za-z0-9_-]{8,64})/);
+    if (!m) { if (text !== lastBad) { lastBad = text; hint.textContent = 'That’s not a SportsVIA equipment code. Try the sticker on the equipment.'; } return false; }
+    stop(); navigator.vibrate?.(40);
+    hint.textContent = 'Opening the inspection…';
+    const token = m[1];
+    let id = null;
+    try { id = (await api('/me/checks/qr/' + encodeURIComponent(token))).id; }
+    catch (e) {
+      if (!(e instanceof TypeError)) { problem(e.message); return true; }
+      // No signal: match the code against the checks saved on this phone
+      const h = await qrHashOf(token);
+      id = (me?.checks || []).find((c) => c.qrHash === h)?.id || null;
+      if (!id) { problem('No signal, and this equipment isn’t one of the checks saved on your phone.'); return true; }
+    }
+    rememberScan(id, token);
+    go(`#/check/${id}`);
+    return true;
+  };
+  const tick = async () => {
+    if (done) return;
+    if (location.hash !== '#/scan') return stop();
+    if (video.readyState >= 2 && video.videoWidth) {
+      try {
+        let text = null;
+        if (detector) text = (await detector.detect(video))[0]?.rawValue || null;
+        else {
+          const k = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+          canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          text = decodeQR(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        }
+        if (text && await found(text)) return;
+      } catch { /* try the next frame */ }
+    }
+    setTimeout(tick, detector ? 150 : 220);
+  };
+  tick();
 }
 
 // ------------------------------------------------------------ My organisation (Home tab): compliance work there
@@ -1071,9 +1155,12 @@ function viewMyOrg() {
         <span class="eq-thumb">${c.photoUrl ? `<img src="${esc(c.photoUrl)}" alt="" loading="lazy">` : icon(c.kind === 'checklist' ? 'list' : 'clip', 24, 2)}</span>
         <span class="grow eq-txt"><span class="eq-name">${esc(c.name)}</span><span class="eq-where">${esc([c.place, c.location].filter(Boolean).join(' · ') || (c.kind === 'checklist' ? `${c.questionCount} tasks` : 'Equipment check'))}</span>${pill(t, l)}</span>
         ${['warn', 'bad'].includes(t) && !c.outOfService ? `<span class="eq-go">${c.kind === 'checklist' ? 'Start' : 'Check'}</span>` : icon('chev', 18)}</a></li>`; }).join('')}</ul></section>`).join('')}
-    ${docs.length ? `<section class="glass card"><div class="org-sect-h"><h2>Policies and documents</h2><a class="more-link" href="#/docs">All ${icon('chev', 14)}</a></div>
-      <ul class="list">${docsSorted.slice(0, 6).map((d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${docIcon(d)}<div class="grow"><div class="title">${esc(d.title)}</div>
-        <div class="meta">${esc(d.categoryWord)}${d.place ? ` · ${esc(d.place)}` : ''}</div></div>${docToRead(d) ? pill('warn', 'To read') : d.readAt ? pill('ok', 'Read') : icon('chev', 18)}</a></li>`).join('')}</ul></section>` : ''}
+    ${docs.length ? (() => { const toRead = docsSorted.filter(docToRead);
+      return `<section class="glass card"><div class="org-sect-h"><h2>Policies and documents</h2>${toRead.length ? `<span class="count-badge">${toRead.length}</span>` : ''}</div>
+      ${toRead.length ? `<p class="meta" style="margin:-4px 0 6px">To read</p><ul class="list">${toRead.slice(0, 5).map((d) => `<li><a class="row check-row" href="#/doc/${esc(d.id)}">${docIcon(d)}<div class="grow"><div class="title">${esc(d.title)}</div>
+        <div class="meta">${esc(d.categoryWord)}${d.place ? ` · ${esc(d.place)}` : ''}</div></div>${pill('warn', 'To read')}</a></li>`).join('')}</ul>${toRead.length > 5 ? `<p class="meta" style="margin:6px 0 0">and ${toRead.length - 5} more to read</p>` : ''}`
+        : `<div class="all-done">${dot('ok')}<span>You’ve read everything you need to.</span></div>`}
+      <a class="btn ghost block docs-btn" href="#/docs">${icon('doc', 18)} View documents <span class="docs-n">${docs.length}</span></a></section>`; })() : ''}
     <section class="glass card"><div class="org-sect-h"><h2>Your roles</h2></div>
       ${roles.map((r) => { const [t, l] = rolePill(r); return `<div class="role-line"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc([r.place, r.upcoming ? `starts ${fmt(r.startDate)}` : '', r.endDate ? `ends ${fmt(r.endDate)}` : ''].filter(Boolean).join(' · ') || 'Whole organisation')}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
       <a class="org-foot" href="#/orgs">${icon('link', 16)}<span class="grow">Your link and what they can see</span>${icon('chev', 16)}</a>
@@ -1247,11 +1334,19 @@ const rangeText = (q) => (q.min != null && q.max != null ? `${q.min}–${q.max}`
 const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 async function viewCheck(id) {
   const [cid, qs] = String(id).split('?');
-  const scanned = new URLSearchParams(qs || location.hash.split('?')[1] || '').get('scanned') === '1';
+  let scanned = new URLSearchParams(qs || location.hash.split('?')[1] || '').get('scanned') === '1';
   let c;
   try { c = await api('/me/checks/' + encodeURIComponent(cid)); } catch (e) {
     const msg = e instanceof TypeError ? 'No signal, and this check hasn’t been saved on your phone yet. Open the app once with signal and your checks are saved for next time.' : e.message;
     return show(`${topbar('Check', '#/checks')}<div class="error">${esc(msg)}</div>`);
+  }
+  const qr = c.needsScan ? scannedToken(c.id) : null;
+  if (c.needsScan && !qr) {
+    return show(`${topbar(c.name, '#/checks')}
+      <div class="glass card center scan-gate"><span class="scan-gate-ic">${icon('qr', 30, 2)}</span>
+        <h2 style="margin:12px 0 6px">Scan to start</h2>
+        <p class="meta" style="margin:0 0 16px">Go to the ${esc(c.name)}${c.location ? ` (${esc(c.location)})` : ''} and scan its QR code with the SportsVIA scanner to start the inspection.</p>
+        <a class="btn block" href="#/scan">${icon('qr', 18)} Scan the QR code</a></div>`);
   }
   const answers = {}, photos = {};
   let extra = null;
@@ -1352,6 +1447,7 @@ async function viewCheck(id) {
     const missing = c.questions.find((q) => (q.kind === 'photo' ? !photos[q.id] : q.kind === 'task' ? !isDone(q) : q.kind !== 'text' && (answers[q.id] === undefined || answers[q.id] === '')));
     if (missing) { toast(missing.kind === 'photo' ? 'Please take the photo' : missing.kind === 'task' ? (answers[missing.id] ? 'Please say why it couldn’t be done' : 'Please tick off every task') : 'Please answer every question', 'bad'); form.querySelector(`[data-q="${missing.id}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const fd = new FormData(); fd.set('answers', JSON.stringify(answers)); fd.set('note', form.note.value);
+    if (qr) { fd.set('qr', qr); scanned = true; }
     if (scanned) fd.set('scanned', '1');
     if (document.getElementById('oos').checked && !document.getElementById('ooswrap').hidden) fd.set('outOfService', '1');
     for (const [qid, blob] of Object.entries(photos)) fd.set(`photo_${qid}`, new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
@@ -1359,7 +1455,8 @@ async function viewCheck(id) {
     const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Sending…';
     const saveOnPhone = async () => {
       await idbDo('readwrite', (st) => st.put({ key: `${c.id}-${Date.now()}`, checkId: c.id, name: c.name, orgName: c.orgName, takenAt: new Date().toISOString(),
-        answers, note: form.note.value, scanned, outOfService: fd.get('outOfService') === '1', photos, extra }));
+        answers, note: form.note.value, scanned, qr, outOfService: fd.get('outOfService') === '1', photos, extra }));
+      forgetScan(c.id);
       await loadQueued();
       toast('No signal, so it’s saved on your phone. It’ll send by itself when you’re back online.', 'none');
       go('#/checks');
@@ -1371,6 +1468,7 @@ async function viewCheck(id) {
       if (err instanceof TypeError) { try { return await saveOnPhone(); } catch { /* fall through */ } }
       btn.disabled = false; btn.textContent = 'Submit'; return toast(err.message, 'bad');
     }
+    forgetScan(c.id);
     await refresh();
     toast(r.outOfService ? `Sent, and marked out of service. ${c.orgName} has been told.` : r.flags ? `Sent. ${c.orgName} has been told about the problem.` : 'Inspection done. Thank you!', r.flags ? 'none' : 'ok');
     go('#/checks');

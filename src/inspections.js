@@ -170,15 +170,25 @@ export async function checksFor(db, personId, day = todayBrisbane(), now = brisb
   if (!mine.length) return [];
   const done = await all(db, `SELECT i.equipment_id, i.period, i.flags, i.submitted_at, pe.given_name, pe.family_name, pe.email, i.person_id
     FROM inspections i LEFT JOIN people pe ON pe.id = i.person_id WHERE i.equipment_id IN (${mine.map(() => '?').join(',')}) ORDER BY i.submitted_at DESC`, ...mine.map((e) => e.id));
+  const hashes = Object.fromEntries(await Promise.all(mine.filter((e) => e.qr_token).map(async (e) => [e.id, await qrHash(e.qr_token)])));
   return mine.map((e) => {
     const d = done.find((x) => x.equipment_id === e.id && x.period === periodKey(e.frequency, day));
     const org = mems.find((m) => m.org_id === e.org_id);
     return { id: e.id, kind: e.kind || 'equipment', orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null,
       frequency: e.frequency, dueTime: e.frequency === 'daily' ? e.due_time : null, due: checkDay(e, day) ? dueLabel(e.frequency, e.due_time) : 'Not needed today', overdue: isOverdue(e, d, now), dayOff: !checkDay(e, day),
       questionCount: (parseJSON(e.questions, []) || []).length, photoUrl: photoUrlMe(e), outOfService: outOfService(e),
-      done: d ? { at: d.submitted_at, by: d.person_id === personId ? 'You' : personName(d), flags: d.flags } : null };
+      done: d ? { at: d.submitted_at, by: d.person_id === personId ? 'You' : personName(d), flags: d.flags } : null,
+      needsScan: (e.kind || 'equipment') !== 'checklist' && !!e.qr_token, qrHash: hashes[e.id] || null };
   });
 }
+
+// Equipment inspections start by scanning the equipment's QR code in the passport app. The phone gets a short hash of each
+// code so it can match a scan with no signal; the code itself only comes from the sticker.
+export async function qrHash(token) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sv-qr:' + token)));
+  return Array.from(d.slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+const sameToken = (a, b) => { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; };
 
 export async function personChecksApi(request, env, person, p) {
   const db = env.DB, m = request.method;
@@ -209,6 +219,7 @@ export async function personChecksApi(request, env, person, p) {
   if (!match[2] && m === 'GET') return json({ ...item, today: todayBrisbane(), questions: parseJSON(e.questions, []) || [] });
   if (!match[2] && m === 'POST') {
     const form = await request.formData();
+    if (item.needsScan && !sameToken(String(form.get('qr') || ''), e.qr_token)) throw new HttpError(403, 'Scan the QR code on the equipment with the SportsVIA app to start this inspection.');
     const given = parseJSON(form.get('answers'), {}) || {};
     const questions = parseJSON(e.questions, []) || [];
     const today = todayBrisbane(), id = newId();
@@ -241,7 +252,7 @@ export async function personChecksApi(request, env, person, p) {
     const photoKey = extra ? `inspections/${e.org_id}/${id}.jpg` : null;
     if (extra) uploads.push([photoKey, extra]);
     for (const [key, f] of uploads) await env.DOCS.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } });
-    const scanned = form.get('scanned') === '1' ? 1 : 0;
+    const scanned = item.needsScan || form.get('scanned') === '1' ? 1 : 0;
     // Done with no signal and sent later: keep when it was actually done (up to 7 days ago), and count it in that day's period
     const takenMs = Date.parse(String(form.get('takenAt') || ''));
     const late = Number.isFinite(takenMs) && takenMs > Date.now() - 7 * 86400e3 && takenMs < Date.now() - 60e3;
@@ -259,7 +270,7 @@ export async function personChecksApi(request, env, person, p) {
       const bad = answers.filter((a) => !a.ok).map((a) => (a.why ? `${a.q} (${a.why})` : a.q));
       await notify(db, (await adminsFor(db, e, units)).map((pid) => ({ personId: pid, audience: 'org', orgId: e.org_id, kind: 'inspection_flag', tone: 'bad',
         title: `${takeOut ? 'Out of service' : 'Problem found'}: ${e.name}`, body: `${personName(person)}: ${bad.slice(0, 2).join(' · ')}${bad.length > 2 ? ` and ${bad.length - 2} more` : ''}. “${note}”`,
-        link: `/org/?org=${encodeURIComponent(e.org_id)}#/inspections?i=${id}` })));
+        link: `/org/?org=${encodeURIComponent(e.org_id)}#/${e.kind === 'checklist' ? 'checklists' : 'inspections'}?i=${id}` })));
     }
     return json({ ok: true, id, flags, outOfService: takeOut }, 201);
   }

@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.52.0 — 2026-12-11
+- **In-app equipment scanner**: + → **Inspect equipment** opens the camera in the passport and reads the equipment's QR code (the phone's built-in QR reader where there is one, otherwise SportsVIA's own reader, `public/qrscan.js`, no outside code). Works with no signal by matching the scan to checks saved on the phone.
+- **Equipment inspections need an in-app scan**: the inspection only opens after scanning, and the server only accepts it with the code read from the sticker (`qr`). Scanning with the phone's own camera opens a page that says to use the app's scanner. Checklists (opening, closing …) don't need a scan. Who can do each inspection is still whoever the organisation assigned.
+- A piece of equipment's QR code doesn't change when its name or questions change; only **Replace QR code** (or archiving) changes it.
+- Passport Organisation tab: **Policies and documents** shows only what's still to read, with a **View documents** button for the rest.
+
 ## 0.51.9 — 2026-12-11
 - Organisation portal: **Checklists** is its own page in the menu (Compliance → Inspections · **Checklists** · Documents · Reports), with its own counts, "Couldn’t be done" list, recent completions and empty state. **Inspections** now shows equipment only. Requires attention items link to the right page.
 

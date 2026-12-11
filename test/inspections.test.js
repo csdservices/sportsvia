@@ -20,6 +20,8 @@ const call = (path, { cookie, method = 'GET', json, form, headers = {} } = {}) =
 const get = async (path, cookie) => (await call(path, { cookie })).json();
 const post = (path, cookie, json) => call(path, { cookie, method: 'POST', json });
 const row = (q, ...a) => env.DB._raw.prepare(q).get(...a);
+// What the in-app scanner reads off the equipment's sticker
+const qrOf = (eqId) => row('SELECT qr_token FROM equipment WHERE id = ?', eqId)?.qr_token || '';
 const sql = (q, ...a) => env.DB._raw.prepare(q).run(...a);
 async function signIn(email) {
   const r = await (await post('/api/auth/request', null, { email })).json();
@@ -90,7 +92,7 @@ test('site inspections can be switched off and on for a person', async () => {
 });
 
 test('a wrong answer needs a note, flags the inspection and tells the admins', async () => {
-  const form = (answers, note) => { const f = new FormData(); f.set('answers', JSON.stringify(answers)); if (note) f.set('note', note); return f; };
+  const form = (answers, note) => { const f = new FormData(); f.set('answers', JSON.stringify(answers)); if (note) f.set('note', note); f.set('qr', qrOf(eqId)); return f; };
   const check = await get(`/api/me/checks/${eqId}`, staff);
   const [q1, q2, q3] = check.questions;
   assert.equal((await call(`/api/me/checks/${eqId}`, { cookie: staff, method: 'POST', form: form({ [q1.id]: 'yes' }) })).status, 400, 'all yes/no answered');
@@ -188,7 +190,7 @@ test('readings, choices, photos and expiry dates; QR codes; out of service; due 
   const check = await get(`/api/me/checks/${id}`, staff);
   const [qChl, qClar, qPhoto, qDate] = check.questions;
   const jpg = new File([new Uint8Array([255, 216, 255, 224, 0, 16, 74, 70, 73, 70])], 'p.jpg', { type: 'image/jpeg' });
-  const form = (answers, extra = {}) => { const f = new FormData(); f.set('answers', JSON.stringify(answers)); for (const [k, v] of Object.entries(extra)) f.set(k, v); return f; };
+  const form = (answers, extra = {}) => { const f = new FormData(); f.set('answers', JSON.stringify(answers)); f.set('qr', qrOf(id)); for (const [k, v] of Object.entries(extra)) f.set(k, v); return f; };
   const good = { [qChl.id]: '1.8', [qClar.id]: 'Clear', [qDate.id]: '2099-01-01' };
   assert.equal((await call(`/api/me/checks/${id}`, { cookie: staff, method: 'POST', form: form(good) })).status, 400, 'photo needed');
   const bad = { ...good, [qChl.id]: '0.4' };
@@ -306,7 +308,7 @@ test('a check done with no signal keeps the time it was done and counts in that 
   const fd = new FormData();
   fd.set('answers', JSON.stringify(Object.fromEntries((eq.questions || []).filter((q) => q.kind === 'yesno').map((q) => [q.id, q.good || 'yes']))));
   const taken = new Date(Date.now() - 26 * 3600e3); // yesterday, about this time
-  fd.set('takenAt', taken.toISOString());
+  fd.set('takenAt', taken.toISOString()); fd.set('qr', qrOf(eq.id));
   const r = await call(`/api/me/checks/${eq.id}`, { cookie: staff, method: 'POST', form: fd });
   if (r.status !== 201) return; // this piece of equipment needs answers the test doesn't give; covered elsewhere
   const row1 = row('SELECT period, submitted_at, synced_at FROM inspections WHERE id = ?', (await r.json()).id);
@@ -331,4 +333,18 @@ test('checklists: a flow of tasks pushed to staff; a task not done is flagged wi
   assert.equal(insp.flags, 1);
   assert.match(insp.answers, /Not done: Power out in the foyer/);
   assert.equal((await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id).kind, 'checklist');
+});
+
+test('equipment inspections need the QR code scanned in the app; checklists don’t', async () => {
+  const eq = (await get('/api/me', staff)).checks.find((c) => c.kind !== 'checklist' && c.needsScan);
+  assert.ok(eq, 'staff have an equipment check that needs a scan');
+  assert.match(eq.qrHash, /^[0-9a-f]{16}$/);
+  const f = new FormData(); f.set('answers', '{}');
+  const r = await call(`/api/me/checks/${eq.id}`, { cookie: staff, method: 'POST', form: f });
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /Scan the QR code/);
+  const f2 = new FormData(); f2.set('answers', '{}'); f2.set('qr', 'wrongwrongwrong');
+  assert.equal((await call(`/api/me/checks/${eq.id}`, { cookie: staff, method: 'POST', form: f2 })).status, 403);
+  const cl = (await get('/api/me', staff)).checks.find((c) => c.kind === 'checklist');
+  if (cl) assert.equal(cl.needsScan, false);
 });
