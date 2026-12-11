@@ -869,3 +869,10 @@ nav.tabbar.four a.tab svg { width: 21px; height: 21px; }
 .share-x { flex: none; width: 32px; height: 32px; border-radius: 16px; border: 0; background: transparent; color: var(--muted); font-size: 20px; cursor: pointer; }
 body:has(.share-pop) .view { padding-bottom: 170px; }
 @media (prefers-reduced-motion: reduce) { .share-pop { animation: none; } }
+
+/* v0.51.4 Two-step code form: the button sits clearly below the code box */
+#tsf { display: flex; flex-direction: column; gap: 0; padding-bottom: 8px; }
+#tsf .field { margin-top: 10px; }
+#tsf .ts-input { height: auto !important; min-height: 58px; padding: 12px 14px; line-height: 1.2; box-sizing: border-box; }
+#tsf > .btn { position: relative; margin-top: 22px !important; transform: none; }
+#tsout:not(:empty) { margin-top: 12px; }

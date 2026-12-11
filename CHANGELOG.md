@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.4 — 2026-12-11
+- Two-step sign-in: the **Turn on two-step sign-in** / confirm button now sits clearly below the code box instead of overlapping it.
+
 ## 0.51.3 — 2026-12-11
 - Control Centre opening sequence now plays **every time** you open it and takes about **2 seconds**. Tap or any key still skips it.
 - Portal **Overview** tidied: every box sits one under another at the same width, and nothing runs off the page on a phone (quick links are two across).
