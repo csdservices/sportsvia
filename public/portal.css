@@ -889,3 +889,13 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
 .sub-details .sub-form { margin-top: 14px; }
 .sub-data { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .sub-data .rep-btns { margin: 0; }
+
+/* v0.51.3 Overview: everything one under another, nothing wider than the page */
+.ov-groups, .ov-side { display: flex !important; flex-direction: column; gap: 16px; align-items: stretch !important; width: 100%; }
+.ov-groups > *, .ov-side > *, main > .panel, main > section { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.place-grid { grid-template-columns: 1fr !important; }
+.orb-hero .grow { min-width: 0; }
+@media (max-width: 520px) {
+  .quick-links, .quick-links.phone-only { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .quick-links .ql { min-width: 0; }
+}

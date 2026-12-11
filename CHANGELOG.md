@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.51.3 — 2026-12-11
+- Control Centre opening sequence now plays **every time** you open it and takes about **2 seconds**. Tap or any key still skips it.
+- Portal **Overview** tidied: every box sits one under another at the same width, and nothing runs off the page on a phone (quick links are two across).
+
 ## 0.51.2 — 2026-12-11
 - Control Centre **opening sequence**: an authorisation code is entered digit by digit over a moving grid, then "Access granted". Once per session; tap or any key skips it; off for people who prefer reduced motion.
 - **Side menu no longer jumps**: moving between pages keeps the menu exactly where it was and only swaps the page.

@@ -380,13 +380,13 @@ a.pl-card:hover { border-color: rgba(200,245,90,.4); }
 .ci-status { font-size: 13px; letter-spacing: .28em; min-height: 18px; }
 .ci-dots::after { content: ''; animation: ci-dots 1s steps(4) infinite; } @keyframes ci-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
 .ci-bar { width: 280px; height: 3px; background: rgba(200,245,90,.15); border-radius: 2px; overflow: hidden; }
-.ci-bar i { display: block; height: 100%; width: 0; background: #c8f55a; box-shadow: 0 0 10px #c8f55a; animation: ci-load 1.6s cubic-bezier(.6,.1,.3,1) forwards; }
+.ci-bar i { display: block; height: 100%; width: 0; background: #c8f55a; box-shadow: 0 0 10px #c8f55a; animation: ci-load 1.2s cubic-bezier(.6,.1,.3,1) forwards; }
 @keyframes ci-load { to { width: 100%; } }
 .cc-intro.ci-ok .ci-st { color: #fff; text-shadow: 0 0 14px #c8f55a, 0 0 30px #c8f55a; }
 .cc-intro.ci-ok .ci-dots { display: none; }
 .cc-intro.ci-ok .ci-digits { animation: ci-flash .5s ease-out; }
 @keyframes ci-flash { 0%, 100% { filter: none; } 40% { filter: brightness(1.6); } }
-.cc-intro.ci-out { animation: ci-out .5s ease-in forwards; }
+.cc-intro.ci-out { animation: ci-out .35s ease-in forwards; }
 @keyframes ci-out { to { opacity: 0; transform: scale(1.08); filter: blur(6px); } }
 @media (max-width: 520px) { .ci-d { width: 42px; height: 58px; font-size: 30px; } .ci-digits { gap: 7px; } .ci-top { font-size: 9px; gap: 8px; letter-spacing: .16em; } }
 /* Control Centre forms: full width (the portal's .stack lines things up on the right) */

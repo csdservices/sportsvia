@@ -102,11 +102,8 @@ const REVIEW_REPLIES = [
 let me = null;
 let data = { queue: null, notices: null, requests: null, orgs: null };
 let current = null; // record id open in the queue
-// Opening sequence: a code is entered digit by digit, then "Access granted". Once per session; tap or any key skips it.
+// Opening sequence: a code is entered digit by digit, then "Access granted". Plays every time (about 2 s); tap or any key skips it.
 (function intro() {
-  let seen = false; try { seen = sessionStorage.getItem('sv-cc-intro') === '1'; } catch {}
-  if (seen || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  try { sessionStorage.setItem('sv-cc-intro', '1'); } catch {}
   const code = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10));
   const w = document.createElement('div');
   w.className = 'cc-intro'; w.setAttribute('aria-hidden', 'true');
@@ -120,17 +117,17 @@ let current = null; // record id open in the queue
     <div class="ci-foot">${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false })} AEST · NODE SYD-01 · TAP TO SKIP</div>`;
   document.body.appendChild(w);
   const ds = [...w.querySelectorAll('.ci-d')], timers = [];
-  const done = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); w.classList.add('ci-out'); setTimeout(() => w.remove(), 520); document.removeEventListener('keydown', done); };
+  const done = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); w.classList.add('ci-out'); setTimeout(() => w.remove(), 360); document.removeEventListener('keydown', done); };
   w.addEventListener('click', done); document.addEventListener('keydown', done, { once: true });
   // Each digit spins, then locks in turn
   ds.forEach((d, i) => {
     const spin = setInterval(() => { d.textContent = Math.floor(Math.random() * 10); }, 45);
     timers.push(spin);
-    timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; d.classList.add('lock'); }, 450 + i * 190));
+    timers.push(setTimeout(() => { clearInterval(spin); d.textContent = code[i]; d.classList.add('lock'); }, 300 + i * 150));
   });
-  const lockAt = 450 + ds.length * 190;
-  timers.push(setTimeout(() => { w.querySelector('.ci-st').textContent = 'ACCESS GRANTED'; w.classList.add('ci-ok'); }, lockAt + 150));
-  timers.push(setTimeout(done, lockAt + 1050));
+  const lockAt = 300 + ds.length * 150;
+  timers.push(setTimeout(() => { w.querySelector('.ci-st').textContent = 'ACCESS GRANTED'; w.classList.add('ci-ok'); }, lockAt + 80));
+  timers.push(setTimeout(done, lockAt + 450));
 })();
 start();
 async function start() {
