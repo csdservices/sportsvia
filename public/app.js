@@ -1545,8 +1545,8 @@ function openIdCard() {
   const back = document.createElement('div');
   back.className = 'idsheet-back';
   back.innerHTML = `<div class="idcard" role="dialog" aria-modal="true" aria-label="Digital ID">
-      <button type="button" class="idcard-x" aria-label="Close Digital ID">${icon('x', 18, 2.6)}</button>
-      <div class="idcard-body">${idCardHtml()}</div></div>`;
+      <div class="idcard-body">${idCardHtml()}</div>
+      <button type="button" class="idcard-back">${icon('back', 20, 2.6)} Back</button></div>`;
   const card = back.querySelector('.idcard');
   // Grow from the ID button
   const r = btn?.getBoundingClientRect();
@@ -1556,7 +1556,7 @@ function openIdCard() {
   idCardEl = back;
   requestAnimationFrame(() => requestAnimationFrame(() => back.classList.add('in')));
   back.addEventListener('click', (e) => { if (e.target === back) location.hash = '#/'; });
-  card.querySelector('.idcard-x').onclick = () => { location.hash = '#/'; };
+  card.querySelector('.idcard-back').onclick = () => { location.hash = '#/'; };
   document.addEventListener('keydown', idCardKeys);
   loadIdCode();
 }

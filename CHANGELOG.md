@@ -5,7 +5,7 @@ organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
 ## 0.65.0 — 2026-12-12
-- **Digital ID is a liquid-glass card.** Tapping the ID button grows a frosted glass card out of the button, over Home (blurred behind), with a soft light sweeping across it; the close button, tapping outside, Escape or Back shrink it back into the button. Light mode gets frosted white glass. Reduced-motion settings get a simple fade.
+- **Digital ID is a liquid-glass card.** Tapping the ID button grows a frosted glass card out of the button, over Home (blurred behind), with a soft light sweeping across it; a full-width **Back** bar along the bottom of the card, tapping outside, Escape or the phone's Back shrink it back into the button. Light mode gets frosted white glass. Reduced-motion settings get a simple fade.
 - **No more jumping or resizing.** Home stays put underneath, background refreshes update the card in place without re-animating, and a still-live QR code is reused instead of flashing a spinner.
 
 ## 0.64.0 — 2026-12-12
