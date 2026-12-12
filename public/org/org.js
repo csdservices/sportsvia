@@ -243,8 +243,9 @@ async function renderPage() {
       return drawPerson(m, approvals);
     }
     if (page === 'reports') {
-      if (!options) options = await (await api(`/org/${encodeURIComponent(orgId)}/report-options`)).json();
-      Promise.all([load('approvals'), load('members')]).then(() => { shell('', page); drawReports(); }).catch(() => {});
+      const [opts] = await Promise.all([options || api(`/org/${encodeURIComponent(orgId)}/report-options`).then((r) => r.json()), load('approvals').catch(() => {}), load('members').catch(() => {})]);
+      options = opts;
+      shell('', page);
       return drawReports();
     }
     if (page === 'settings') { await load('members').catch(() => {}); shell('', page); return drawSettings(); }

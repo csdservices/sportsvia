@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.59.1 — 2026-12-12
+- **Reports opens smoothly** like the other pages: it waits for its data and draws once, instead of drawing and then redrawing a moment later.
+
 ## 0.59.0 — 2026-12-12
 - **Everything is at a location.** Businesses and clubs can no longer sit at the organisation level: a business is always at a location, and a club is at a location or inside a business there. The add form asks which location (and picks it for you if there's only one); moving something away from every location is refused. Anything older that isn't at a location shows under **Needs a location** on Structure until it's edited.
 - The **Setup** menu is now called **Settings**.
