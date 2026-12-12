@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.60.0 — 2026-12-12
+- **New prices and plans.** Basic $2, Plus $3, Pro $4 per member a month (annual about two months free: $1.67, $2.50, $3.33; monthly minimums $20, $30, $40).
+- **Plus is available now** alongside Basic. Plus adds equipment registers and inspections (QR codes), checklists and document uploads. Pro (coming soon) adds compliance training, best-practice policy templates and advanced reporting.
+
 ## 0.59.2 — 2026-12-12
 - **Light mode uses the organisation's colour** like dark mode does: the page background glow, the Organisation view tag, the phone header outline and button shadows now follow the accent colour instead of staying SportsVIA green.
 

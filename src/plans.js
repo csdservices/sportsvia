@@ -20,15 +20,15 @@ export const READ_ONLY_DAYS = 30;
 // Prices in Australian dollars per active linked member, plus GST. Placeholders
 // until pricing is final: change them here and every screen follows.
 export const PLANS = [
-  { id: 'basic', name: 'Basic', available: true, monthly: 3.0, annual: 2.5, minimumMonthly: 30,
+  { id: 'basic', name: 'Basic', available: true, monthly: 2.0, annual: 1.67, minimumMonthly: 20,
     tagline: 'Qualifications and compliance',
     features: ['Roles with required qualifications', 'Every certificate checked by SportsVIA', 'Approvals, reminders and expiry tracking', 'QLD Blue Card register', 'Compliance reports (PDF and spreadsheet)', 'Digital ID and Role check', 'Sites, sports and clubs with their own admins'] },
-  { id: 'plus', name: 'Plus', available: false, monthly: 4.5, annual: 3.75, minimumMonthly: 45,
-    tagline: 'Adds training and policies',
-    features: ['Everything in Basic', 'Compliance training for your people', 'Best-practice policy templates'] },
-  { id: 'pro', name: 'Pro', available: false, monthly: 6.0, annual: 5.0, minimumMonthly: 60,
-    tagline: 'Adds equipment and deeper reporting',
-    features: ['Everything in Plus', 'Equipment registers and inspections (QR codes)', 'Advanced reporting and insights'] },
+  { id: 'plus', name: 'Plus', available: true, monthly: 3.0, annual: 2.5, minimumMonthly: 30,
+    tagline: 'Adds equipment, checklists and documents',
+    features: ['Everything in Basic', 'Equipment registers and inspections (QR codes)', 'Checklists', 'Document uploads, with who’s read them'] },
+  { id: 'pro', name: 'Pro', available: false, monthly: 4.0, annual: 3.33, minimumMonthly: 40,
+    tagline: 'Adds training, policies and deeper reporting',
+    features: ['Everything in Plus', 'Compliance training for your people', 'Best-practice policy templates', 'Advanced reporting and insights'] },
   { id: 'enterprise', name: 'Enterprise', available: false, contact: true,
     tagline: 'For governing bodies and large groups',
     features: ['Everything in Pro', 'Roll out across affiliated clubs', 'Integrations and single sign-on', 'Dedicated support and invoicing'] },

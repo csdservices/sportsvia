@@ -43,7 +43,7 @@ test('plans and prices are public; the price has a monthly minimum', async () =>
   assert.equal(priceFor(basic, 5).perMonth, basic.minimumMonthly);
   assert.equal(priceFor(basic, 5).minimumApplies, true);
   assert.equal(priceFor(basic, 40).perMonth, 40 * basic.monthly);
-  assert.equal(priceFor(basic, 40, 'annual').perYear, 40 * basic.annual * 12);
+  assert.equal(priceFor(basic, 40, 'annual').perYear, Math.round(40 * basic.annual * 12 * 100) / 100);
 });
 
 test('signing in from the sign-up pages comes back to them, and only to them', async () => {
@@ -91,7 +91,7 @@ test('the trial covers up to 20 people, linked or invited', async () => {
 });
 
 test('choosing Basic ends the trial and lifts the cap; coming-soon plans can’t be chosen', async () => {
-  assert.equal((await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'plus' })).status, 400);
+  assert.equal((await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'pro' })).status, 400);
   assert.equal((await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'enterprise' })).status, 400);
   const r = await (await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'basic', cycle: 'annual' })).json();
   assert.equal(r.account.kind, 'active');

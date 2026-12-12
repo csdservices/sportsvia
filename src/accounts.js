@@ -124,7 +124,7 @@ export async function startApi(request, env, person, p, { uniqueId }) {
     const cycle = body.cycle === 'annual' ? 'annual' : 'monthly';
     if (!plan) throw new HttpError(400, 'Choose a plan');
     if (plan.contact) throw new HttpError(400, 'Enterprise is arranged with SportsVIA directly. Please get in touch.');
-    if (!plan.available) throw new HttpError(400, `${plan.name} is coming soon. Basic is available now.`);
+    if (!plan.available) throw new HttpError(400, `${plan.name} is coming soon. Basic and Plus are available now.`);
     if (acct.kind === 'closed') throw new HttpError(409, 'This organisation has closed. Start a new trial to come back.');
     const members = await billableMembers(db, orgId);
     // With online billing on, the plan starts once payment is set up (Stripe tells us through the webhook)

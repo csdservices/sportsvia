@@ -43,12 +43,12 @@ test('dashboard and customers: stages, health and flags', async () => {
   const c = (await get('/api/admin/customers', admin)).find((x) => x.id === orgId);
   assert.equal(c.stage, 'trial');
   assert.ok(c.health >= 0 && c.health <= 100);
-  assert.ok(c.potential >= 30, 'a trial shows what it would be worth (the minimum at least)');
+  assert.ok(c.potential >= 20, 'a trial shows what it would be worth (the minimum at least)');
   await post(`/api/admin/organisations/${orgId}/subscription`, admin, { status: 'active', plan: 'pro', cycle: 'invoice' });
   const paying = (await get('/api/admin/customers', admin)).find((x) => x.id === orgId);
   assert.equal(paying.stage, 'paying');
-  assert.equal(paying.monthly, 60, 'Pro minimum with no members');
-  assert.equal((await get('/api/admin/business', admin)).mrr >= 60, true);
+  assert.equal(paying.monthly, 40, 'Pro minimum with no members');
+  assert.equal((await get('/api/admin/business', admin)).mrr >= 40, true);
 });
 
 test('search finds customers and people', async () => {
