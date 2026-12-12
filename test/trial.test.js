@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import worker from '../src/worker.js';
 import { d1, r2 } from '../dev/shims.js';
 import { runAccountJobs } from '../src/accounts.js';
-import { priceFor, planById, accountState } from '../src/plans.js';
+import { priceFor, planById, accountState, featuresOf } from '../src/plans.js';
 
 const env = {
   DB: d1(':memory:'),
@@ -90,6 +90,22 @@ test('the trial covers up to 20 people, linked or invited', async () => {
   assert.equal(status.members, 0, 'invitations are not billable');
 });
 
+test('features follow the plan: trials get Plus, SportsVIA-set-up organisations get everything', async () => {
+  assert.deepEqual(featuresOf({ account_status: 'trial' }), { equipment: true, documents: true, training: false });
+  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'basic' }), { equipment: false, documents: false, training: false });
+  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'plus' }), { equipment: true, documents: true, training: false });
+  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'pro' }), { equipment: true, documents: true, training: true });
+  assert.deepEqual(featuresOf({ account_status: null, plan: null }), { equipment: true, documents: true, training: true });
+  // In a trial: equipment and documents open, training locked
+  assert.equal((await call(`/api/org/${orgId}/equipment`, { cookie: owner })).status, 200);
+  assert.equal((await call(`/api/org/${orgId}/documents`, { cookie: owner })).status, 200);
+  const t = await call(`/api/org/${orgId}/training`, { cookie: owner });
+  assert.equal(t.status, 403);
+  assert.equal((await t.json()).needsPlan, 'pro');
+  const mine = (await get('/api/my-organisations', owner)).find((o) => o.id === orgId);
+  assert.deepEqual(mine.features, { equipment: true, documents: true, training: false });
+});
+
 test('choosing Basic ends the trial and lifts the cap; coming-soon plans can’t be chosen', async () => {
   assert.equal((await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'pro' })).status, 400);
   assert.equal((await post(`/api/start/organisations/${orgId}/plan`, owner, { plan: 'enterprise' })).status, 400);
@@ -97,6 +113,10 @@ test('choosing Basic ends the trial and lifts the cap; coming-soon plans can’t
   assert.equal(r.account.kind, 'active');
   assert.equal(r.account.plan, 'basic');
   assert.equal(r.account.cycle, 'annual');
+  const eq = await call(`/api/org/${orgId}/equipment`, { cookie: owner });
+  assert.equal(eq.status, 403, 'Basic has no equipment');
+  assert.equal((await eq.json()).needsPlan, 'plus');
+  assert.equal((await call(`/api/org/${orgId}/documents`, { cookie: owner })).status, 403, 'or documents');
   assert.equal((await post(`/api/org/${orgId}/invitations`, owner, { email: 'late@club.test', positionIds: [] })).status, 201);
   assert.equal((await post(`/api/start/organisations/${orgId}/leave`, owner, {})).status, 409, 'active plans are cancelled with SportsVIA');
 });

@@ -1176,3 +1176,9 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 [data-theme="light"] .btn.ghost, [data-theme="light"] .btn.danger, [data-theme="light"] .btn.light { box-shadow: none; }
 [data-theme="light"] .opb-tag { background: var(--accent-text); color: #fff; }
 @media (max-width: 900px) { aside.side.org-side { border-color: var(--accent-soft); } }
+/* v0.61.0: a part of the portal that isn't in the organisation's plan */
+.locked-pg { max-width: 560px; margin: 24px auto; text-align: center; padding: 34px 26px; }
+.locked-pg h1 { margin: 12px 0 6px; font-size: 26px; }
+.locked-pg p { margin: 0 0 14px; }
+.locked-ic { display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; background: var(--accent-soft); color: var(--accent-text); }
+.opb-tag { background: var(--accent); color: var(--accent-ink); }

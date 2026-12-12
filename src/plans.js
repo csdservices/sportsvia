@@ -35,6 +35,34 @@ export const PLANS = [
 ];
 export const planById = (id) => PLANS.find((p) => p.id === id) || null;
 
+// Which plan each locked part of the portal needs. Everything else is in Basic.
+export const FEATURES = {
+  equipment: { plan: 'plus', name: 'Equipment, inspections and checklists' },
+  documents: { plan: 'plus', name: 'Documents' },
+  training: { plan: 'pro', name: 'Training' },
+};
+const RANK = { basic: 1, plus: 2, pro: 3, enterprise: 4 };
+const TRIAL_PLAN = 'plus'; // a free trial gets the best plan on sale now
+// The plan an organisation's features follow. Organisations SportsVIA set up
+// with no plan (GSA, the demo, pilots) get everything.
+export function featurePlan(org) {
+  if (!org) return 'basic';
+  if (org.account_status === 'trial') return TRIAL_PLAN;
+  if (!org.account_status && !org.plan) return 'enterprise';
+  return RANK[org.plan] ? org.plan : 'basic';
+}
+export function featuresOf(org) {
+  const have = RANK[featurePlan(org)];
+  return Object.fromEntries(Object.entries(FEATURES).map(([k, f]) => [k, have >= RANK[f.plan]]));
+}
+// Which of these organisations have a feature (for the staff side, across organisations)
+export async function orgsWith(db, orgIds, feature) {
+  const ids = [...new Set(orgIds)];
+  if (!ids.length) return new Set();
+  const rows = (await db.prepare(`SELECT id, plan, account_status FROM organisations WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results || [];
+  return new Set(rows.filter((o) => featuresOf(o)[feature]).map((o) => o.id));
+}
+
 // Price for a number of members: per member, with the plan's monthly minimum.
 export function priceFor(plan, members, cycle = 'monthly') {
   if (!plan || plan.contact) return null;

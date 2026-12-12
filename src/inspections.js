@@ -15,6 +15,7 @@ import { notify } from './notify.js';
 import { buildInspectionLog } from './report.js';
 import { qrSVG } from '../public/qr.js';
 import { escapeHtml } from './util.js';
+import { orgsWith } from './plans.js';
 
 export const FREQUENCIES = ['daily', 'weekly', 'monthly'];
 const KINDS = ['task', 'yesno', 'number', 'choice', 'photo', 'date', 'text'];
@@ -152,7 +153,13 @@ async function adminsFor(db, e, units) {
 // ---------------------------------------------------------------- staff side (the passport)
 // Every check this person is responsible for, with whether it's been done this period
 // Days off (a daily check on chosen days only) are left out, except when opening a check directly or by QR code
-export async function checksFor(db, personId, day = todayBrisbane(), now = brisbaneNow(), { includeDaysOff = false } = {}) {
+// Only organisations whose plan includes equipment
+export async function checksFor(db, personId, ...rest) {
+  const list = await allChecksFor(db, personId, ...rest);
+  const ok = await orgsWith(db, list.map((c) => c.orgId), 'equipment');
+  return list.filter((c) => ok.has(c.orgId));
+}
+async function allChecksFor(db, personId, day = todayBrisbane(), now = brisbaneNow(), { includeDaysOff = false } = {}) {
   const mems = await all(db, `SELECT ms.id, ms.org_id, o.name AS org_name FROM memberships ms JOIN organisations o ON o.id = ms.org_id
     WHERE ms.person_id = ? AND ms.status = 'active' AND ms.inspections_enabled = 1 AND (o.account_status IS NULL OR o.account_status != 'closed')`, personId);
   if (!mems.length) return [];

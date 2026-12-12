@@ -124,6 +124,13 @@ function applyBrand(accent = currentOrg()?.accent) {
   document.title = `${currentOrg()?.name || 'SportsVIA'} · Staff compliance`;
 }
 const currentOrg = () => orgs.find((o) => o.id === orgId);
+// Parts of the portal that depend on the organisation's plan
+const PAGE_FEATURE = { inspections: 'equipment', checklists: 'equipment', documents: 'documents', training: 'training' };
+const FEATURE_INFO = { equipment: ['Plus', 'Equipment, inspections and checklists', 'Register equipment with QR stickers, run inspections and daily checklists, and see problems as staff find them.'],
+  documents: ['Plus', 'Documents', 'Share policies and documents with your staff and see who’s read them.'],
+  training: ['Pro', 'Training', 'Record inductions and training, and add them to your roles.'] };
+const hasFeature = (f) => { const fs = currentOrg()?.features; return !fs || fs[f] !== false; };
+const pageOn = (id) => !PAGE_FEATURE[id] || hasFeature(PAGE_FEATURE[id]);
 
 // The menu, in five groups. On phones the groups are a bar along the bottom, with the group's pages as tabs at the top.
 const NAV = [
@@ -133,7 +140,7 @@ const NAV = [
   { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports']] },
   { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
 ];
-const navPages = (g) => g.pages.filter(([id]) => id !== 'billing' || isOrgAdmin()).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
+const navPages = (g) => g.pages.filter(([id]) => (id !== 'billing' || isOrgAdmin()) && pageOn(id)).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
 const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : page === 'compliance' ? NAV[3] : NAV[0]);
 // On phones the bottom bar's Setup button opens a page listing the setup pages
 const barHref = (g) => (g.id === 'setup' ? '#/manage' : g.id === 'compliance' ? '#/compliance' : '#/' + navPages(g)[0][0]);
@@ -212,7 +219,9 @@ function subtreeIds(id) {
   while (grew) { grew = false; for (const u of us) if (u.parentId && ids.has(u.parentId) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }
   return ids;
 }
+const LOCKED_EMPTY = { equipment: () => ({ equipment: [], problems: [] }), documents: () => ({ documents: [] }), training: () => [] };
 async function load(what) {
+  if (LOCKED_EMPTY[what] && !hasFeature(what)) return (cache[what] ||= LOCKED_EMPTY[what]());
   if (!cache[what]) cache[what] = await (await api(`/org/${encodeURIComponent(orgId)}/${what}`)).json();
   return cache[what];
 }
@@ -232,6 +241,7 @@ async function renderPage() {
   if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
+  if (!pageOn(page)) { shell('', navPage); return drawLocked(PAGE_FEATURE[page]); }
   try {
     if (page === 'person') {
       const id = new URLSearchParams(location.hash.split('?')[1] || '').get('m');
@@ -497,9 +507,9 @@ function gettingStarted(members) {
     { t: 'Invite your people', sub: 'One at a time or from a spreadsheet, with a start date if they start later.', done: members.length > 0, href: '#/members', go: 'Invite people' },
     { t: 'Someone accepts', sub: members.length && !active.length ? `Waiting for ${members.length === 1 ? 'them' : 'your people'} to accept on their phone.` : 'They accept on their phone and add their qualifications.', done: active.length > 0, href: '#/members', go: 'See members' },
     { t: 'Add your logo', sub: 'Shown to your staff in their passport and on your reports.', done: !!currentOrg().logoUrl, href: '#/settings', go: 'Add logo', optional: true },
-    { t: 'Add equipment to check', sub: 'A defibrillator, first aid kit or pool water test, from a ready-made checklist.', done: !!cache.equipment?.equipment?.length, href: '#/inspections', go: 'Add equipment', optional: true },
-    { t: 'Share a policy', sub: 'Upload a policy and ask staff to confirm they’ve read it.', done: !!cache.documents?.documents?.length, href: '#/documents', go: 'Upload', optional: true },
-  ];
+    { t: 'Add equipment to check', sub: 'A defibrillator, first aid kit or pool water test, from a ready-made checklist.', done: !!cache.equipment?.equipment?.length, href: '#/inspections', locked: !pageOn('inspections'), go: 'Add equipment', optional: true },
+    { t: 'Share a policy', sub: 'Upload a policy and ask staff to confirm they’ve read it.', done: !!cache.documents?.documents?.length, href: '#/documents', locked: !pageOn('documents'), go: 'Upload', optional: true },
+  ].filter((x) => !x.locked);
   if (steps.every((x) => x.done)) { if (!currentOrg().setupDone) setSetupDone(true).catch(() => {}); return null; }
   const required = steps.filter((x) => !x.optional), extras = steps.filter((x) => x.optional);
   const ready = required.every((x) => x.done);
@@ -559,7 +569,7 @@ function drawOverview(members, approvals) {
       <a class="glass ql" href="#/check"><span class="ql-ic">${svg('ok', 18, 2.4)}</span><span>Role check</span></a>
       <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
       <a class="glass ql" href="#/expiring"><span class="ql-ic">${svg('cal', 18, 2.2)}${soon ? `<span class="badge-n">${soon}</span>` : ''}</span><span>Expiring</span></a>
-      <a class="glass ql" href="#/inspections"><span class="ql-ic">${svg('clip', 18, 2.2)}${cache.equipment?.problems.length ? `<span class="badge-n bad">${cache.equipment.problems.length}</span>` : ''}</span><span>Inspections</span></a></div>`; })()}
+      ${pageOn('inspections') ? `<a class="glass ql" href="#/inspections"><span class="ql-ic">${svg('clip', 18, 2.2)}${cache.equipment?.problems.length ? `<span class="badge-n bad">${cache.equipment.problems.length}</span>` : ''}</span><span>Inspections</span></a>` : ''}</div>`; })()}
     ${(() => {
       // Calmer overview: what needs you now, what's coming up, and what's fine
       const all = todoItems(members, approvals);
@@ -600,7 +610,7 @@ function drawManage() {
     isOrgAdmin() ? ['settings', 'sliders', 'Branding', 'Your logo and colour, and light or dark mode'] : ['settings', 'sun', 'Appearance', 'Light or dark mode'],
     ...(isOrgAdmin() ? [['billing', 'card', 'Subscription', 'Your plan, billing, payment and invoices'], ...(currentOrg().setupDone ? [] : [['setup', 'home', 'Setup guide', 'The four steps to get going']])] : [])];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Settings</h1></div>
-    <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
+    <section class="glass panel"><ul class="olist manage-list">${items.filter(([id]) => pageOn(id)).map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
       <div class="grow"><div class="title">${t}</div><div class="meta">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
 }
 
@@ -751,8 +761,18 @@ function drawComplianceHub() {
     ['checklists', 'ok', 'Checklists', clProbs ? `${clProbs} task${clProbs === 1 ? '' : 's'} not done` : 'Opening, closing and other flows of tasks'],
     ['documents', 'doc', 'Policies and documents', 'Shared with your staff, and who’s read them'], ['reports', 'pack', 'Reports', 'Compliance report, evidence packs and spreadsheets']];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Compliance</h1></div>
-    <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
+    <section class="glass panel"><ul class="olist manage-list">${items.filter(([id]) => pageOn(id)).map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
       <div class="grow"><div class="title">${t}</div><div class="meta ${(id === 'inspections' && eqProbs) || (id === 'checklists' && clProbs) ? 'bad-text' : ''}">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
+}
+
+// ------------------------------------------------------------ A part of the portal not in the organisation's plan
+function drawLocked(f) {
+  const [plan, name, what] = FEATURE_INFO[f] || ['a higher', 'This', ''];
+  document.querySelector('main').innerHTML = `<section class="glass panel locked-pg">
+    <span class="locked-ic">${svg('lock', 22, 2.2)}</span>
+    <h1>${esc(name)}</h1><p class="muted">${esc(what)}</p>
+    <p><b>${esc(name)} ${name.includes(',') || name.endsWith('s') ? 'are' : 'is'} part of the ${esc(plan)} plan.</b> ${isOrgAdmin() ? 'Change your plan to turn it on.' : 'Ask an organisation admin if you need it.'}</p>
+    ${isOrgAdmin() ? '<a class="btn" href="#/billing">See plans</a>' : ''}</section>`;
 }
 
 // ------------------------------------------------------------ Policies and documents

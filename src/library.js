@@ -7,6 +7,7 @@ import { loadUnits, subtree, unitPath } from './structure.js';
 import { notify } from './notify.js';
 import { isAssigned } from './inspections.js';
 import { buildDocumentAudit } from './report.js';
+import { orgsWith } from './plans.js';
 
 // Document icons: a colour from this palette and/or one emoji (organisations choose; staff see it in their passport)
 export const ICON_COLORS = ['blue', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'purple', 'teal', 'grey'];
@@ -48,7 +49,13 @@ function fileFrom(form) {
 }
 
 // ---------------------------------------------------------------- staff side
+// Only organisations whose plan includes documents
 export async function documentsFor(db, personId) {
+  const list = await allDocumentsFor(db, personId);
+  const ok = await orgsWith(db, list.map((d) => d.orgId), 'documents');
+  return list.filter((d) => ok.has(d.orgId));
+}
+async function allDocumentsFor(db, personId) {
   const mems = await all(db, `SELECT ms.id, ms.org_id, o.name AS org_name FROM memberships ms JOIN organisations o ON o.id = ms.org_id
     WHERE ms.person_id = ? AND ms.status = 'active' AND (o.account_status IS NULL OR o.account_status != 'closed')`, personId);
   if (!mems.length) return [];
