@@ -4,6 +4,16 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.67.0 — 2026-12-12
+- **Passport feels smoother.** Tapping a qualification grows it out of the row you tapped (where the browser supports view transitions). Moving between **Me, Organisation and Settings** slides left or right, and you can **swipe** between them. The orb **celebrates** with a glow and sparks when you become compliant or another qualification is verified. A sheet (like Add a photo) closes when you move to another screen.
+- **Add a photo**: Choose a photo and Take a photo are full-width buttons, one under the other, so they never wrap.
+- **Members as cards on phones**, each person with a **status ring** around their initials (green, amber, red, purple or grey); the ring shows on computers too.
+- **Overview**: once the orb scrolls away, a slim glass bar at the top keeps the compliance figure in view (tap it for Members).
+- **Skeleton loading** (grey placeholder shapes) instead of spinners in the portal, the Control Centre and the passport's Help and support.
+- **Empty states with small illustrations** in the organisation's colour: equipment, checklists, documents, members, approvals, roles, training, support and passport notifications.
+- **One button system** across the passport, portal and Control Centre (`public/ui.css`, loaded last everywhere): the same heights, rounding, small size, ghost style, focus ring and press effect.
+- **Light and dark mode follow the organisation's colour** in the remaining places that were still SportsVIA green: the active side-menu item and tabs, report cards, chips and template picks, switches, progress bars, search results and Business tags.
+
 ## 0.66.1 — 2026-12-12
 - **Privacy Policy 1.1** (updated 12 December 2026): now covers profile photos (shown on the Digital ID scan), equipment inspections and checklists, the in-app QR scanner (camera used on the phone only, nothing kept), staff training records, support requests and screenshots, two-step sign-in secrets and recovery codes, notifications and emails, website enquiries and organisation billing contacts, the SportsVIA team's limited access and the read-only support view, location/business/club admins seeing only their part, logged and owner-notified contact-detail downloads, offline copies on the phone, the 7-year clean-up and the 30 days to download when an organisation leaves. Fixed: it wrongly said we don't collect date of birth. Help and support added as a way to contact us. Everyone is **not** asked to agree again (how information is shared hasn't changed).
 

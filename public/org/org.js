@@ -245,7 +245,7 @@ async function renderPage() {
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
   if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'support', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
-  shell('<div class="spinner"></div>', navPage);
+  shell(skeleton(page), navPage);
   if (!pageOn(page)) { shell('', navPage); return drawLocked(PAGE_FEATURE[page]); }
   try {
     if (page === 'person') {
@@ -566,6 +566,7 @@ function drawOverview(members, approvals) {
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
+    ${(() => { const c = orgCompliance(members); return `<a class="ov-mini" id="ovmini" href="#/members" aria-hidden="true" tabindex="-1">${orb(c.tone, 34)}<span class="grow"><b>${esc(c.pct !== null ? c.pct + '% compliant' : c.word)}</b><small>${esc(c.pct !== null ? c.word : 'Compliance shows once people accept their roles')}</small></span>${svg('chev', 16, 2.4)}</a>`; })()}
     ${(() => { const soon = expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length; return `<div class="quick-links">
       <a class="glass ql" href="#/check"><span class="ql-ic">${svg('ok', 18, 2.4)}</span><span>Role check</span></a>
       <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
@@ -609,6 +610,21 @@ function drawOverview(members, approvals) {
   document.getElementById('orbinfo')?.addEventListener('click', orbInfo);
   document.getElementById('remindall')?.addEventListener('click', remindAll);
   bindGettingStarted();
+  // The orb shrinks into a slim bar once it's scrolled out of view
+  watchMiniOrb();
+}
+// The slim bar follows whichever Overview is on screen (the page can redraw while you're on it)
+let miniWatching = false;
+function watchMiniOrb() {
+  const check = () => {
+    const hero = document.querySelector('.orb-hero'), mini = document.getElementById('ovmini');
+    if (!hero || !mini) return;
+    const on = hero.getBoundingClientRect().bottom < 60;
+    if (mini.classList.contains('on') === on) return;
+    mini.classList.toggle('on', on); mini.setAttribute('aria-hidden', on ? 'false' : 'true'); mini.tabIndex = on ? 0 : -1;
+  };
+  if (!miniWatching) { miniWatching = true; addEventListener('scroll', () => requestAnimationFrame(check), { passive: true }); }
+  check();
 }
 
 // ------------------------------------------------------------ Setup (phones): one page listing the setup pages
@@ -804,7 +820,7 @@ function drawDocuments() {
       [outstanding, outstanding === 1 ? 'Person still to confirm' : 'Confirmations outstanding', outstanding ? 'warn' : 'ok'], [reviewDue.length, 'Due for review', reviewDue.length ? 'warn' : 'none']]
       .map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
       ${DOC_CATS.filter(([c]) => docs.some((x) => x.category === c)).map(([c, l]) => `<h2 class="sect">${l === 'Policy' ? 'Policies' : l + 's'}</h2><section class="glass panel"><ul class="olist">${docs.filter((x) => x.category === c).map(row).join('')}</ul></section>`).join('')}`
-      : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Share your first policy</h2>
+      : `<section class="glass panel insp-empty">${emptyArt('doc')}<h2>Share your first policy</h2>
         <p class="muted">Upload policies, procedures, forms and guides as PDFs. Staff read them inside SportsVIA, with their name on every page and no download button. (Nothing can stop a screenshot, so only share what you’d be comfortable with your staff having.) Choose who sees each one, and ask staff to confirm they’ve read it. They find them in their SportsVIA Passport.</p>
         ${canManage() ? `<button class="btn" id="adddoc2">${svg('plus', 16, 2.6)} Upload a document</button>` : ''}</section>`}`;
   for (const id of ['adddoc', 'adddoc2']) { const b = document.getElementById(id); if (b) b.onclick = () => documentForm(); }
@@ -1007,10 +1023,10 @@ function drawInspections(mode = 'inspections') {
     ${problems.length ? `<section class="glass panel insp-problems"><div class="todo-head"><h2>${cl ? 'Couldn’t be done' : 'Problems to fix'}</h2></div><ul class="olist">${problems.map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">${orb('bad', 30)}
       <div class="grow"><div class="title">${esc(x.equipmentName)}${eqs.find((e) => e.id === x.equipmentId)?.status === 'out' ? ' <span class="eq-out-pill">Out of service</span>' : ''}</div><div class="meta">${esc(x.by)} · ${ago(x.at)}${x.note ? ` · “${esc(x.note)}”` : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
     ${sorted.length ? groupedCards(sorted, card)
-      : cl ? `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Add your first checklist</h2>
+      : cl ? `<section class="glass panel insp-empty">${emptyArt('ok')}<h2>Add your first checklist</h2>
         <p class="muted">Push a flow of tasks to staff, like an opening or closing checklist, on the days you choose. Start from a ready-made one and adjust it to your venue. Staff tick each task as done, or say why they couldn’t, and you’re told straight away.</p>
         ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="addcl2">${svg('plus', 16, 2.6)} Add a checklist</button></div>` : ''}</section>`
-      : `<section class="glass panel insp-empty">${orb('none', 64)}<h2>Set up your first piece of equipment</h2>
+      : `<section class="glass panel insp-empty">${emptyArt('clip')}<h2>Set up your first piece of equipment</h2>
         <p class="muted">Start from a ready-made check (defibrillator, first aid kit, pool water test and more), add a photo and choose how often it’s checked. The staff responsible see it in their SportsVIA Passport, can scan its QR code to start, and anything wrong is flagged to you straight away.</p>
         ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="addeq2">${svg('plus', 16, 2.6)} Add equipment</button></div>` : ''}</section>`}
     ${recent.length ? `<h2 class="sect">${cl ? 'Recently completed' : 'Recent inspections'}</h2><section class="glass panel"><ul class="olist">${recent.slice(0, 15).map((x) => `<li><button type="button" class="orow" data-insp="${esc(x.id)}">
@@ -1436,6 +1452,13 @@ const SUP_EVENT = { resolved: 'Marked as resolved', resolved_by_customer: 'Marke
 const supThread = (messages) => messages.map((m) => m.event && !m.body ? `<div class="sup-ev">${esc(SUP_EVENT[m.event] || m.event)} · ${esc(supDate(m.at))}</div>`
   : `<div class="sup-msg ${m.fromStaff ? 'them' : 'me'}"><div class="sup-by">${esc(m.by)} · ${esc(supDate(m.at))}</div>
     ${m.body ? `<div class="sup-body">${esc(m.body)}</div>` : ''}${m.photoUrl ? `<a href="${esc(m.photoUrl)}" target="_blank" rel="noopener"><img class="sup-img" src="${esc(m.photoUrl)}" alt="Screenshot"></a>` : ''}</div>`).join('');
+// A small illustration for empty lists: soft shapes in the organisation's colour around an icon
+const emptyArt = (ic) => `<div class="empty-art" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="ic">${svg(ic, 34, 2)}</span></div>`;
+// Grey shapes shown while a page loads, roughly the shape of what's coming
+const skeleton = (page) => `<div class="skel" aria-busy="true" aria-label="Loading"><div class="skel-line h"></div>
+  ${['overview', 'check', 'expiring'].includes(page) ? '<div class="skel-tiles"><div class="skel-block"></div><div class="skel-block"></div><div class="skel-block"></div></div><div class="skel-block tall"></div>' : ''}
+  ${[0, 1, 2, 3].map(() => '<div class="skel-row"><span class="skel-circle"></span><div><div class="skel-line w60"></div><div class="skel-line w40"></div></div></div>').join('')}
+  <div class="skel-block"></div></div>`;
 const supBase = () => `/org/${encodeURIComponent(orgId)}/support`;
 async function drawOrgSupport(openId) {
   const main = document.querySelector('main');
@@ -1448,7 +1471,7 @@ async function drawOrgSupport(openId) {
   main.innerHTML = `<div class="page-head"><h1>Support</h1><button class="btn" id="supnew">${svg('plus', 16, 2.6)} Ask SportsVIA for help</button></div>
     <section class="glass panel"><h2>Common fixes</h2>${d.fixes.map((f) => `<details class="sup-fix"><summary>${esc(f.title)}</summary><p>${esc(f.body)}</p></details>`).join('')}</section>
     <section class="glass panel" style="margin-top:16px"><h2>Your organisation’s requests</h2>
-      ${open.length ? `<ul class="olist">${open.map(row).join('')}</ul>` : '<p class="muted small">Nothing open. We usually reply within one business day.</p>'}
+      ${open.length ? `<ul class="olist">${open.map(row).join('')}</ul>` : `<div class="empty-state">${emptyArt('i')}<h3>Nothing open</h3><p>If something isn’t working, check Common fixes first, or ask us. We usually reply within one business day.</p></div>`}
       ${done.length ? `<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Resolved (${done.length})</summary><ul class="olist">${done.map(row).join('')}</ul></details>` : ''}</section>`;
   document.getElementById('supnew').onclick = () => orgSupportForm(d.topics);
 }
@@ -1890,7 +1913,7 @@ function drawMembers(members) {
   if (!members.length) {
     const noRoles = !(cache.positions || []).length;
     main.innerHTML = `<div class="page-head"><h1>Members</h1></div>
-      <section class="glass panel insp-empty">${orb('none', 64)}<h2>Invite your first people</h2>
+      <section class="glass panel insp-empty">${emptyArt('users')}<h2>Invite your first people</h2>
         <p class="muted">Each person gets an invitation, accepts on their phone and adds their qualifications in their free SportsVIA Passport. You’ll see who’s compliant for their role straight away. Someone starting later? Give them a start date and they won’t count against your compliance until then.</p>
         ${canManage() ? `<div class="row-btns" style="justify-content:center"><button class="btn" id="invite">Invite someone</button><button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button></div>` : ''}
         ${canManage() && noRoles ? '<p class="small muted" style="margin-top:12px">Tip: <a href="#/roles">set up your roles</a> first, so you can choose each person’s role when you invite them.</p>' : ''}</section>`;
@@ -1918,7 +1941,7 @@ function drawMembers(members) {
       <table class="otable mtable"><thead><tr>${canManage() ? `<th class="msel-cell"><input type="checkbox" id="mselall" aria-label="Select everyone shown"></th>` : ''}<th>Name</th><th>Roles</th><th>Compliance</th><th class="hide-sm">Contact</th></tr></thead><tbody>
       ${list.map((m) => {
         const [tone, label] = memberPill(m);
-        return `<tr data-m="${esc(m.membershipId)}" tabindex="0">${canManage() ? `<td class="msel-cell"><input type="checkbox" class="msel" value="${esc(m.membershipId)}" ${msel.has(m.membershipId) ? 'checked' : ''} aria-label="Select ${esc(m.name || m.email)}"></td>` : ''}<td class="c-name"><div class="title">${esc(m.name || m.email)}</div>${m.publicId || (m.status === 'active' && m.inspections === false) ? `<div class="meta">${esc(m.publicId || '')}${m.status === 'active' && m.inspections === false ? ' · <span class="insp-off">inspections off</span>' : ''}</div>` : ''}</td>
+        return `<tr data-m="${esc(m.membershipId)}" tabindex="0">${canManage() ? `<td class="msel-cell"><input type="checkbox" class="msel" value="${esc(m.membershipId)}" ${msel.has(m.membershipId) ? 'checked' : ''} aria-label="Select ${esc(m.name || m.email)}"></td>` : ''}<td class="c-name"><div class="m-name"><span class="m-av t-${tone}">${esc(initialsOf(m.name || m.email))}</span><div><div class="title">${esc(m.name || m.email)}</div>${m.publicId || (m.status === 'active' && m.inspections === false) ? `<div class="meta">${esc(m.publicId || '')}${m.status === 'active' && m.inspections === false ? ' · <span class="insp-off">inspections off</span>' : ''}</div>` : ''}</div></div></td>
           <td class="c-roles">${m.status === 'invited' ? `<span class="meta">Waiting for them to accept${(m.invitedTo || []).length ? ': ' + esc(m.invitedTo.map((x) => x.positionName + (x.place ? ` at ${x.place}` : '')).join(', ')) : ''}</span>` : (m.roles.filter((r) => !r.ended).map((r) => `<div class="rl">${orb(roleTone(r)[0], 14)}<span>${esc(r.positionName)}${r.place ? `<span class="meta"> · ${esc(r.place)}</span>` : ''}</span></div>`).join('') || '<span class="meta">No role</span>')}</td>
           <td class="c-comp">${orbLabel(tone, label)}</td><td class="hide-sm"><div class="meta">${esc(m.email)}</div>${m.phone ? `<div class="meta">${esc(m.phone)}</div>` : ''}</td></tr>`;
       }).join('') || `<tr><td colspan="5" class="muted small" style="padding:18px">${members.length ? 'No one matches.' : 'No members yet. Invite someone to get started.'}</td></tr>`}
@@ -2406,7 +2429,7 @@ function drawApprovals(ap) {
     </div>
     ${atab === 'waiting' && list.length > 1 ? `<div class="bulkbar glass"><label class="check" style="margin:0"><input type="checkbox" id="selall"> Select all</label>
       <span class="grow"></span><button class="btn" id="bulkok" disabled>Approve selected</button></div>` : ''}
-    ${list.map(approvalCard).join('') || `<div class="glass soon-card">${atab === 'waiting' ? '<h2 style="margin-top:0">All caught up</h2><p class="muted">Nothing is waiting for your approval.</p>' : '<p class="muted">No decisions yet.</p>'}</div>`}`;
+    ${list.map(approvalCard).join('') || `<div class="glass soon-card empty-state">${atab === 'waiting' ? emptyArt('ok') + '<h2 style="margin-top:0">All caught up</h2><p class="muted">Nothing is waiting for your approval.</p>' : '<p class="muted">No decisions yet.</p>'}</div>`}`;
   for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { atab = b.dataset.tab; drawApprovals(ap); };
   for (const card of document.querySelectorAll('.acard')) bindApproval(card, ap);
   // Approve several at once (e.g. after an induction day)
@@ -2827,7 +2850,7 @@ function drawRoles(roles, catalogue, requests) {
         return `<li><button class="orow" data-role="${esc(r.id)}"><div class="grow"><div class="title">${esc(r.name)}</div>
           <div class="meta">${req} required${des ? ` · ${des} desirable` : ''} · ${esc(r.requirements.filter((q) => q.level === 'mandatory').slice(0, 4).map((q) => ruleLabel(q.rule, catalogue)).join(', '))}${req > 4 ? '…' : ''}</div></div>
           <span class="meta">${r.holders} ${r.holders === 1 ? 'person' : 'people'}</span></button></li>`;
-      }).join('')}</ul></section>`).join('') || `<div class="glass soon-card"><h2 style="margin-top:0">No roles yet</h2>
+      }).join('')}</ul></section>`).join('') || `<div class="glass soon-card empty-state">${emptyArt('brief')}<h2 style="margin-top:0">No roles yet</h2>
       <p class="muted">Roles list the qualifications and training each job needs. Start from a template made for your kind of organisation, or build your own.</p>
       ${isOrgAdmin() ? '<div class="row-btns" style="justify-content:center"><button class="btn" id="fromtpl2">Start from a template</button><button class="btn ghost" id="newrole2">Build my own</button></div>' : ''}</div>`}
     ${archived.length ? `<details class="glass panel" style="margin-bottom:14px"><summary class="title" style="cursor:pointer">Archived roles (${archived.length})</summary>
@@ -2979,7 +3002,7 @@ function drawTraining(list) {
       <div class="title" style="font-size:16px">${esc(t.name)}</div><div class="meta">${esc(validText(t.validYears))}</div>
       <div class="tstat"><span class="n">${t.completed}</span> completed</div>
       <div class="meta">${t.usedBy.length ? esc('In roles: ' + [...new Set(t.usedBy.map((u) => u.role))].join(', ')) : 'Not in any role yet'}</div></a>`).join('')}</div>`
-      : `<div class="glass soon-card"><h2 style="margin-top:0">No staff training yet</h2><p class="muted">Create your first training item, for example “Site induction” or “Pool evacuation drill”.</p></div>`}
+      : `<div class="glass soon-card empty-state">${emptyArt('flag')}<h2 style="margin-top:0">No staff training yet</h2><p class="muted">Create your first training item, for example “Site induction” or “Pool evacuation drill”.</p></div>`}
     ${archived.length ? `<details class="glass panel" style="margin-top:14px"><summary class="title" style="cursor:pointer">Archived (${archived.length})</summary>
       <ul class="olist">${archived.map((t) => `<li><a class="orow" href="#/training?t=${encodeURIComponent(t.id)}"><div class="grow"><div class="title">${esc(t.name)}</div></div><span class="tag">ARCHIVED</span></a></li>`).join('')}</ul></details>` : ''}`;
   document.getElementById('newtr')?.addEventListener('click', () => trainingEditor(null));

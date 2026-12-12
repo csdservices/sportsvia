@@ -180,7 +180,46 @@ const roleWaiting = (r) => (r.status === 'not_cleared' || (r.status === 'startin
 const roleNames = (roles) => roles.map((r) => `<strong>${esc(r.positionName)}</strong>${r.place ? ` at ${esc(r.place)}` : ''}`).join(' and ');
 
 // ------------------------------------------------------------ router
-window.addEventListener('hashchange', render);
+// ---- Smooth navigation: the browser's view transitions, where it has them
+// Tabs slide left or right (and you can swipe between them); a qualification grows out of the row you tapped.
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tabList = () => (me?.organisations?.length ? ['#/', '#/org', '#/me'] : ['#/', '#/me']);
+const tabOf = (h) => { h = (h || '#/').split('?')[0]; if (h === '#' || h === '') h = '#/'; return tabList().indexOf(h); };
+let lastHash = location.hash, morphEl = null, skipScreenIn = false;
+document.addEventListener('click', (e) => { const a = e.target.closest('a[href^="#/qual/"]'); morphEl = a ? (a.closest('li') || a) : null; }, true);
+window.addEventListener('hashchange', () => {
+  for (const x of document.querySelectorAll('.sheet-backdrop')) x.remove(); // a sheet never outlives the screen it was opened on
+  const from = tabOf(lastHash), to = tabOf(location.hash);
+  lastHash = location.hash;
+  let kind = from >= 0 && to >= 0 && from !== to ? (to > from ? 'next' : 'prev') : /^#\/qual\//.test(location.hash) && morphEl?.isConnected ? 'morph' : null;
+  if (!kind || !document.startViewTransition || reducedMotion()) { morphEl = null; return render(); }
+  const root = document.documentElement;
+  root.dataset.vt = kind;
+  if (kind === 'morph') morphEl.style.viewTransitionName = 'qcard';
+  skipScreenIn = true;
+  const t = document.startViewTransition(async () => {
+    if (morphEl) morphEl.style.viewTransitionName = '';
+    await render();
+    if (kind === 'morph') app.querySelector('.qcard-target')?.style.setProperty('view-transition-name', 'qcard');
+  });
+  t.finished.catch(() => {}).finally(() => { delete root.dataset.vt; skipScreenIn = false; morphEl = null; app.querySelector('.qcard-target')?.style.removeProperty('view-transition-name'); });
+});
+// Swipe left or right between Me, Organisation and Settings
+{
+  let sx = 0, sy = 0, st = 0, ok = false;
+  app.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now();
+    ok = e.touches.length === 1 && tabOf(location.hash) >= 0 && !e.target.closest('input, textarea, select, [data-noswipe], .hscroll')
+      && !document.querySelector('.idsheet-back, .sheet-backdrop') && sx > 24 && sx < innerWidth - 24; // leave the screen edges to the phone's own back gesture
+  }, { passive: true });
+  app.addEventListener('touchend', (e) => {
+    if (!ok) return; ok = false;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > 50 || Date.now() - st > 700) return;
+    const tabs = tabList(), i = tabOf(location.hash), j = i + (dx < 0 ? 1 : -1);
+    if (j >= 0 && j < tabs.length) location.hash = tabs[j];
+  }, { passive: true });
+}
 render();
 // Coming back to the app (e.g. after a verifier approved something): refresh
 // the screens that only show information, never ones with a half-filled form.
@@ -294,7 +333,7 @@ function show(html, { nav = true, tone = null } = {}) {
   const screen = (location.hash || '#/').split('?')[0].replace(/^#\/id$/, '#/').replace(/^#$|^$/, '#/');
   const same = screen === lastScreen; lastScreen = screen;
   app.innerHTML = html;
-  if (!same) { app.classList.remove('screen-in'); void app.offsetWidth; app.classList.add('screen-in'); }
+  if (!same && !skipScreenIn) { app.classList.remove('screen-in'); void app.offsetWidth; app.classList.add('screen-in'); }
   const syncing = document.body.classList.contains('syncing');
   document.body.className = (tone === 'bad' ? 'tone-bad' : '') + (syncing ? ' syncing' : '');
   tabbar.hidden = !nav;
@@ -343,9 +382,9 @@ function photoSheet() {
   wrap.innerHTML = `<div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="ph-t">
     <h2 id="ph-t">${has ? 'Your photo' : 'Add a photo'}</h2>
     <p class="muted">A clear photo of your face. It shows on your passport and when someone scans your Digital ID, so they can see it’s you.</p>
-    <div class="two" style="margin-top:14px">
-      <label class="btn ghost">${icon('camera', 18)} Take a photo<input type="file" accept="image/*" capture="user" hidden data-ph></label>
-      <label class="btn">${icon('image', 18)} Choose a photo<input type="file" accept="image/*" hidden data-ph></label></div>
+    <div class="ph-btns">
+      <label class="btn block">${icon('image', 18)} Choose a photo<input type="file" accept="image/*" hidden data-ph></label>
+      <label class="btn ghost block">${icon('camera', 18)} Take a photo<input type="file" accept="image/*" capture="user" hidden data-ph></label></div>
     ${has ? '<button class="link block-link" data-remove style="color:var(--bad-text)">Remove photo</button>' : ''}
     <button class="link block-link" data-close>Cancel</button><div id="phout"></div></div>`;
   const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 200); };
@@ -632,7 +671,7 @@ function shrinkPhoto(file, max = 1600) {
 const supTone = (st) => ({ open: 'info', in_progress: 'info', waiting: 'warn', resolved: 'ok' }[st] || 'none');
 const supDate = (at) => new Date(String(at).replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 async function viewSupport(params) {
-  show(`${topbar('Help and support', '#/me')}<div class="spinner" style="margin:40px auto"></div>`);
+  show(`${topbar('Help and support', '#/me')}${skelList()}`);
   let d; try { d = await api('/support'); } catch (e) { show(`${topbar('Help and support', '#/me')}<p class="error">${esc(e.message)}</p>`); return; }
   const open = d.requests.filter((r) => r.status !== 'resolved'), done = d.requests.filter((r) => r.status === 'resolved');
   const row = (r) => `<li><a class="row" href="#/support/${esc(r.id)}"><div class="grow"><div class="title">${esc(r.subject)}${r.unread ? ' <span class="sup-new">New reply</span>' : ''}</div>
@@ -698,6 +737,31 @@ async function viewSupportRequest(id) {
   document.getElementById('supdone')?.addEventListener('click', async () => {
     try { await api(`/support/${encodeURIComponent(r.id)}/resolve`, { method: 'POST', body: '{}' }); toast('Marked as resolved'); viewSupportRequest(r.id); } catch (err) { toast(err.message, 'bad'); }
   });
+}
+
+// A small illustration for empty lists
+const emptyArt = (ic) => `<div class="empty-art" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="ic">${icon(ic, 34, 2)}</span></div>`;
+// Grey shapes while a screen loads
+const skelList = () => `<div class="skel" aria-busy="true" aria-label="Loading">${[0, 1, 2].map(() => '<div class="skel-block" style="height:84px"></div>').join('')}</div>`;
+// A small celebration on the orb when things get better: newly compliant, or another qualification verified
+function celebrateIfBetter(s) {
+  const verified = s.records.filter((r) => ['current', 'expiring'].includes(r.state)).length;
+  const now = { overall: s.overall, verified };
+  let before = null; try { before = JSON.parse(localStorage.getItem('sv-orb-last') || 'null'); } catch {}
+  try { localStorage.setItem('sv-orb-last', JSON.stringify(now)); } catch {}
+  if (!before || reducedMotion()) return;
+  const nowOk = ['cleared', 'cleared_due_soon'].includes(now.overall), wasOk = ['cleared', 'cleared_due_soon'].includes(before.overall);
+  const reason = nowOk && !wasOk ? 'You’re compliant!' : now.verified > before.verified ? 'Verified by SportsVIA' : null;
+  if (!reason) return;
+  const ring = app.querySelector('.orb-ring');
+  if (!ring) return;
+  const burst = document.createElement('span');
+  burst.className = 'orb-burst'; burst.setAttribute('aria-hidden', 'true');
+  burst.innerHTML = Array.from({ length: 14 }, (_, k) => `<i style="--a:${k * (360 / 14)}deg;--d:${70 + (k % 3) * 18}px;--t:${(k % 4) * 40}ms"></i>`).join('');
+  ring.parentElement.appendChild(burst);
+  ring.classList.add('celebrate');
+  setTimeout(() => toast(reason), 350);
+  setTimeout(() => { burst.remove(); ring.classList.remove('celebrate'); }, 2200);
 }
 
 // Top of the Home screen: greeting, then Digital ID and notifications as round buttons
@@ -948,6 +1012,7 @@ function viewHome() {
   bindInvitations();
   document.getElementById('orbinfo')?.addEventListener('click', orbInfoSheet);
   workSheetOnce(s);
+  celebrateIfBetter(s);
 }
 // ------------------------------------------------------------ workplace tasks (Status tab)
 // What an organisation is waiting on from you, outside your qualifications: equipment checks and documents to read
@@ -1782,7 +1847,7 @@ async function viewRecord(id) {
   const canUpdate = r.source !== 'organisation' && !r.replacedBy && !r.updatePending && r.status === 'verified';
   show(`
     ${topbar(r.name, '#/quals')}
-    <div class="banner ${tone}" role="status"><span class="badge">${icon(toneIcon[tone], 26, 3)}</span>
+    <div class="banner ${tone} qcard-target" role="status"><span class="badge">${icon(toneIcon[tone], 26, 3)}</span>
       <div><div class="word" style="font-size:22px">${esc(label)}</div><div class="sub">${r.expires ? (r.state === 'expired' ? 'Expired ' : 'Valid until ') + fmt(r.expires) : r.state === 'pending' ? 'We’ll let you know once it’s checked' : 'Does not expire'}</div></div></div>
     ${r.replacedBy ? `<div class="notice upd"><strong>Replaced by a newer certificate.</strong> This one is kept as history. <a href="#/qual/${esc(r.replacedBy.id)}">See the current one</a></div>` : ''}
     ${r.status === 'provisional' && !r.replacedBy && !r.updatePending ? `<div class="notice prov"><strong>Add your actual ${/blue card/i.test(r.name) ? 'blue card' : 'card'} when it arrives.</strong> SportsVIA accepted this provisionally, from your application or approval. Once your ${/blue card/i.test(r.name) ? 'blue card' : 'card'} arrives, update this qualification with a photo of it so it can be fully verified.
@@ -2351,7 +2416,7 @@ async function viewNotifications() {
       <section class="glass card"><ul class="list notes">${n.items.map((x) => `<li class="note-li" data-n="${esc(x.id)}"><a class="row note ${x.read ? '' : 'unread'}" href="${esc(x.link || '#/')}">
       ${dot(x.tone || 'info')}<div class="grow"><div class="title">${esc(x.title)}</div>${x.body ? `<div class="meta">${esc(x.body)}</div>` : ''}<div class="meta when">${esc(ago(x.at))}</div></div></a>
       <button type="button" class="note-del" aria-label="Delete this notification">${icon('x', 16, 2.4)}</button></li>`).join('')}</ul></section>`
-      : '<div class="glass card"><p class="muted" style="margin:0">Nothing yet. Reminders, approvals and messages from your organisations will show here.</p></div>'}`);
+      : `<div class="glass card empty-state">${emptyArt('bell')}<h3>You’re all caught up</h3><p>Reminders, approvals and messages from your organisations will show here.</p></div>`}`);
   for (const b of document.querySelectorAll('.note-del')) b.onclick = async (e) => {
     e.preventDefault(); e.stopPropagation();
     const li = b.closest('.note-li'); li.classList.add('going');

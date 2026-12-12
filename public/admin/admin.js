@@ -313,7 +313,7 @@ async function render() {
   const navPage = SUB[page] || page;
   // Leaving the queue: send any decision still waiting to be undone
   if (page !== 'queue') await commitPending();
-  if (!data.queue) shell('<div class="spinner"></div>', navPage);
+  if (!data.queue) shell(`<div class="skel" aria-busy="true" aria-label="Loading"><div class="skel-line h"></div><div class="skel-tiles"><div class="skel-block"></div><div class="skel-block"></div><div class="skel-block"></div><div class="skel-block"></div></div>${[0, 1, 2, 3].map(() => '<div class="skel-row"><span class="skel-circle"></span><div><div class="skel-line w60"></div><div class="skel-line w40"></div></div></div>').join('')}</div>`, navPage);
   try {
     // Counts for the menu, then the page
     [data.queue, data.notices, data.requests] = can('check') ? await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests')]) : [[], [], []];
