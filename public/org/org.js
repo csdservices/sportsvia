@@ -114,7 +114,7 @@ function palette(accent) {
   let text = a; // lighten (dark mode) or darken (light mode) until readable on the background
   for (let t = 0.1; contrast(text, bg) < 4.5 && t <= 1; t += 0.1) text = mix(a, light ? [16, 32, 23] : [255, 255, 255], t);
   const ink = contrast(a, [11, 26, 16]) >= contrast(a, [255, 255, 255]) ? '#0b1a10' : '#ffffff';
-  return { accent: hex(a), light: hex(mix(a, [255, 255, 255], 0.55)), text: hex(text), ink, glow: `rgba(${a.join(',')},0.35)`, soft: `rgba(${a.join(',')},0.16)` };
+  return { accent: hex(a), light: hex(mix(a, [255, 255, 255], 0.55)), text: hex(text), ink, glow: `rgba(${a.join(',')},${light ? 0.45 : 0.35})`, soft: `rgba(${a.join(',')},0.16)` };
 }
 function applyBrand(accent = currentOrg()?.accent) {
   const p = palette(accent), r = document.documentElement.style;

@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.59.2 — 2026-12-12
+- **Light mode uses the organisation's colour** like dark mode does: the page background glow, the Organisation view tag, the phone header outline and button shadows now follow the accent colour instead of staying SportsVIA green.
+
 ## 0.59.1 — 2026-12-12
 - **Reports opens smoothly** like the other pages: it waits for its data and draws once, instead of drawing and then redrawing a moment later.
 
