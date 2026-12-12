@@ -1694,15 +1694,50 @@ async function orgApi(request, env, person, orgId, p) {
     await audit(db, person.id, 'unit_created', 'org_unit', id, { orgId, kind, name, parentId });
     return json({ id }, 201);
   }
+  // Who can change an existing part: organisation admins anything; location admins only the businesses and clubs
+  // at their location; business and club admins can't change the structure.
+  const canEditUnit = (u) => orgLevel || (canManage && link.unit_id && u.id !== link.unit_id && u.kind !== 'site' && unitInScope(scope, u.id)
+    && units.find((x) => x.id === link.unit_id)?.kind === 'site');
+  // What a change would touch: people with roles there (or inside it) and equipment
+  const impactOf = async (u) => {
+    const ids = [...subtree(units, u.id)];
+    const q = ids.map(() => '?').join(',');
+    const people = (await first(db, `SELECT count(DISTINCT ms.person_id) AS n FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
+      WHERE a.unit_id IN (${q}) AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)`, ...ids, today)).n;
+    const equipment = (await first(db, `SELECT count(*) AS n FROM equipment WHERE unit_id IN (${q}) AND archived_at IS NULL`, ...ids)).n;
+    return { people, equipment, inside: ids.length - 1 };
+  };
+  if ((match = p.match(/^\/units\/([^/]+)\/history$/)) && m === 'GET') {
+    const u = units.find((x) => x.id === match[1]);
+    if (!u || !unitInScope(scope, u.id)) throw new HttpError(404, 'Not found');
+    const rows = await all(db, `SELECT a.action, a.detail, a.at, pe.given_name, pe.family_name, pe.email FROM audit_log a LEFT JOIN people pe ON pe.id = a.actor_id
+      WHERE a.entity = 'org_unit' AND a.entity_id = ? ORDER BY a.id DESC LIMIT 30`, u.id);
+    return json({ history: rows.map((r) => ({ action: r.action, detail: parseJSON(r.detail, {}), at: r.at, by: `${r.given_name || ''} ${r.family_name || ''}`.trim() || r.email || 'SportsVIA' })), impact: await impactOf(u) });
+  }
   if ((match = p.match(/^\/units\/([^/]+)$/)) && m === 'PUT') {
     needManage();
     const u = units.find((x) => x.id === match[1]);
     if (!u || !unitInScope(scope, u.id)) throw new HttpError(404, 'Not found');
+    if (!canEditUnit(u)) throw new HttpError(403, u.kind === 'site' ? 'Only organisation admins can change a location' : 'Only organisation admins, or the admins of the location it’s at, can change this');
     const body = await request.json();
     const name = body.name === undefined ? u.name : String(body.name || '').trim().slice(0, 80);
     if (!name) throw new HttpError(400, 'Please give it a name');
     const addr = body.address === undefined ? null : cleanAddress(body.address);
     if (addr?.error) throw new HttpError(400, addr.error);
+    {
+      const newParentId = body.parentId !== undefined && u.kind !== 'site' ? (body.parentId || null) : u.parent_id;
+      const isMove = (newParentId || null) !== (u.parent_id || null);
+      const parentState = newParentId ? units.find((x) => x.id === newParentId)?.effective_state : org.address_state;
+      const ownState = addr ? addr.state : u.address_state;
+      const toState = ownState || parentState || null, fromState = u.effective_state || null;
+      if ((isMove || toState !== fromState) && !body.confirm) {
+        const impact = await impactOf(u);
+        if (impact.people || impact.equipment || toState !== fromState) {
+          const to = isMove ? (newParentId ? unitPath(units, newParentId) : 'across the organisation') : null;
+          throw new HttpError(409, 'Check what this changes before saving', { needsConfirm: true, impact: { ...impact, fromState, toState, moveTo: to, from: u.parent_id ? unitPath(units, u.parent_id) : 'across the organisation' } });
+        }
+      }
+    }
     if (addr) await run(db, 'UPDATE org_units SET name = ?, address_street = ?, address_suburb = ?, address_state = ?, address_postcode = ? WHERE id = ?', name, addr.street, addr.suburb, addr.state, addr.postcode, u.id);
     else await run(db, 'UPDATE org_units SET name = ? WHERE id = ?', name, u.id);
     if (body.region !== undefined && u.kind === 'site') await run(db, 'UPDATE org_units SET region = ? WHERE id = ?', String(body.region || '').trim().slice(0, 60) || null, u.id);
@@ -1724,13 +1759,16 @@ async function orgApi(request, env, person, orgId, p) {
       moved = true;
     }
     if (addr || moved) await recomputeStates(db, orgId);
-    await audit(db, person.id, moved ? 'unit_moved' : 'unit_updated', 'org_unit', u.id, { orgId, name, ...(addr ? { state: addr.state } : {}), ...(moved ? { parentId: body.parentId || null } : {}) });
+    await audit(db, person.id, moved ? 'unit_moved' : 'unit_updated', 'org_unit', u.id, { orgId, name, ...(name !== u.name ? { from: u.name } : {}),
+      ...(addr ? { state: addr.state } : {}), ...(moved ? { parentId: body.parentId || null, to: body.parentId ? unitPath(units, body.parentId) : 'across the organisation' } : {}),
+      ...(body.code !== undefined ? { code: cleanCode(body.code) } : {}) });
     return json({ ok: true });
   }
   if ((match = p.match(/^\/units\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
     needManage();
     const u = units.find((x) => x.id === match[1]);
     if (!u || !unitInScope(scope, u.id) || (!orgLevel && u.id === link.unit_id)) throw new HttpError(404, 'Not found');
+    if (!canEditUnit(u)) throw new HttpError(403, 'Only organisation admins can archive or restore this');
     if (match[2] === 'archive') {
       const ids = [...subtree(units, u.id)];
       const held = await first(db, `SELECT count(*) AS n FROM appointments a JOIN memberships ms ON ms.id = a.membership_id

@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.57.0 — 2026-12-12
+- **Safety checks for structure changes.** Who can change what (checked on the server): organisation admins can edit or archive anything; location admins only the businesses and clubs at their location; business and club admins can't change the structure. Before a move or an address change that changes the state, the portal shows what it affects (people with roles there, a state change and its different checks, equipment, parts inside it) and asks to confirm (`409 needsConfirm` + `impact`, then `confirm: true`).
+- **Change history** for every location, business and club (••• → Change history): who added, edited, renamed, moved, archived or restored it, with current people and equipment (`GET /units/:id/history`).
+
 ## 0.56.0 — 2026-12-12
 - **Setup → Organisation** (new page): the organisation as a whole: its name, logo and counts, **organisation admins** (add, remove), **address**, **code**, a link to Branding, and **two-step sign-in** (moved here from Branding). Structure keeps the overview (locations, businesses, clubs, people) with a link to it.
 - **Businesses and clubs are assigned to a location** instead of having an address: choose the location (or "across the organisation"); a club can also be part of a business there. They use the location's address and state. Editing can move one to another location (`PUT /units/:id` with `parentId`). Locations keep their address, code and region.

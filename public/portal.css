@@ -1101,3 +1101,11 @@ ul.sg-pts li + li { margin-top: 3px; }
 /* No visible scrollbars (scrolling still works by touch, trackpad, wheel and keyboard) */
 html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
 html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 0; height: 0; display: none; background: transparent; }
+/* v0.57 Structure safety checks */
+.impact-list { margin: 4px 0 0; padding-left: 18px; text-align: left; font-size: 14px; color: var(--text); }
+.impact-list li + li { margin-top: 6px; }
+.confirm-body { text-align: left; }
+.hist-list { list-style: none; margin: 0; padding: 0; }
+.hist-list li { padding: 10px 0; border-top: 1px solid rgba(var(--tint), .08); font-size: 14px; }
+.hist-list li:first-child { border-top: 0; }
+.uf-two > * { min-width: 0; } .uf-two input { width: 100%; box-sizing: border-box; }

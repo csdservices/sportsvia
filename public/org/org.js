@@ -23,7 +23,7 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     const d = await res.json().catch(() => ({}));
     if (d.twoStep && res.status === 403 && !twoStepOpen && !opts.noGate) twoStepGate(d.twoStep, d.error);
-    throw new Error(d.error || 'Something went wrong');
+    throw Object.assign(new Error(d.error || 'Something went wrong'), { data: d, status: res.status });
   }
   return res;
 }
@@ -377,11 +377,11 @@ function closeDrawer(fromRender) {
   d?.remove(); document.removeEventListener('keydown', escClose);
   if (dirty && !fromRender) { fresh(); render(); }
 }
-function confirmBox(title, text, okLabel, danger) {
+function confirmBox(title, text, okLabel, danger, { html = false } = {}) {
   return new Promise((resolve) => {
     const w = document.createElement('div');
     w.className = 'drawer-back center-box';
-    w.innerHTML = `<div class="glass confirm"><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p>
+    w.innerHTML = `<div class="glass confirm"><h2>${esc(title)}</h2>${html ? `<div class="muted confirm-body">${text}</div>` : `<p class="muted">${esc(text)}</p>`}
       <div class="row-btns"><button class="btn ghost" data-r="0">Cancel</button><button class="btn ${danger ? 'danger' : ''}" data-r="1">${esc(okLabel)}</button></div></div>`;
     w.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { w.remove(); resolve(b.dataset.r === '1'); }; });
     document.body.appendChild(w);
@@ -2981,8 +2981,11 @@ async function downloadChart(btn) {
 // Each location shows the businesses and clubs that run there as tiles. Scales from one location to 50+:
 // search, group by region or state, and on phones the list and the location open one after the other.
 let structView = { q: '', group: null, sel: null, open: {} };
+let canEdit = () => false; // set by drawStructure: who may change an existing part
 function drawStructure(tree) {
   const manage = canManage();
+  const myUnit = tree.units.find((x) => x.id === tree.myUnitId);
+  canEdit = (u) => tree.orgLevel || (manage && myUnit?.kind === 'site' && u.kind !== 'site' && u.id !== tree.myUnitId);
   const active = tree.units.filter((u) => !u.archived), archived = tree.units.filter((u) => u.archived);
   const locations = active.filter((u) => u.kind === 'site').sort((a, b) => a.name.localeCompare(b.name));
   const kidsOf = (id) => active.filter((c) => c.parentId === id).sort(byKind);
@@ -3056,7 +3059,7 @@ function drawStructure(tree) {
     return `<div class="sd-dhead">${single ? '' : `<button type="button" class="sd-back" data-back>${svg('back', 18, 2.4)} Locations</button>`}
         <div class="sd-dtitle"><span class="sd-pin">${svg('place', 22, 2.1)}</span><div class="grow"><h2>${esc(l.name)}${l.code ? ` <span class="sx-code">${esc(l.code)}</span>` : ''}</h2>
           <div class="meta">${l.address ? esc(fmtAddress(l.address)) : 'No address yet'}${l.region ? ` · ${esc(l.region)}` : ''}</div></div>
-          ${manage ? `<button class="btn ghost sm" data-more="${esc(l.id)}">Edit</button>` : ''}</div>
+          ${manage ? `<button class="btn ghost sm" data-more="${esc(l.id)}">${canEdit(l) ? 'Edit' : 'History'}</button>` : ''}</div>
         <div class="sd-stats">
           <div class="sd-stat"><b>${nb}</b><span>${nb === 1 ? 'Business' : 'Businesses'}</span></div>
           <div class="sd-stat"><b>${nc}</b><span>${nc === 1 ? 'Club' : 'Clubs'}</span></div>
@@ -3116,9 +3119,11 @@ function drawStructure(tree) {
     const dr = modal(`<div class="meta">${KIND[u.kind]}</div><h2>${esc(u.name)}</h2><ul class="olist pick-list">
       ${u.kind !== 'site' ? `<li><button type="button" class="orow" data-o="admin"><div class="grow"><div class="title">Add an admin</div><div class="meta">${u.team.length ? `Now: ${esc(u.team.map((t) => t.name || t.email).join(', '))}` : 'They’ll see only the people in this ' + esc(KIND[u.kind].toLowerCase())}</div></div><span class="org-status-go">›</span></button></li>` : ''}
       ${u.kind === 'sport' ? `<li><button type="button" class="orow" data-o="club"><div class="grow"><div class="title">Add a club inside it</div></div><span class="org-status-go">›</span></button></li>` : ''}
-      <li><button type="button" class="orow" data-o="rename"><div class="grow"><div class="title">${u.kind === 'site' ? 'Edit name, code, region and address' : 'Edit name, code and location'}</div></div><span class="org-status-go">›</span></button></li>
-      ${u.id !== tree.myUnitId ? `<li><button type="button" class="orow" data-o="archive"><div class="grow"><div class="title bad-text">Archive</div><div class="meta">Hide it from new roles. You can restore it later.</div></div><span class="org-status-go">›</span></button></li>` : ''}</ul>`);
-    dr.querySelector('[data-o=rename]').onclick = () => unitForm(u.kind, u.parentId, tree, reload, u);
+      ${canEdit(u) ? `<li><button type="button" class="orow" data-o="rename"><div class="grow"><div class="title">${u.kind === 'site' ? 'Edit name, code, region and address' : 'Edit name, code and location'}</div><div class="meta">You’ll see what a move or address change affects before it’s saved</div></div><span class="org-status-go">›</span></button></li>` : ''}
+      <li><button type="button" class="orow" data-o="history"><div class="grow"><div class="title">Change history</div><div class="meta">Who added, edited, moved or archived it</div></div><span class="org-status-go">›</span></button></li>
+      ${u.id !== tree.myUnitId && canEdit(u) ? `<li><button type="button" class="orow" data-o="archive"><div class="grow"><div class="title bad-text">Archive</div><div class="meta">Hide it from new roles. You can restore it later.</div></div><span class="org-status-go">›</span></button></li>` : ''}</ul>`);
+    dr.querySelector('[data-o=rename]')?.addEventListener('click', () => unitForm(u.kind, u.parentId, tree, reload, u));
+    dr.querySelector('[data-o=history]').onclick = () => unitHistory(u);
     dr.querySelector('[data-o=admin]')?.addEventListener('click', () => teamForm(u.id, tree, reload));
     dr.querySelector('[data-o=club]')?.addEventListener('click', () => unitForm('club', u.id, tree, reload));
     dr.querySelector('[data-o=archive]')?.addEventListener('click', async () => {
@@ -3243,11 +3248,42 @@ function unitForm(kind, parentId, tree, reload, existing = null) {
     e.preventDefault();
     const body = { name: f.name.value, code: f.code.value, region: f.region.value, address: readAddress(f) };
     try {
-      if (existing) await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(existing.id)}`, { method: 'PUT', body: JSON.stringify(body) });
+      if (existing) { if (!(await saveUnit(existing, body))) return; }
       else await api(`/org/${encodeURIComponent(orgId)}/units`, { method: 'POST', body: JSON.stringify({ kind: 'site', ...body }) });
       closeDrawer(); reload(existing ? 'Saved' : 'Location added');
     } catch (err) { d.querySelector('#ufout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };
+}
+// Save a change to an existing part. If it moves something or changes its state, show what that affects and ask first.
+async function saveUnit(u, body) {
+  const url = `/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(u.id)}`;
+  try { await api(url, { method: 'PUT', body: JSON.stringify(body) }); return true; }
+  catch (err) {
+    const im = err.data?.impact;
+    if (!err.data?.needsConfirm || !im) throw err;
+    const lines = [
+      im.moveTo ? `<li>Moves from <b>${esc(im.from)}</b> to <b>${esc(im.moveTo)}</b>${im.inside ? `, with the ${im.inside} part${im.inside === 1 ? '' : 's'} inside it` : ''}.</li>` : '',
+      im.fromState !== im.toState ? `<li>Its state changes from <b>${esc(im.fromState || 'none')}</b> to <b>${esc(im.toState || 'none')}</b>. Roles here will need ${esc(im.toState || 'no state')}’s checks (e.g. the Working with Children Check), so some people may become non-compliant.</li>` : '',
+      im.people ? `<li><b>${im.people} ${im.people === 1 ? 'person has a role' : 'people have roles'}</b> here. ${im.moveTo ? 'Their roles move with it, and who their admins are may change.' : 'Their roles stay where they are.'}</li>` : '',
+      im.equipment ? `<li><b>${im.equipment} piece${im.equipment === 1 ? '' : 's'} of equipment</b> ${im.equipment === 1 ? 'is' : 'are'} here and move${im.equipment === 1 ? 's' : ''} with it.</li>` : '',
+    ].filter(Boolean).join('');
+    const ok = await confirmBox(`Change ${u.name}?`, `<ul class="impact-list">${lines}</ul><p class="small muted" style="margin:8px 0 0">The change is recorded in its history.</p>`, 'Yes, make the change', true, { html: true });
+    if (!ok) return false;
+    await api(url, { method: 'PUT', body: JSON.stringify({ ...body, confirm: true }) });
+    return true;
+  }
+}
+// The history of changes to a location, business or club
+async function unitHistory(u) {
+  const d = modal(`<div class="meta">${KIND[u.kind]}</div><h2>${esc(u.name)}: change history</h2><div id="uhist"><div class="spinner"></div></div>`);
+  try {
+    const h = await (await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(u.id)}/history`)).json();
+    const word = { unit_created: 'Added', unit_updated: 'Edited', unit_moved: 'Moved', unit_archived: 'Archived', unit_restored: 'Restored' };
+    const what = (x) => [x.detail.from && x.detail.name && x.detail.from !== x.detail.name ? `renamed from “${esc(x.detail.from)}” to “${esc(x.detail.name)}”` : '',
+      x.detail.to ? `to ${esc(x.detail.to)}` : '', x.detail.state ? `state ${esc(x.detail.state)}` : '', x.detail.code ? `code ${esc(x.detail.code)}` : ''].filter(Boolean).join(' · ');
+    d.querySelector('#uhist').innerHTML = `<p class="small muted">Now: ${h.impact.people} ${h.impact.people === 1 ? 'person' : 'people'} with roles · ${h.impact.equipment} equipment${h.impact.inside ? ` · ${h.impact.inside} inside it` : ''}</p>
+      ${h.history.length ? `<ul class="hist-list">${h.history.map((x) => `<li><b>${esc(word[x.action] || x.action.replace(/^unit_/, ''))}</b>${what(x) ? ` ${what(x)}` : ''}<div class="meta">${esc(x.by)} · ${esc(ago(x.at.replace(' ', 'T') + 'Z'))}</div></li>`).join('')}</ul>` : '<p class="muted">No changes recorded yet.</p>'}`;
+  } catch (err) { d.querySelector('#uhist').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
 }
 // A business or club: no address of its own; you choose the location it runs at (a club can also be part of a business there)
 function partForm(kind, parentId, tree, reload, existing = null) {
@@ -3291,7 +3327,7 @@ function partForm(kind, parentId, tree, reload, existing = null) {
     const parent = (f.biz && f.biz.value) || f.loc.value || null;
     const body = { name: f.name.value, code: f.code.value, parentId: parent };
     try {
-      if (existing) await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(existing.id)}`, { method: 'PUT', body: JSON.stringify({ ...body, address: {} }) });
+      if (existing) { if (!(await saveUnit(existing, { ...body, address: {} }))) return; }
       else await api(`/org/${encodeURIComponent(orgId)}/units`, { method: 'POST', body: JSON.stringify({ kind, ...body }) });
       if (parent) { const l = byId(parent); structView.sel = l?.kind === 'site' ? l.id : l?.parentId || structView.sel; }
       closeDrawer(); reload(existing ? 'Saved' : `${KIND[kind]} added`);
