@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.68.1 — 2026-12-12
+- **Website: a Safety section** ("Safety equipment has to work on the day it's needed"), linked from the top menu. A respectful, sombre acknowledgement of tragedies at pools and sports facilities (no specific case, child or organisation named, by choice), that staff deserve equipment that works and routines they can rely on, then equipment inspections, checklists and oversight, included in Plus, with a note that SportsVIA doesn't replace an organisation's duty of care, training or safety advice.
+- Website wording: *Equipment inspections* (not equipment checks) and *Locations, businesses and clubs*.
+
 ## 0.68.0 — 2026-12-12
 - **Checklists can be "one task at a time".** When setting up a checklist, choose **How staff see it**: *All on one page* (as before) or *One task at a time*. Staff then get a big card per task with large Done / Couldn't do it buttons, a progress ring, Back and Next; Done moves straight on (a problem waits so they can see the flag), and the last step has the note, photo and Submit. Finishing shows a big tick with a burst of sparks. (migration 0047: `equipment.flow`)
 - **Opening screen when the passport is installed** on iPhone and iPad: always SportsVIA (the orb and wordmark on the dark green), for 15 screen sizes. The loading screen inside the app matches it, so there's no flash between them. Android already uses the app icon and colours.
