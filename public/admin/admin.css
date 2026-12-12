@@ -556,3 +556,22 @@ a.td-kpi:hover { border-color: rgba(200,245,90,.35); }
 /* No visible scrollbars (scrolling still works by touch, trackpad, wheel and keyboard) */
 html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
 html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 0; height: 0; display: none; background: transparent; }
+/* v0.66.0 Support requests */
+.sup-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }
+.sup-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.sup-tabs .chip b { margin-left: 4px; }
+.sup-go input { width: 150px; padding: 9px 12px; border-radius: 12px; font: inherit; }
+.sup-list { list-style: none; margin: 0; padding: 0; }
+.sup-row { display: flex; gap: 14px; align-items: flex-start; padding: 12px 6px; border-top: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.sup-list li:first-child .sup-row { border-top: 0; }
+.sup-row:hover { background: rgba(var(--tint),.05); border-radius: 12px; }
+.sup-row.unread b { font-weight: 800; } .sup-row.unread .sup-ref::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+.sup-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sup-ref { flex: none; font-weight: 800; font-size: 13px; color: var(--faint); min-width: 70px; font-variant-numeric: tabular-nums; }
+.sup-last { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sup-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.sup-side select { width: 100%; padding: 9px 10px; border-radius: 12px; font: inherit; }
+.sup-mode { display: flex; gap: 8px; margin-bottom: 10px; }
+.sup-form textarea { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 14px; font: inherit; resize: vertical; }
+.sup-others { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; font-size: 13px; }
+@media (max-width: 900px) { .sup-grid { grid-template-columns: 1fr; } .sup-ref { min-width: 0; } .sup-row { flex-wrap: wrap; } }

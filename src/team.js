@@ -7,7 +7,7 @@ import { all, first, run, audit } from './data.js';
 export const PERMS = [
   ['check', 'Check qualifications', 'Verification queue, Blue Card notices, qualification requests and the qualification list'],
   ['customers', 'View customers and people', 'Customers, people, search, notes and follow-ups, and the activity log'],
-  ['support', 'Open support view', 'See an organisation’s portal read-only, to help them'],
+  ['support', 'Support', 'Answer support requests, and open an organisation’s portal read-only to help them'],
   ['sales', 'Sales', 'Pipeline, website enquiries, referrals, announcements and setting up new customers'],
   ['billing', 'Billing and licences', 'Business dashboard, invoices, licence keys, subscriptions and deactivating customers'],
   ['system', 'System', 'Reports, data protection, the demo, emails and pilot testers'],
@@ -34,6 +34,7 @@ export function permFor(p, m) {
   if (/^\/admin\/(enquiries|referrals|announcements|org-users)(\/|$)/.test(p)) return 'sales';
   if (p === '/admin/organisations' && m === 'POST') return 'sales';
   if (/^\/admin\/(customers|people|search|activity|notes|tasks|organisations)(\/|$)/.test(p)) return 'customers';
+  if (/^\/admin\/support(\/|$)/.test(p)) return 'support';
   if (/^\/admin\/team(\/|$)/.test(p)) return 'team';
   return 'system'; // reports, protection, demo, emails, pilot, reminders and anything new
 }

@@ -1018,3 +1018,33 @@ body.idcard-open { overflow: hidden; }
 }
 .idcard-back:active { transform: scale(.98); }
 [data-theme="light"] .idcard-back { background: rgba(255,255,255,.75); border-color: rgba(16,32,23,.1); box-shadow: inset 0 1px 0 #fff, 0 8px 20px rgba(16,32,23,.12); }
+/* the Back bar in SportsVIA green, so it's obvious */
+.idcard-back, [data-theme="light"] .idcard-back {
+  color: #0b1a10; border: 1px solid rgba(255,255,255,.55);
+  background: radial-gradient(circle at 30% 20%, #eaffb8, #c8f55a 55%, #9ee03a);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 10px 28px rgba(158,224,58,.35), 0 2px 6px rgba(0,0,0,.25);
+}
+/* Help and support */
+.sup-fix { border-top: 1px solid var(--line); padding: 10px 0; }
+.sup-fix:first-of-type { border-top: 0; }
+.sup-fix summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+.sup-fix summary::after { content: '+'; color: var(--faint); font-weight: 800; }
+.sup-fix[open] summary::after { content: '–'; }
+.sup-fix p { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.sup-st { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; background: rgba(var(--tint),.1); color: var(--muted); white-space: nowrap; }
+.sup-st.t-ok { background: rgba(184,242,58,.18); color: var(--ok-text); } .sup-st.t-warn { background: rgba(255,190,80,.18); color: var(--warn-text); } .sup-st.t-info { background: rgba(150,150,255,.18); color: var(--info-text); }
+.sup-new { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--ok); color: #0b1a10; vertical-align: 1px; }
+.sup-head { display: flex; gap: 12px; align-items: flex-start; }
+.sup-thread { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.sup-msg { max-width: 86%; padding: 10px 13px; border-radius: 18px; background: rgba(var(--tint),.08); }
+.sup-msg.me { align-self: flex-end; background: rgba(184,242,58,.14); border-bottom-right-radius: 6px; }
+.sup-msg.them { align-self: flex-start; border-bottom-left-radius: 6px; }
+.sup-msg.note { background: rgba(255,200,80,.14); border: 1px dashed rgba(255,200,80,.5); }
+.sup-by { font-size: 11.5px; font-weight: 700; color: var(--faint); margin-bottom: 3px; }
+.sup-body { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
+.sup-img { display: block; max-width: 100%; max-height: 260px; margin-top: 8px; border-radius: 12px; }
+.sup-ev { align-self: center; font-size: 12px; color: var(--faint); font-weight: 700; padding: 2px 10px; }
+.sup-photo { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; border-radius: 14px; border: 1px dashed var(--line); cursor: pointer; font-weight: 700; color: var(--muted); }
+.sup-photo span { display: inline-flex; align-items: center; gap: 8px; }
+.sup-form .row-btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.sup-form > .btn.block { margin-top: 14px; }

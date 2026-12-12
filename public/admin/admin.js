@@ -206,14 +206,14 @@ const NAV_GROUPS = [
   ['Overview', [['today', 'Today', 'home'], ['business', 'Business', 'chart']]],
   ['Customers', [['orgs', 'Customers', 'building'], ['pipeline', 'Pipeline', 'flow'], ['invoices', 'Invoices', 'receipt'], ['licences', 'Licence keys', 'key']]],
   ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['requests', 'Qualification requests', 'inbox']]],
-  ['People and messages', [['people', 'People', 'users'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
+  ['People and messages', [['support', 'Support requests', 'inbox'], ['people', 'People', 'users'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
   ['Insights', [['reports', 'Reports', 'report'], ['activity', 'Activity log', 'list'], ['system', 'System', 'gear']]],
   ['Team', [['team', 'SportsVIA team', 'users']]],
 ];
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 // What each page needs from the person's SportsVIA role (no entry: any staff member)
 const PAGE_PERM = { business: 'billing', orgs: 'customers', org: 'customers', person: 'customers', pipeline: 'sales', invoices: 'billing', licences: 'billing', queue: 'check', notices: 'check', requests: 'check',
-  people: 'customers', announce: 'sales', enquiries: 'sales', reports: 'system', activity: 'customers', system: 'system', team: 'team', search: 'customers' };
+  people: 'customers', support: 'support', announce: 'sales', enquiries: 'sales', reports: 'system', activity: 'customers', system: 'system', team: 'team', search: 'customers' };
 const can = (perm) => !perm || (me?.person?.adminPerms || []).includes(perm);
 const canPage = (id) => can(PAGE_PERM[id]);
 const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([id]) => canPage(id))]).filter(([, items]) => items.length);
@@ -330,6 +330,7 @@ async function render() {
     if (page === 'orgs') return drawCustomers(params);
     if (page === 'system') return drawSystem();
     if (page === 'reports') return drawReports();
+    if (page === 'support') return params.get('id') ? drawSupportRequest(params.get('id')) : drawSupport(params);
     if (page === 'enquiries') return drawEnquiries();
     if (page === 'business') return drawBusiness();
     if (page === 'pipeline') return drawPipeline();
@@ -716,6 +717,7 @@ async function drawToday() {
     can('check') && t.queue && row('#/queue', t.queue, 'waiting to be checked', 'warn', t.oldest ? `Oldest has waited ${ago(t.oldest)}` : ''),
     can('check') && t.requests && row('#/requests', t.requests, 'qualification requests', 'warn'),
     can('billing') && t.plansEnding && row('#/licences', t.plansEnding, `plan${t.plansEnding === 1 ? '' : 's'} ending in the next 30 days`, 'warn', 'Renew or invoice before they end'),
+    can('support') && t.support && row('#/support', t.support, `support request${t.support === 1 ? '' : 's'} to answer`, 'warn'),
     can('sales') && t.enquiries && row('#/enquiries', t.enquiries, `website enquir${t.enquiries === 1 ? 'y' : 'ies'} to answer`, 'warn'),
   ].filter(Boolean);
   // Speed compared with last week
@@ -1098,6 +1100,78 @@ async function notesPanel(orgId) {
     try { await api('/admin/notes', { method: 'POST', body: JSON.stringify({ orgId, body: f.body.value, kind: f.task.checked ? 'task' : 'note', dueOn: f.due.value }) }); notesPanel(orgId); } catch (err) { flash(err.message, 'bad'); } };
   box.querySelectorAll('[data-done]').forEach((c) => c.onchange = async () => { await api(`/admin/notes/${c.dataset.done}`, { method: 'POST', body: JSON.stringify({ done: c.checked }) }); notesPanel(orgId); });
   box.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { if (await confirmBox('Delete this?', 'It can’t be brought back.', 'Delete', true)) { await api(`/admin/notes/${b.dataset.del}`, { method: 'POST', body: JSON.stringify({ delete: true }) }); notesPanel(orgId); } });
+}
+
+// ------------------------------------------------------------ Support requests: answer, note, assign, resolve
+const SUP_TONE = { open: 'warn', in_progress: 'info', waiting: 'none', resolved: 'ok' };
+const supWhen = (at) => new Date(String(at).replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+async function drawSupport(params) {
+  const status = params.get('s') || 'active';
+  const d = await api(`/admin/support?status=${encodeURIComponent(status)}`);
+  const tabs = [['active', 'Needs us', (d.counts.open || 0) + (d.counts.in_progress || 0) + (d.counts.waiting || 0)], ['open', 'Open', d.counts.open || 0], ['in_progress', 'In progress', d.counts.in_progress || 0],
+    ['waiting', 'Waiting on customer', d.counts.waiting || 0], ['resolved', 'Resolved', d.counts.resolved || 0], ['all', 'All', null]];
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker">From passports and organisation portals</div><h1>Support requests</h1></div>
+    <div class="sup-bar"><div class="sup-tabs">${tabs.map(([k, l, n]) => `<a class="chip ${k === status ? 'on' : ''}" href="#/support?s=${k}">${l}${n !== null ? ` <b>${n}</b>` : ''}</a>`).join('')}</div>
+      <form id="supgo" class="sup-go"><input name="ref" placeholder="Go to SR-…" aria-label="Request ID" autocomplete="off"></form></div>
+    ${d.requests.length ? `<section class="glass panel cc-card"><ul class="sup-list">${d.requests.map((r) => `<li><a href="#/support?id=${esc(r.id)}" class="sup-row ${r.unread ? 'unread' : ''}">
+      <span class="sup-ref">${esc(r.ref)}</span>
+      <span class="grow"><b>${esc(r.subject)}</b>${r.priority === 'high' ? ' <span class="cc-pill bad">High</span>' : ''}
+        <span class="cc-sub">${esc(r.person.name)}${r.orgName ? ` · ${esc(r.orgName)}` : ' · Passport'} · ${esc(r.topicName)} · ${esc(ago(r.updatedAt))} ago${r.assignedTo ? ` · ${r.assignedTo.me ? 'You' : esc(r.assignedTo.name)}` : ''}</span>
+        ${r.last ? `<span class="sup-last">${esc(r.last)}</span>` : ''}</span>
+      <span class="cc-pill ${SUP_TONE[r.status]}">${esc(d.statusWords[r.status])}</span></a></li>`).join('')}</ul></section>`
+      : `<section class="glass panel cc-card"><div class="cc-calm"><span class="cc-ok">${svg('ok', 22, 3)}</span><div><b>Nothing here</b><div class="small muted">No ${status === 'active' ? 'requests need us right now' : 'requests with this status'}.</div></div></div></section>`}`;
+  document.getElementById('supgo').onsubmit = (e) => { e.preventDefault(); const v = e.currentTarget.ref.value.trim().toUpperCase(); if (v) location.hash = `#/support?id=${encodeURIComponent(/^\d+$/.test(v) ? 'SR-' + v : v)}`; };
+}
+async function drawSupportRequest(id) {
+  const r = await api(`/admin/support/${encodeURIComponent(id)}`);
+  const EV = { resolved: 'Marked as resolved', resolved_by_customer: 'Customer marked it resolved', reopened: 'Opened again', 'status:in_progress': 'Moved to In progress', 'status:waiting': 'Moved to Waiting on customer', 'status:open': 'Moved to Open' };
+  const msgs = r.messages.map((m) => m.event && !m.body ? `<div class="sup-ev">${esc(EV[m.event] || m.event)} · ${esc(m.by)} · ${esc(supWhen(m.at))}</div>`
+    : `<div class="sup-msg ${m.fromStaff ? 'me' : 'them'} ${m.internal ? 'note' : ''}"><div class="sup-by">${m.internal ? 'Internal note · ' : ''}${esc(m.by)} · ${esc(supWhen(m.at))}</div>
+      ${m.body ? `<div class="sup-body">${esc(m.body)}</div>` : ''}${m.photoUrl ? `<a href="${esc(m.photoUrl)}" target="_blank" rel="noopener"><img class="sup-img" src="${esc(m.photoUrl)}" alt="Screenshot"></a>` : ''}</div>`).join('');
+  main().innerHTML += `<div class="cc-head"><div class="cc-kicker"><a href="#/support">← Support requests</a></div><h1>${esc(r.subject)}</h1>
+      <div class="cc-sub">${esc(r.ref)} · ${esc(r.topicName)} · opened ${esc(supWhen(r.createdAt))}</div></div>
+    <div class="sup-grid">
+      <div>
+        <section class="glass panel cc-card"><div class="sup-thread">${msgs}</div></section>
+        <form class="glass panel cc-card sup-form" id="supr">
+          <div class="sup-mode" role="tablist"><button type="button" class="chip on" data-mode="reply">Reply to customer</button><button type="button" class="chip" data-mode="note">Internal note</button></div>
+          <textarea name="message" rows="5" maxlength="5000" placeholder="Write your reply. It goes to them in SportsVIA and by email."></textarea>
+          <div id="supout"></div>
+          <div class="row-btns"><button class="btn" id="sendbtn">Send reply</button><button type="button" class="btn ghost" id="sendres">Send and resolve</button></div>
+        </form>
+      </div>
+      <aside class="sup-side">
+        <section class="glass panel cc-card"><h3 class="td-h">Status</h3>
+          <select id="supst">${Object.entries({ open: 'Open', in_progress: 'In progress', waiting: 'Waiting on customer', resolved: 'Resolved' }).map(([k, v]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
+          <h3 class="td-h" style="margin-top:14px">Assigned to</h3>
+          <select id="supas"><option value="">No one</option>${r.team.map((t) => `<option value="${esc(t.id)}" ${t.id === r.assignedTo ? 'selected' : ''}>${esc(t.name)}${t.me ? ' (you)' : ''}</option>`).join('')}</select>
+          <label class="toggle" style="margin-top:14px"><input type="checkbox" id="suppr" ${r.priority === 'high' ? 'checked' : ''}> High priority</label></section>
+        <section class="glass panel cc-card"><h3 class="td-h">From</h3><b>${esc(r.person.name)}</b>
+          <div class="small muted">${esc(r.person.email || '')}${r.person.phone ? ` · ${esc(r.person.phone)}` : ''}</div>
+          <div class="small" style="margin-top:6px"><a href="#/person?id=${esc(r.person.id)}">Open their record</a>${r.orgId ? ` · <a href="#/org?id=${esc(r.orgId)}">${esc(r.orgName)}</a>` : ' · Their passport'}</div>
+          ${r.others.length ? `<h3 class="td-h" style="margin-top:14px">Their other requests</h3><ul class="sup-others">${r.others.map((o) => `<li><a href="#/support?id=${esc(o.id)}">${esc(o.ref)}</a> ${esc(o.subject)} <span class="small muted">${esc(o.statusWord)}</span></li>`).join('')}</ul>` : ''}</section>
+      </aside>
+    </div>`;
+  const f = document.getElementById('supr');
+  let mode = 'reply';
+  for (const b of f.querySelectorAll('[data-mode]')) b.onclick = () => {
+    mode = b.dataset.mode; for (const x of f.querySelectorAll('[data-mode]')) x.classList.toggle('on', x === b);
+    f.message.placeholder = mode === 'note' ? 'Only the SportsVIA team sees notes.' : 'Write your reply. It goes to them in SportsVIA and by email.';
+    document.getElementById('sendbtn').textContent = mode === 'note' ? 'Add note' : 'Send reply';
+    document.getElementById('sendres').hidden = mode === 'note';
+  };
+  const send = async (resolve) => {
+    const btns = f.querySelectorAll('button.btn'); btns.forEach((b) => { b.disabled = true; });
+    try { await api(`/admin/support/${encodeURIComponent(r.id)}/messages`, { method: 'POST', body: JSON.stringify({ message: f.message.value, internal: mode === 'note', resolve }) });
+      flash(mode === 'note' ? 'Note added' : resolve ? 'Sent and resolved' : 'Reply sent'); render(); }
+    catch (e) { document.getElementById('supout').innerHTML = `<div class="error">${esc(e.message)}</div>`; btns.forEach((b) => { b.disabled = false; }); }
+  };
+  f.onsubmit = (e) => { e.preventDefault(); send(false); };
+  document.getElementById('sendres').onclick = () => send(true);
+  const upd = async (body) => { try { await api(`/admin/support/${encodeURIComponent(r.id)}/update`, { method: 'POST', body: JSON.stringify(body) }); flash('Updated'); render(); } catch (e) { flash(e.message, 'bad'); } };
+  document.getElementById('supst').onchange = (e) => upd({ status: e.target.value });
+  document.getElementById('supas').onchange = (e) => upd({ assignTo: e.target.value });
+  document.getElementById('suppr').onchange = (e) => upd({ priority: e.target.checked ? 'high' : 'normal' });
 }
 
 // ------------------------------------------------------------ Website enquiries

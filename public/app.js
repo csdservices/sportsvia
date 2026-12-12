@@ -271,6 +271,7 @@ async function render() {
       case 'add': return params.get('wwcc') ? viewWwcc() : viewAdd(params.get('type'), params.get('replaces'));
       case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
+      case 'support': return parts[1] ? viewSupportRequest(parts[1]) : viewSupport(params);
       case 'admin': return viewAdmin();
       case 'catalogue': return viewCatalogue(params);
       case 'notifications': return viewNotifications();
@@ -300,7 +301,7 @@ function show(html, { nav = true, tone = null } = {}) {
   if (nav) {
     const h = location.hash || '#/';
     const homeOn = h === '#/' || h === '#' || h === '' || /^#\/(id|quals?)(\/|$|\?)/.test(h);
-    const meOn = /^#\/(me|orgs|admin)/.test(h);
+    const meOn = /^#\/(me|orgs|admin|support)/.test(h);
     // Organisation sits in the bottom bar for anyone linked to one (with a count when something's waiting)
     const orgs = me?.organisations?.length || 0, orgOn = /^#\/org(\/|$|\?)/.test(h), pending = orgs ? orgPending(me) : 0;
     tabbar.classList.toggle('four', !!orgs);
@@ -616,6 +617,89 @@ function plusSheet() {
   document.body.appendChild(wrap);
   wrap.querySelector('a')?.focus();
 }
+// ------------------------------------------------------------ Help and support
+// A photo (screenshot) made smaller on the phone before it's sent
+function shrinkPhoto(file, max = 1600) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src); resolve(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = () => reject(new Error('That photo couldn’t be read'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+const supTone = (st) => ({ open: 'info', in_progress: 'info', waiting: 'warn', resolved: 'ok' }[st] || 'none');
+const supDate = (at) => new Date(String(at).replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+async function viewSupport(params) {
+  show(`${topbar('Help and support', '#/me')}<div class="spinner" style="margin:40px auto"></div>`);
+  let d; try { d = await api('/support'); } catch (e) { show(`${topbar('Help and support', '#/me')}<p class="error">${esc(e.message)}</p>`); return; }
+  const open = d.requests.filter((r) => r.status !== 'resolved'), done = d.requests.filter((r) => r.status === 'resolved');
+  const row = (r) => `<li><a class="row" href="#/support/${esc(r.id)}"><div class="grow"><div class="title">${esc(r.subject)}${r.unread ? ' <span class="sup-new">New reply</span>' : ''}</div>
+    <div class="meta">${esc(r.ref)} · ${esc(supDate(r.updatedAt))}</div></div><span class="sup-st t-${supTone(r.status)}">${esc(r.statusWord)}</span></a></li>`;
+  show(`${topbar('Help and support', '#/me')}
+    <section class="glass card"><div class="label" style="margin-bottom:6px">Common fixes</div>
+      ${d.fixes.map((f) => `<details class="sup-fix"><summary>${esc(f.title)}</summary><p>${esc(f.body)}</p></details>`).join('')}</section>
+    <button class="btn block" id="newreq" style="margin:14px 0">${icon('plus', 18, 2.6)} Ask SportsVIA for help</button>
+    ${open.length ? `<section class="glass card"><div class="label" style="margin-bottom:4px">Your requests</div><ul class="list">${open.map(row).join('')}</ul></section>` : ''}
+    ${done.length ? `<section class="glass card"><div class="label" style="margin-bottom:4px">Resolved</div><ul class="list">${done.map(row).join('')}</ul></section>` : ''}
+    ${!d.requests.length ? '<p class="center small muted">You haven’t asked for help yet. We usually reply within one business day.</p>' : ''}`);
+  document.getElementById('newreq').onclick = () => newSupportForm(d.topics);
+  if (params?.get('new')) newSupportForm(d.topics);
+}
+function newSupportForm(topics) {
+  show(`${topbar('Ask for help', '#/support')}
+    <form class="glass card sup-form" id="supf">
+      <label class="field"><span>What’s it about?</span><select name="topic">${Object.entries(topics).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+      <label class="field"><span>Subject</span><input name="subject" maxlength="120" required placeholder="A few words, e.g. QR code won’t load"></label>
+      <label class="field"><span>Tell us what’s happening</span><textarea name="message" rows="6" maxlength="5000" required placeholder="What you were doing, what you expected, and what happened instead"></textarea></label>
+      <label class="sup-photo"><input type="file" accept="image/*" id="supph" hidden><span id="suphl">${icon('camera', 18)} Add a screenshot (optional)</span></label>
+      <div id="supout"></div>
+      <button class="btn block">Send request</button>
+      <p class="small muted center" style="margin:10px 0 0">You’ll get a request ID, and we’ll reply here and by email.</p>
+    </form>`);
+  let photo = null;
+  document.getElementById('supph').onchange = async (e) => { const f = e.target.files[0]; if (!f) return;
+    try { photo = await shrinkPhoto(f); document.getElementById('suphl').innerHTML = `${icon('check', 18, 2.6)} Screenshot added · <u>change</u>`; } catch (err) { toast(err.message, 'bad'); } };
+  document.getElementById('supf').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.currentTarget, b = f.querySelector('button'); b.disabled = true;
+    try {
+      const r = await api('/support', { method: 'POST', body: JSON.stringify({ topic: f.topic.value, subject: f.subject.value, message: f.message.value, photo }) });
+      toast(`Sent. Your request ID is ${r.ref}`); go(`#/support/${r.id}`);
+    } catch (err) { document.getElementById('supout').innerHTML = `<p class="error">${esc(err.message)}</p>`; b.disabled = false; }
+  };
+}
+const EVENT_WORD = { resolved: 'Marked as resolved', resolved_by_customer: 'You marked this as resolved', reopened: 'Opened again', 'status:in_progress': 'SportsVIA is working on it', 'status:waiting': 'Waiting on you', 'status:open': 'Opened again' };
+function supportThread(messages, mineLabel = 'You') {
+  return messages.map((m) => m.event && !m.body ? `<div class="sup-ev">${esc(EVENT_WORD[m.event] || m.event)} · ${esc(supDate(m.at))}</div>`
+    : `<div class="sup-msg ${m.fromStaff ? 'them' : 'me'}"><div class="sup-by">${esc(m.fromStaff ? m.by : mineLabel)} · ${esc(supDate(m.at))}</div>
+      ${m.body ? `<div class="sup-body">${esc(m.body)}</div>` : ''}${m.photoUrl ? `<a href="${esc(m.photoUrl)}" target="_blank" rel="noopener"><img class="sup-img" src="${esc(m.photoUrl)}" alt="Screenshot"></a>` : ''}</div>`).join('');
+}
+async function viewSupportRequest(id) {
+  let r; try { r = await api(`/support/${encodeURIComponent(id)}`); } catch (e) { show(`${topbar('Request', '#/support')}<p class="error">${esc(e.message)}</p>`); return; }
+  show(`${topbar(r.ref, '#/support')}
+    <section class="glass card"><div class="sup-head"><div class="grow"><div class="title" style="font-size:17px">${esc(r.subject)}</div><div class="meta">${esc(r.topicName)} · opened ${esc(supDate(r.createdAt))}</div></div>
+      <span class="sup-st t-${supTone(r.status)}">${esc(r.statusWord)}</span></div>
+      <div class="sup-thread">${supportThread(r.messages)}</div></section>
+    <form class="glass card sup-form" id="supr">
+      <label class="field"><span>${r.status === 'resolved' ? 'Still need help? Reply to open it again' : 'Reply'}</span><textarea name="message" rows="3" maxlength="5000" placeholder="Write a message"></textarea></label>
+      <label class="sup-photo"><input type="file" accept="image/*" id="supph" hidden><span id="suphl">${icon('camera', 18)} Add a screenshot</span></label>
+      <div id="supout"></div>
+      <div class="row-btns"><button class="btn">Send</button>${r.status !== 'resolved' ? '<button type="button" class="btn ghost" id="supdone">Mark as resolved</button>' : ''}</div>
+    </form>`);
+  let photo = null;
+  document.getElementById('supph').onchange = async (e) => { const f = e.target.files[0]; if (!f) return;
+    try { photo = await shrinkPhoto(f); document.getElementById('suphl').innerHTML = `${icon('check', 18, 2.6)} Screenshot added`; } catch (err) { toast(err.message, 'bad'); } };
+  document.getElementById('supr').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.currentTarget, b = f.querySelector('button'); b.disabled = true;
+    try { await api(`/support/${encodeURIComponent(r.id)}/messages`, { method: 'POST', body: JSON.stringify({ message: f.message.value, photo }) }); toast('Sent'); viewSupportRequest(r.id); }
+    catch (err) { document.getElementById('supout').innerHTML = `<p class="error">${esc(err.message)}</p>`; b.disabled = false; }
+  };
+  document.getElementById('supdone')?.addEventListener('click', async () => {
+    try { await api(`/support/${encodeURIComponent(r.id)}/resolve`, { method: 'POST', body: '{}' }); toast('Marked as resolved'); viewSupportRequest(r.id); } catch (err) { toast(err.message, 'bad'); }
+  });
+}
+
 // Top of the Home screen: greeting, then Digital ID and notifications as round buttons
 function homeHeader(active) {
   const s = me;
@@ -2109,6 +2193,9 @@ function viewProfile() {
     </section>
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/orgs">${me.organisations.filter((o) => o.logoUrl).slice(0, 3).map((o) => `<img src="${esc(o.logoUrl)}" alt="" class="org-logo-sm">`).join('')}<div class="grow"><div class="title">My organisations</div><div class="meta">${esc(me.organisations.map((o) => o.orgName).join(', ') || 'Not linked to any organisation')}${me.invitations.length ? ` · ${me.invitations.length} invitation` : ''}</div></div>${icon('chev', 18)}</a></li>
+    </ul></section>
+    <section class="glass card"><ul class="list">
+      <li><a class="row" href="#/support"><span class="todo-ic">${icon('info', 18)}</span><div class="grow"><div class="title">Help and support</div><div class="meta">Common fixes, and ask SportsVIA for help</div></div>${icon('chev', 16)}</a></li>
     </ul></section>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p></div>`);

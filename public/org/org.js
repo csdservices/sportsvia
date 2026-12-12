@@ -140,7 +140,7 @@ const NAV = [
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
   { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards']] },
   { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports']] },
-  { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
+  { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription'], ['support', 'Support']] },
 ];
 // The side menu (tablets in landscape, computers): Home is one item; Role check, Notifications and Expiring are tiles on it
 const HOME_TILES = ['check', 'inbox', 'expiring'];
@@ -243,7 +243,7 @@ async function render() {
 async function renderPage() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'support', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell('<div class="spinner"></div>', navPage);
   if (!pageOn(page)) { shell('', navPage); return drawLocked(PAGE_FEATURE[page]); }
@@ -263,6 +263,7 @@ async function renderPage() {
       shell('', page);
       return drawReports();
     }
+    if (page === 'support') { shell('', page); return drawOrgSupport(new URLSearchParams(location.hash.split('?')[1] || '').get('r')); }
     if (page === 'settings') { await load('members').catch(() => {}); shell('', page); return drawSettings(); }
     if (page === 'inbox') {
       const n = await (await api(`/org/${encodeURIComponent(orgId)}/inbox`)).json();
@@ -615,6 +616,7 @@ function drawManage() {
   const items = [...(isOrgAdmin() ? [['organisation', 'tree', 'Organisation', 'Your organisation’s admins, address, code and sign-in security']] : []), ['structure', 'place', 'Structure', 'Your locations, the businesses and clubs at each, and who looks after them'], ['roles', 'pack', 'Roles', 'Each role and the qualifications it needs'],
     ['training', 'ok', 'Training', 'Inductions and training you record yourselves'], ['reminders', 'bell', 'Reminders', 'When people are reminded, and the reminder history'],
     isOrgAdmin() ? ['settings', 'sliders', 'Branding', 'Your logo and colour, and light or dark mode'] : ['settings', 'sun', 'Appearance', 'Light or dark mode'],
+    ...(canSheets() ? [['support', 'i', 'Support', 'Common fixes, and ask SportsVIA for help']] : []),
     ...(isOrgAdmin() ? [['billing', 'card', 'Subscription', 'Your plan, billing, payment and invoices'], ...(currentOrg().setupDone ? [] : [['setup', 'home', 'Setup guide', 'The four steps to get going']])] : [])];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Settings</h1></div>
     <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub0]) => [id, ic, t, needOf(id) ? (needOf(id).available ? `Part of the ${needOf(id).planName} plan` : `Coming soon with ${needOf(id).planName}`) : sub0]).map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
@@ -1415,6 +1417,83 @@ function bindTodo(members) {
   }
   for (const b of document.querySelectorAll('.todo [data-remind]')) b.onclick = () => remindMember(members.find((m) => m.membershipId === b.dataset.remind), b);
   for (const b of document.querySelectorAll('.todomore')) b.onclick = () => { todoAll[b.dataset.k] = true; drawOverview(members, cache.approvals); };
+}
+
+// ------------------------------------------------------------ Support: common fixes, and requests to SportsVIA
+function shrinkPhoto(file, max = 1600) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src); resolve(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = () => reject(new Error('That photo couldn’t be read'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+const supTone = (st) => ({ open: 'info', in_progress: 'info', waiting: 'warn', resolved: 'ok' }[st] || 'none');
+const supDate = (at) => new Date(String(at).replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const SUP_EVENT = { resolved: 'Marked as resolved', resolved_by_customer: 'Marked as resolved by your organisation', reopened: 'Opened again', 'status:in_progress': 'SportsVIA is working on it', 'status:waiting': 'Waiting on you', 'status:open': 'Opened again' };
+const supThread = (messages) => messages.map((m) => m.event && !m.body ? `<div class="sup-ev">${esc(SUP_EVENT[m.event] || m.event)} · ${esc(supDate(m.at))}</div>`
+  : `<div class="sup-msg ${m.fromStaff ? 'them' : 'me'}"><div class="sup-by">${esc(m.by)} · ${esc(supDate(m.at))}</div>
+    ${m.body ? `<div class="sup-body">${esc(m.body)}</div>` : ''}${m.photoUrl ? `<a href="${esc(m.photoUrl)}" target="_blank" rel="noopener"><img class="sup-img" src="${esc(m.photoUrl)}" alt="Screenshot"></a>` : ''}</div>`).join('');
+const supBase = () => `/org/${encodeURIComponent(orgId)}/support`;
+async function drawOrgSupport(openId) {
+  const main = document.querySelector('main');
+  if (!canSheets() || currentOrg()?.support) { main.innerHTML = '<div class="page-head"><h1>Support</h1></div><section class="glass panel"><p class="muted">Owners, admins and approvers can ask SportsVIA for help here. For your own passport, use Help and support in your passport’s Settings.</p></section>'; return; }
+  if (openId) return drawOrgSupportRequest(openId);
+  const d = await (await api(supBase())).json();
+  const row = (r) => `<li><a class="orow" href="#/support?r=${esc(r.id)}"><div class="grow"><div class="title">${esc(r.subject)}${r.unread ? ' <span class="sup-new">New reply</span>' : ''}</div>
+    <div class="meta">${esc(r.ref)} · ${esc(r.raisedBy || '')} · ${esc(supDate(r.updatedAt))}</div></div><span class="sup-st t-${supTone(r.status)}">${esc(r.statusWord)}</span></a></li>`;
+  const open = d.requests.filter((r) => r.status !== 'resolved'), done = d.requests.filter((r) => r.status === 'resolved');
+  main.innerHTML = `<div class="page-head"><h1>Support</h1><button class="btn" id="supnew">${svg('plus', 16, 2.6)} Ask SportsVIA for help</button></div>
+    <section class="glass panel"><h2>Common fixes</h2>${d.fixes.map((f) => `<details class="sup-fix"><summary>${esc(f.title)}</summary><p>${esc(f.body)}</p></details>`).join('')}</section>
+    <section class="glass panel" style="margin-top:16px"><h2>Your organisation’s requests</h2>
+      ${open.length ? `<ul class="olist">${open.map(row).join('')}</ul>` : '<p class="muted small">Nothing open. We usually reply within one business day.</p>'}
+      ${done.length ? `<details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Resolved (${done.length})</summary><ul class="olist">${done.map(row).join('')}</ul></details>` : ''}</section>`;
+  document.getElementById('supnew').onclick = () => orgSupportForm(d.topics);
+}
+function orgSupportForm(topics) {
+  const dr = modal(`<h2>Ask SportsVIA for help</h2>
+    <form id="supf" class="sup-form">
+      <label class="field"><span>What’s it about?</span><select name="topic">${Object.entries(topics).map(([k, v]) => `<option value="${k}" ${k === 'portal' ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      <label class="field"><span>Subject</span><input name="subject" maxlength="120" required placeholder="A few words"></label>
+      <label class="field"><span>Tell us what’s happening</span><textarea name="message" rows="6" maxlength="5000" required placeholder="What you were doing, what you expected, and what happened instead"></textarea></label>
+      <label class="sup-photo"><input type="file" accept="image/*" id="supph" hidden><span id="suphl">${svg('camera', 16, 2.2)} Add a screenshot (optional)</span></label>
+      <div id="supout"></div><button class="btn block" style="margin-top:14px">Send request</button>
+      <p class="small muted" style="margin:10px 0 0">Your organisation’s owners, admins and approvers can see this request. We’ll reply here and by email.</p></form>`);
+  let photo = null;
+  dr.querySelector('#supph').onchange = async (e) => { const f = e.target.files[0]; if (!f) return;
+    try { photo = await shrinkPhoto(f); dr.querySelector('#suphl').textContent = 'Screenshot added · change'; } catch (err) { flash(err.message, 'bad'); } };
+  dr.querySelector('#supf').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.currentTarget, b = f.querySelector('button'); b.disabled = true;
+    try { const r = await (await api(supBase(), { method: 'POST', body: JSON.stringify({ topic: f.topic.value, subject: f.subject.value, message: f.message.value, photo }) })).json();
+      closeDrawer(); flash(`Sent. Your request ID is ${r.ref}`); location.hash = `#/support?r=${r.id}`; }
+    catch (err) { dr.querySelector('#supout').innerHTML = `<div class="error">${esc(err.message)}</div>`; b.disabled = false; }
+  };
+}
+async function drawOrgSupportRequest(id) {
+  const main = document.querySelector('main');
+  let r; try { r = await (await api(`${supBase()}/${encodeURIComponent(id)}`)).json(); } catch (e) { main.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  for (const m of r.messages) if (m.photoUrl) m.photoUrl = m.photoUrl.replace(/^\/api/, '/api');
+  main.innerHTML = `<div class="page-head"><div><a href="#/support" class="small muted">← Support</a><h1 style="margin-top:4px">${esc(r.subject)}</h1>
+      <div class="muted small">${esc(r.ref)} · ${esc(r.topicName)} · opened ${esc(supDate(r.createdAt))}</div></div><span class="sup-st t-${supTone(r.status)}">${esc(r.statusWord)}</span></div>
+    <section class="glass panel"><div class="sup-thread">${supThread(r.messages)}</div></section>
+    <form class="glass panel sup-form" id="supr" style="margin-top:16px">
+      <label class="field" style="margin-top:0"><span>${r.status === 'resolved' ? 'Still need help? Reply to open it again' : 'Reply'}</span><textarea name="message" rows="3" maxlength="5000" placeholder="Write a message"></textarea></label>
+      <label class="sup-photo"><input type="file" accept="image/*" id="supph" hidden><span id="suphl">${svg('camera', 16, 2.2)} Add a screenshot</span></label>
+      <div id="supout"></div>
+      <div class="row-btns"><button class="btn">Send</button>${r.status !== 'resolved' ? '<button type="button" class="btn ghost" id="supdone">Mark as resolved</button>' : ''}</div></form>`;
+  let photo = null;
+  document.getElementById('supph').onchange = async (e) => { const f = e.target.files[0]; if (!f) return;
+    try { photo = await shrinkPhoto(f); document.getElementById('suphl').textContent = 'Screenshot added'; } catch (err) { flash(err.message, 'bad'); } };
+  document.getElementById('supr').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.currentTarget, b = f.querySelector('button'); b.disabled = true;
+    try { await api(`${supBase()}/${encodeURIComponent(r.id)}/messages`, { method: 'POST', body: JSON.stringify({ message: f.message.value, photo }) }); flash('Sent'); drawOrgSupportRequest(r.id); }
+    catch (err) { document.getElementById('supout').innerHTML = `<div class="error">${esc(err.message)}</div>`; b.disabled = false; }
+  };
+  document.getElementById('supdone')?.addEventListener('click', async () => {
+    try { await api(`${supBase()}/${encodeURIComponent(r.id)}/resolve`, { method: 'POST', body: '{}' }); flash('Marked as resolved'); drawOrgSupportRequest(r.id); } catch (err) { flash(err.message, 'bad'); }
+  });
 }
 
 // ------------------------------------------------------------ spreadsheets (made on the server and logged)

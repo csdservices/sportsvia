@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.66.0 — 2026-12-12
+- **Help and support.** Passport: Settings → *Help and support*. Organisation portal: Settings → *Support* (owners, admins and approvers; the whole organisation's requests in one list).
+  - **Common fixes** first, for things people can sort themselves: Samsung Internet's High contrast mode turning text green, a QR code that won't load, no sign-in email, a lost authenticator phone, an out-of-date app. The list lives in `src/support.js` (TROUBLESHOOTING), so new fixes are one line each.
+  - **Ask SportsVIA for help:** a topic, subject, message and an optional screenshot (made smaller on the phone). Each request gets an ID like **SR-1001**.
+  - A conversation thread with replies both ways. Customers can mark a request resolved; replying to a resolved one opens it again.
+  - SportsVIA's replies arrive in the bell **and by email**.
+- **Control Centre → Support requests** (needs the Support permission): tabs for Needs us, Open, In progress, Waiting on customer, Resolved and All, with counts; jump straight to an ID (type SR-1001 or 1001). Each request shows the thread, the person (and organisation) with links to their records and their other requests, and lets you reply, **Send and resolve**, add an **internal note** only the team sees, change status, assign it to a team member and flag it high priority. New requests and replies notify the team; Today shows how many are open.
+- The Digital ID card's **Back** bar is now bright SportsVIA green.
+
 ## 0.65.0 — 2026-12-12
 - **Digital ID is a liquid-glass card.** Tapping the ID button grows a frosted glass card out of the button, over Home (blurred behind), with a soft light sweeping across it; a full-width **Back** bar along the bottom of the card, tapping outside, Escape or the phone's Back shrink it back into the button. Light mode gets frosted white glass. Reduced-motion settings get a simple fade.
 - **No more jumping or resizing.** Home stays put underneath, background refreshes update the card in place without re-animating, and a still-live QR code is reused instead of flashing a spinner.

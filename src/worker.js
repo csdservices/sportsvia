@@ -24,6 +24,7 @@ import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } 
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
 import { siteApi, adminEnquiries } from './site.js';
+import { customerSupportApi, adminSupportApi } from './support.js';
 import { adminLicenceApi, subscriptionInfo } from './licences.js';
 import { businessApi } from './business.js';
 import { wrapDb, encField, encryptExisting, runBackup, runRetention } from './protect.js';
@@ -138,6 +139,8 @@ async function api(request, env, url) {
   // Equipment checks this person is responsible for (site inspections)
   if (p.startsWith('/me/checks')) { const r = await personChecksApi(request, env, person, p); if (r) return r; }
   // Policies and documents shared by their organisations
+  // Help and support: your own requests
+  if (p === '/support' || p.startsWith('/support/')) { const r = await customerSupportApi(request, env, person, p.slice(8)); if (r) return r; }
   if (p.startsWith('/me/documents')) { const r = await personDocumentsApi(request, env, person, p); if (r) return r; }
   // ---- your data: download everything, or close your account ----
   if (p === '/me/export' && m === 'GET') {
@@ -474,6 +477,7 @@ async function api(request, env, url) {
     // ---- Today: what needs SportsVIA now, and how quickly checks are going
     if (/^\/admin\/(business|customers|search|activity|tasks|notes|referrals|settings|invoices|announcements)(\/|$|\.)/.test(p) || /^\/admin\/organisations\/[^/]+\/notes$/.test(p) || /^\/admin\/enquiries\/[\w-]+\/stage$/.test(p)) { const r = await businessApi(request, env, person, p); if (r) return r; }
     if (p.startsWith('/admin/licences') || /^\/admin\/organisations\/[^/]+\/(subscription|deactivate|reactivate)$/.test(p)) { const r = await adminLicenceApi(request, env, person, p); if (r) return r; }
+    if (p.startsWith('/admin/support')) { const r = await adminSupportApi(request, env, person, p); if (r) return r; }
     if (p.startsWith('/admin/enquiries')) { const r = await adminEnquiries(request, env, person, p); if (r) return r; }
     if (p === '/admin/today' && m === 'GET') {
       const day = (n) => `datetime('now', '-${n} days')`;
@@ -484,6 +488,7 @@ async function api(request, env, url) {
             (SELECT count(*) FROM bluecard_notices WHERE cleared_at IS NULL) AS notices,
             (SELECT count(*) FROM qualification_requests WHERE status = 'open') AS requests,
             (SELECT count(*) FROM enquiries WHERE handled_at IS NULL) AS enquiries,
+            (SELECT count(*) FROM support_requests WHERE status = 'open') AS support,
             (SELECT count(*) FROM organisations WHERE plan_ends_at IS NOT NULL AND suspended_at IS NULL AND account_status = 'active' AND plan_ends_at > datetime('now') AND plan_ends_at < datetime('now', '+30 days')) AS plansEnding,
             (SELECT count(*) FROM organisations WHERE is_demo = 0) AS orgs,
             (SELECT count(*) FROM people WHERE closed_at IS NULL AND email NOT LIKE '%.invalid') AS people,
@@ -1249,6 +1254,8 @@ async function orgApi(request, env, person, orgId, p) {
   // Organisations set up by SportsVIA are 'unmanaged' and never limited here.
   const acct = accountState(org);
   if (acct.kind === 'closed' && !support) throw new HttpError(403, 'This organisation has closed its SportsVIA account.');
+  // The organisation's support requests (owners, admins and approvers), even while read-only or deactivated
+  if (p === '/support' || p.startsWith('/support/')) { const r = await customerSupportApi(request, env, person, p.slice(8), { orgId, role: link.role }); if (r) return r; }
   // Deactivated by SportsVIA: only the owner's data download stays open
   if (acct.kind === 'suspended' && !support && !(p === '/export' && m === 'GET')) {
     throw new HttpError(403, 'This organisation’s SportsVIA account has been deactivated. Please contact SportsVIA.');
