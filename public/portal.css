@@ -1154,3 +1154,18 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
   .sh-add { flex: 1; justify-content: center; }
   .sl-org { padding: 12px 14px; }
 }
+
+/* v0.58.1 Organisation page: name and logo on one row, counts underneath, nothing squashed */
+.og-hero { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px 16px; }
+.og-name { min-width: 0; } .og-name h2 { overflow-wrap: anywhere; line-height: 1.2; }
+.og-stats { display: flex; gap: 8px; }
+.og-stat { min-width: 86px; }
+@media (max-width: 760px) {
+  .og-hero { grid-template-columns: auto minmax(0, 1fr); padding: 16px; }
+  .og-logo { width: 48px; height: 48px; border-radius: 14px; }
+  .og-name h2 { font-size: 19px; }
+  .og-stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .og-stat { min-width: 0; padding: 10px 6px; }
+  .og-stat b { font-size: 20px; }
+  .og-row { flex-wrap: wrap; }
+}

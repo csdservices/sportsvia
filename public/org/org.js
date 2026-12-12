@@ -3109,13 +3109,15 @@ function drawOrganisation(tree) {
   const n = (k) => active.filter((u) => u.kind === k).length;
   if (!tree.orgLevel) { main.innerHTML = `<div class="page-head"><h1>Organisation</h1></div><div class="glass soon-card"><p class="muted" style="margin:0">Only organisation admins can manage the organisation. You look after ${esc(o.scopeName || '')}.</p></div>`; return; }
   main.innerHTML = `
-    <div class="page-head"><h1>Organisation</h1><span class="muted small">The organisation as a whole: who manages it, where it’s based, and how people sign in to this portal.</span></div>
+    <div class="page-head"><h1>Organisation</h1><span class="muted small">Who manages the organisation, where it’s based, and how people sign in to this portal.</span></div>
     <section class="glass og-hero">
       ${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="og-logo">` : `<span class="og-logo org-mono">${esc(initialsOf(o.name))}</span>`}
-      <div class="grow"><h2>${esc(o.name)}${tree.orgCode ? ` <span class="sx-code">${esc(tree.orgCode)}</span>` : ''}</h2><div class="meta">${tree.orgAddress ? esc(fmtAddress(tree.orgAddress)) : 'No address yet'}</div></div>
-      <a class="og-stat" href="#/structure"><b>${n('site')}</b><span>${n('site') === 1 ? 'Location' : 'Locations'}</span></a>
-      <a class="og-stat" href="#/structure"><b>${n('sport')}</b><span>${n('sport') === 1 ? 'Business' : 'Businesses'}</span></a>
-      <a class="og-stat" href="#/structure"><b>${n('club')}</b><span>${n('club') === 1 ? 'Club' : 'Clubs'}</span></a>
+      <div class="og-name"><h2>${esc(o.name)}${tree.orgCode ? ` <span class="sx-code">${esc(tree.orgCode)}</span>` : ''}</h2><div class="meta">${tree.orgAddress ? esc(fmtAddress(tree.orgAddress)) : 'No address yet'}</div></div>
+      <div class="og-stats">
+        <a class="og-stat" href="#/structure"><b>${n('site')}</b><span>${n('site') === 1 ? 'Location' : 'Locations'}</span></a>
+        <a class="og-stat" href="#/structure"><b>${n('sport')}</b><span>${n('sport') === 1 ? 'Business' : 'Businesses'}</span></a>
+        <a class="og-stat" href="#/structure"><b>${n('club')}</b><span>${n('club') === 1 ? 'Club' : 'Clubs'}</span></a>
+      </div>
     </section>
     <div class="og-cols">
       <section class="glass panel">
@@ -3129,7 +3131,6 @@ function drawOrganisation(tree) {
           <div class="small muted">Its state is used for anything not at a location with its own address.</div></div>${admin ? `<button class="btn ghost sm" id="ogaddr">${tree.orgAddress ? 'Edit' : 'Add'}</button>` : ''}</div>
         <div class="og-row"><div class="grow"><div class="og-k">Code</div><div>${tree.orgCode ? `<span class="sx-code">${esc(tree.orgCode)}</span>` : '<span class="muted">None</span>'}</div>
           <div class="small muted">Your own ID for the organisation, e.g. an account or member number.</div></div>${admin ? `<button class="btn ghost sm" id="ogcode">${tree.orgCode ? 'Edit' : 'Add'}</button>` : ''}</div>
-        <div class="og-row"><div class="grow"><div class="og-k">Logo and colour</div><div class="small muted">Shown across the portal and on staff passports.</div></div><a class="btn ghost sm" href="#/settings">Branding</a></div>
       </section>
     </div>
     ${admin ? `<section class="glass panel" id="secpanel"><h2>${svg('lock', 18, 2.2)} Two-step sign-in</h2><div class="small muted">Loading…</div></section>` : ''}`;

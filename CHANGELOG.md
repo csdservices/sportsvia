@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.58.1 — 2026-12-12
+- **Organisation page tidied** for phones: logo and name on one row (the name no longer squashes into a narrow column), the address under it, and the three counts in an even row underneath. Branding is no longer on this page; it stays its own item under Setup.
+
 ## 0.58.0 — 2026-12-12
 - **Structure is a simple list** (it's a settings page): the organisation (tap for the Organisation page), then each location with its businesses and clubs indented under it (clubs inside a business under that). Each row shows just the name, code and a short line (suburb and region, or Business / Club). **No compliance or counts.** Tap any row for its details (address or location, region, part of, people with roles, admins) and actions: add an admin, add a business or club, edit, change history, archive. Search and grouping appear for larger organisations.
 - Phones: tidy header: title, then one row with icon buttons for the guide and the chart and a **+ Location** button.
