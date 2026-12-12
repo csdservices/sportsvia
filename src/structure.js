@@ -46,7 +46,7 @@ export function subtree(units, unitId) {
   return ids;
 }
 
-// "Kallangur › Swimming"
+// "Riverbend › Learn to Swim"
 export function unitPath(units, unitId) {
   const byId = Object.fromEntries(units.map((u) => [u.id, u]));
   const parts = [];

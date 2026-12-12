@@ -24,20 +24,26 @@ async function signIn(email) {
 let owner, orgId;
 
 test('locations with regions and codes; businesses and clubs at each', async () => {
-  owner = await signIn('owner@cvm.test');
-  orgId = (await (await post('/api/start/organisations', owner, { name: 'City Venue Management', agree: true })).json()).id;
+  owner = await signIn('owner@llg.test');
+  orgId = (await (await post('/api/start/organisations', owner, { name: 'Lumen Leisure Group', agree: true })).json()).id;
   const base = `/api/org/${orgId}`;
-  const nl = (await (await post(`${base}/units`, owner, { kind: 'site', name: 'North Lakes', region: 'North Brisbane', code: 'NL 01', address: { suburb: 'North Lakes', state: 'QLD', postcode: '4509' } })).json()).id;
-  const lts = (await (await post(`${base}/units`, owner, { kind: 'sport', name: 'Learn to Swim', parentId: nl, code: 'NL-LTS' })).json()).id;
-  await post(`${base}/units`, owner, { kind: 'club', name: 'North Lakes Swim Club', parentId: nl, code: 'NL-SC' });
-  assert.equal((await post(`${base}/units`, owner, { kind: 'sport', name: 'Gym', parentId: nl, code: 'nl-lts' })).status, 409, 'codes are unique in the organisation');
+  const nl = (await (await post(`${base}/units`, owner, { kind: 'site', name: 'Riverbend', region: 'Northern', code: 'RB 01', address: { suburb: 'Riverbend', state: 'QLD', postcode: '4509' } })).json()).id;
+  const lts = (await (await post(`${base}/units`, owner, { kind: 'sport', name: 'Learn to Swim', parentId: nl, code: 'RB-LTS' })).json()).id;
+  await post(`${base}/units`, owner, { kind: 'club', name: 'Riverbend Swim Club', parentId: nl, code: 'RB-SC' });
+  assert.equal((await post(`${base}/units`, owner, { kind: 'sport', name: 'Gym', parentId: nl, code: 'rb-lts' })).status, 409, 'codes are unique in the organisation');
   const t = await get(`${base}/units`, owner);
   const loc = t.units.find((u) => u.id === nl);
-  assert.equal(loc.region, 'North Brisbane'); assert.equal(loc.code, 'NL-01');
-  assert.equal(t.units.find((u) => u.id === lts).code, 'NL-LTS');
+  assert.equal(loc.region, 'Northern'); assert.equal(loc.code, 'RB-01');
+  assert.equal(t.units.find((u) => u.id === lts).code, 'RB-LTS');
   assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { code: 'LTS-NL' } })).status, 200);
-  assert.equal((await post(`${base}/code`, owner, { code: 'CVM' })).status, 200);
-  assert.equal((await get(`${base}/units`, owner)).orgCode, 'CVM');
+  // A business moves to another location (it has no address of its own)
+  const wg = (await (await post(`${base}/units`, owner, { kind: 'site', name: 'Wattle Grove', address: { suburb: 'Wattle Grove', state: 'NSW', postcode: '2173' } })).json()).id;
+  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: wg, address: {} } })).status, 200);
+  const moved = (await get(`${base}/units`, owner)).units.find((u) => u.id === lts);
+  assert.equal(moved.parentId, wg); assert.equal(moved.state, 'NSW');
+  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: lts } })).status, 400);
+  assert.equal((await post(`${base}/code`, owner, { code: 'LLG' })).status, 200);
+  assert.equal((await get(`${base}/units`, owner)).orgCode, 'LLG');
   assert.match((await (await post(`${base}/units`, owner, { kind: 'site', name: 'Inside', parentId: lts })).json()).error, /location can’t go inside a business/);
 });
 
@@ -51,12 +57,12 @@ test('an organisation can require two-step sign-in for its portal', async () => 
   assert.equal((await post(`${base}/security`, owner, { requireTwoStep: true })).status, 200);
   assert.equal((await get(`${base}/settings`, owner)).requireTwoStep, true);
   // A fresh sign-in has to enter the code before the portal opens
-  const again = await signIn('owner@cvm.test');
+  const again = await signIn('owner@llg.test');
   const blocked = await call(`${base}/units`, { cookie: again });
   assert.equal(blocked.status, 403); assert.equal((await blocked.json()).twoStep, 'verify');
   assert.equal((await post('/api/two-step/verify', again, { code: '000000' })).status, 400);
   assert.equal((await post('/api/two-step/verify', again, { code: await totp(unbase32(secret), Math.floor(Date.now() / 30000)) })).status, 200);
   assert.equal((await call(`${base}/units`, { cookie: again })).status, 200);
   // Their passport is never blocked
-  assert.equal((await call('/api/me', { cookie: await signIn('owner@cvm.test') })).status, 200);
+  assert.equal((await call('/api/me', { cookie: await signIn('owner@llg.test') })).status, 200);
 });

@@ -4,9 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.56.0 — 2026-12-12
+- **Setup → Organisation** (new page): the organisation as a whole: its name, logo and counts, **organisation admins** (add, remove), **address**, **code**, a link to Branding, and **two-step sign-in** (moved here from Branding). Structure keeps the overview (locations, businesses, clubs, people) with a link to it.
+- **Businesses and clubs are assigned to a location** instead of having an address: choose the location (or "across the organisation"); a club can also be part of a business there. They use the location's address and state. Editing can move one to another location (`PUT /units/:id` with `parentId`). Locations keep their address, code and region.
+- Location admins can be removed from the location view.
+- Examples use a fictional company (Lumen Leisure Group, Riverbend Aquatic Centre, Wattle Grove Leisure Centre, Riverbend Swim Club).
+
 ## 0.55.0 — 2026-12-12
 - **Structure redesigned around locations** (portal → Setup → Structure): the organisation at the top (counts, admins, address, code); a **directory of locations** on the left (search names, codes and suburbs; group by Region / State / None; a coloured dot for compliance) and the **chosen location** on the right: address, region, code, counts (businesses, clubs, people, compliance), location admins, and its **businesses and clubs as tiles** (people, admins, compliance, ••• for admins, clubs inside, edit, archive). Businesses are separate at each location; clubs can sit at a location or inside a business. Phones: the list, then the location with ← Locations. One location: just that location. Kinds are now **Location · Business · Club** everywhere (structure chart PDF too).
-- **What do these mean?** on the Structure page (and “What’s the difference?” in the add forms): plain definitions of Organisation, Location, Business and Club, what each one’s admins see, and a worked example (City Venue Management → North Lakes → Learn to Swim, Fitness Gym, North Lakes Swim Club).
+- **What do these mean?** on the Structure page (and “What’s the difference?” in the add forms): plain definitions of Organisation, Location, Business and Club, what each one’s admins see, and a worked example with a fictional company (Lumen Leisure Group → Riverbend → Learn to Swim, Fitness Gym, Riverbend Swim Club).
 - **Regions**: locations can belong to a region the organisation names (migration 0045 `org_units.region`).
 - **Codes**: the organisation and every location, business and club can have its own code (e.g. NL-LTS), unique in the organisation, shown and searchable (`org_units.code`, `organisations.code`).
 - **Two-step sign-in for organisation portals**: Settings → Two-step sign-in lets an organisation require an authenticator code for everyone using its portal (asked every 12 hours; `ORG_TWO_STEP_HOURS`). Set it up for yourself first; the portal walks people through setup (QR, recovery codes) or asks for the code. Passports are never blocked.

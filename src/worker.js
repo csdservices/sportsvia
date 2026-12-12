@@ -1711,8 +1711,20 @@ async function orgApi(request, env, person, orgId, p) {
       if (code && units.some((x) => x.id !== u.id && (x.code || '').toLowerCase() === code.toLowerCase())) throw new HttpError(409, `The code ${code} is already used by another part of your organisation`);
       await run(db, 'UPDATE org_units SET code = ? WHERE id = ?', code, u.id);
     }
-    if (addr) await recomputeStates(db, orgId);
-    await audit(db, person.id, 'unit_updated', 'org_unit', u.id, { orgId, name, ...(addr ? { state: addr.state } : {}) });
+    // Businesses and clubs belong to a location (or a business, for a club); they can move to another one
+    let moved = false;
+    if (body.parentId !== undefined && u.kind !== 'site' && (body.parentId || null) !== (u.parent_id || null)) {
+      const pid = body.parentId || null;
+      const parent = pid ? units.find((x) => x.id === pid && !x.archived_at) : null;
+      if (pid && (!parent || !unitInScope(scope, pid))) throw new HttpError(404, 'That location isn’t available');
+      if (!pid && !orgLevel) throw new HttpError(403, 'Only organisation admins can make it organisation-wide');
+      if (!ALLOWED_PARENT[u.kind].includes(parent ? parent.kind : null)) throw new HttpError(400, `A ${UNIT_KINDS[u.kind].toLowerCase()} can’t go inside a ${UNIT_KINDS[parent.kind].toLowerCase()}`);
+      if (pid && [...subtree(units, u.id)].includes(pid)) throw new HttpError(400, 'It can’t go inside itself');
+      await run(db, 'UPDATE org_units SET parent_id = ? WHERE id = ?', pid, u.id);
+      moved = true;
+    }
+    if (addr || moved) await recomputeStates(db, orgId);
+    await audit(db, person.id, moved ? 'unit_moved' : 'unit_updated', 'org_unit', u.id, { orgId, name, ...(addr ? { state: addr.state } : {}), ...(moved ? { parentId: body.parentId || null } : {}) });
     return json({ ok: true });
   }
   if ((match = p.match(/^\/units\/([^/]+)\/(archive|restore)$/)) && m === 'POST') {
