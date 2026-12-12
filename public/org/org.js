@@ -30,10 +30,10 @@ async function api(path, opts = {}) {
 
 // ------------------------------------------------------------ two-step sign-in (organisations can require it)
 let twoStepOpen = false;
-async function twoStepGate(step, why, { optional = false } = {}) {
+async function twoStepGate(step, why, { optional = false, after = null } = {}) {
   twoStepOpen = true;
   const host = optional ? modal('<div id="tsg"></div>').querySelector('#tsg') : root;
-  const done = () => { twoStepOpen = false; if (optional) { closeDrawer(); render(); } else location.reload(); };
+  const done = () => { twoStepOpen = false; if (optional) { closeDrawer(); if (after) after(); else render(); } else location.reload(); };
   const codeForm = (label, url, after) => `<form id="tsf"><input class="ts-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="123456" aria-label="${esc(label)}" required>
     <button class="btn block">${esc(label)}</button><div id="tsout"></div></form>`;
   const bind = (url, after) => {
@@ -679,7 +679,7 @@ async function drawBilling() {
         <div class="wide"><button class="btn">Save billing details</button></div>
       </form></details>` : ''}
     <section class="glass panel sub-data"><div class="grow"><h2>Your data</h2><p class="small muted" style="margin:4px 0 0">Everything in one .zip: the compliance report, spreadsheets, and every certificate.</p></div>
-      <div class="rep-btns"><button class="btn ghost" id="exportall" ${o.support ? 'disabled' : ''}>${svg('down', 16, 2.6)} Download all data</button>
+      <div class="rep-btns">${isOwner && !o.support ? `<button class="btn ghost" id="exportall">${svg('down', 16, 2.6)} Download all data</button>` : '<span class="small muted">Only your organisation’s owners can download all its data.</span>'}
         ${a && isOwner && ['trial', 'read_only'].includes(a.kind) && a.reason !== 'leaving' ? `<a class="btn ghost danger-text" href="${planUrl}">Leave SportsVIA</a>` : ''}</div>
       <div id="exportout"></div></section>`;
   document.getElementById('billhowbtn').onclick = () => billingExplainer({ info, managed, licensed: !!a?.licensed, cycle, planId });
@@ -696,17 +696,23 @@ async function drawBilling() {
     try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}/portal`, { method: 'POST' }); location.href = (await r.json()).url; }
     catch (err) { e.currentTarget.disabled = false; flash(err.message || 'Couldn’t open payments', 'bad'); }
   });
-  document.getElementById('exportall').onclick = async (e) => {
-    const b = e.currentTarget, out = document.getElementById('exportout');
+  const exportAll = async (b, confirmed) => {
+    const out = document.getElementById('exportout');
+    if (!confirmed && !(await typeConfirm('Download all your data?', '<p style="margin:0 0 8px">One .zip with the compliance report, spreadsheets with people’s <b>contact details</b>, and a copy of every certificate.</p><p style="margin:0">Store it securely. The download is recorded with your name, and the other owners are told.</p>', 'Download'))) return;
     b.disabled = true; const label = b.innerHTML; b.textContent = 'Preparing your download…';
     try {
-      const res = await api(`/org/${encodeURIComponent(orgId)}/export`);
+      const res = await api(`/org/${encodeURIComponent(orgId)}/export?confirm=CONFIRM`, { noGate: true });
       const url = URL.createObjectURL(await res.blob()), name = `${o.name} SportsVIA data.zip`;
       const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove();
       out.innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
-    } catch (err) { out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(err.message)}</div>`; }
+    } catch (err) {
+      if (err.data?.freshTwoStep) twoStepGate('verify', 'Enter the code from your authenticator app to download all your data.', { optional: true, after: () => exportAll(document.getElementById('exportall'), true) });
+      else out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(err.message)}</div>`;
+    }
     b.disabled = false; b.innerHTML = label;
   };
+  const ea = document.getElementById('exportall');
+  if (ea) ea.onclick = (e) => exportAll(e.currentTarget, false);
 }
 // How billing works, as a pop-up
 function billingExplainer({ info, managed, licensed, cycle, planId }) {
@@ -1426,16 +1432,64 @@ function bindTodo(members) {
   for (const b of document.querySelectorAll('.todomore')) b.onclick = () => { todoAll[b.dataset.k] = true; drawOverview(members, cache.approvals); };
 }
 
+// ------------------------------------------------------------ spreadsheets (made on the server and logged)
+const canSheets = () => ['owner', 'admin', 'approver'].includes(currentOrg()?.role) || !!currentOrg()?.support;
+// A box where you type CONFIRM before something sensitive
+function typeConfirm(title, html, okLabel) {
+  return new Promise((resolve) => {
+    const w = document.createElement('div');
+    w.className = 'drawer-back center-box';
+    w.innerHTML = `<div class="glass confirm vc-box"><h2>${esc(title)}</h2><div class="muted confirm-body">${html}</div>
+      <div class="vc-code"><label class="vc-h" for="vcin">Type <b class="vc-word">CONFIRM</b> to continue</label>
+        <input class="vc-in" id="vcin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CONFIRM"></div>
+      <div class="row-btns"><button class="btn ghost" data-r="0">Cancel</button><button class="btn" data-r="1" disabled>${esc(okLabel)}</button></div></div>`;
+    document.body.appendChild(w);
+    const inp = w.querySelector('.vc-in'), btn = w.querySelector('[data-r="1"]');
+    const typed = () => inp.value.trim() === 'CONFIRM';
+    inp.addEventListener('input', () => { btn.disabled = !typed(); });
+    setTimeout(() => inp.focus(), 50);
+    const done = (v) => { w.remove(); resolve(v); };
+    w.querySelector('[data-r="0"]').onclick = () => done(false);
+    btn.onclick = () => typed() && done(true);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && typed()) done(true); });
+  });
+}
+const CONTACT_WARNING = '<p style="margin:0 0 8px">This spreadsheet will include people’s <b>email addresses, phone numbers and dates of birth</b>.</p><p style="margin:0">Store and share it securely. The download is recorded with your name, and your organisation’s owners are told.</p>';
+// Save a file the server sent
+async function saveResponse(res, fallback) {
+  const name = decodeURIComponent((res.headers.get('content-disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || fallback);
+  const url = URL.createObjectURL(await res.blob());
+  const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+// A members or expiring spreadsheet. Contact details need CONFIRM, and a fresh two-step code if the organisation requires two-step.
+async function downloadSheet(kind, { contact = false, days = 90, btn, out, confirmed = false } = {}) {
+  if (contact && !confirmed && !(await typeConfirm('Download contact details?', CONTACT_WARNING, 'Download'))) return;
+  const label = btn?.innerHTML; if (btn) { btn.disabled = true; btn.textContent = 'Preparing…'; }
+  if (out) out.innerHTML = '';
+  try {
+    const res = await api(`/org/${encodeURIComponent(orgId)}/spreadsheets`, { method: 'POST', noGate: true, body: JSON.stringify({ kind, contact, days, confirm: contact ? 'CONFIRM' : undefined }) });
+    await saveResponse(res, `${currentOrg().name} ${kind}.csv`);
+    flash('Spreadsheet downloaded');
+  } catch (e) {
+    if (e.data?.freshTwoStep) twoStepGate('verify', 'Enter the code from your authenticator app to download contact details.', { optional: true, after: () => downloadSheet(kind, { contact, days, btn, out, confirmed: true }) });
+    else if (out) out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(e.message)}</div>`;
+    else flash(e.message);
+  }
+  if (btn) { btn.disabled = false; btn.innerHTML = label; }
+}
+
 // Recent reports: what was produced, by whom, when
 async function drawReportHistory() {
   const box = document.getElementById('rephist');
   if (!box) return;
   try {
     const h = await (await api(`/org/${encodeURIComponent(orgId)}/report-history`)).json();
-    box.innerHTML = h.map((r) => `<li><span class="rep-ic sm">${svg(r.kind === 'compliance' ? 'ok' : 'pack', 16, 2.2)}</span><div class="grow"><b>${r.kind === 'compliance' ? 'Compliance report' : 'Evidence pack'}</b>
+    const HK = { compliance: ['ok', 'Compliance report'], evidence: ['pack', 'Evidence pack'], 'members-sheet': ['users', 'Members spreadsheet'], 'expiring-sheet': ['cal', 'Expiring spreadsheet'], 'act-list': ['users', 'ACT staff list'], 'all-data': ['down', 'All data (.zip)'] };
+    box.innerHTML = h.map((r) => `<li><span class="rep-ic sm">${svg((HK[r.kind] || HK.evidence)[0], 16, 2.2)}</span><div class="grow"><b>${(HK[r.kind] || HK.evidence)[1]}</b>${r.contact || ['act-list', 'all-data'].includes(r.kind) ? ' <span class="lock-tag">Contact details</span>' : ''}
       <div class="meta">${esc([r.by, new Date(r.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
         r.people ? `${r.people} ${r.people === 1 ? 'person' : 'people'}` : '', r.kind === 'evidence' && r.documents ? `${r.documents} document${r.documents === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</div></div></li>`).join('')
-      || '<li class="muted small">No reports yet. The first one you download will show here.</li>';
+      || '<li class="muted small">No reports or downloads yet. The first one will show here.</li>';
   } catch { box.innerHTML = '<li class="muted small">Couldn’t load the list.</li>'; }
 }
 
@@ -1457,26 +1511,8 @@ async function auditReport() {
 }
 
 // ------------------------------------------------------------ spreadsheets (CSV, opens in Excel / Google Sheets)
-function downloadCsv(name, rows) {
-  const q = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' }));
-  a.download = `${name} ${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 const REQ_STATUS = (q) => ({ met: 'Current', expiring: 'Expiring soon', grace: 'Renew now', provisional: 'Provisional', pending: 'Being checked', missing: 'Missing', expired: 'Expired',
   incomplete: 'Details needed', due_after_start: 'Due', manual_check: 'Checked by you', exempt: 'Exempt', wrong_state: 'Not valid in this state', unavailable: 'Not on SportsVIA yet' }[q.result] || q.result);
-function exportMembers(members) {
-  const rows = [['Name', 'SportsVIA ID', 'Email', 'Phone', 'Compliance', 'Role', 'Place', 'Role status', 'Requirement', 'Required or desirable', 'Status', 'Detail', 'Expires']];
-  for (const m of members) {
-    const base = [m.name || '', m.publicId || '', m.email, m.phone || ''];
-    if (m.status === 'invited') { rows.push([...base, 'Invited', (m.invitedTo || []).map((x) => x.positionName).join('; '), '', '', '', '', '', '', '']); continue; }
-    for (const r of m.roles.filter((x) => !x.ended)) for (const q of r.requirements) {
-      rows.push([...base, memberPill(m)[1], r.positionName, r.place || '', roleTone(r)[1], q.label, q.level === 'mandatory' ? 'Required' : 'Desirable', REQ_STATUS(q), reqText(q), q.expires ? dmy(q.expires) : '']);
-    }
-    if (!m.roles.some((x) => !x.ended)) rows.push([...base, memberPill(m)[1], '', '', '', '', '', '', '', '']);
-  }
-  downloadCsv(`${currentOrg().name} compliance`, rows);
-}
 
 // ------------------------------------------------------------ expiry outlook
 let outlookDays = 90;
@@ -1500,7 +1536,7 @@ function drawOutlook(members) {
     <div class="grow"><div class="title">${esc(x.m.name)}</div><div class="meta">${esc(x.label)} · ${esc([...new Set(x.roles)].join(', '))}</div></div></button></li>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Expiry outlook</h1><div class="head-btns"><select id="odays" aria-label="How far ahead">${[30, 60, 90].map((d) => `<option value="${d}" ${d === outlookDays ? 'selected' : ''}>Next ${d} days</option>`).join('')}</select>
-      <button class="btn ghost" id="oexp">Export</button></div></div>
+      <a class="btn ghost" href="#/reports?sheets=1">Spreadsheet</a></div></div>
     <div class="tiles">
       <div class="glass tile ${expired.length ? 'bad' : 'none'}"><div class="n">${expired.length}</div><div class="l">Already expired</div></div>
       ${bands.map(([d, l], i) => { const lo = i ? bands[i - 1][0] : -1; const n = soon.filter((x) => x.days > lo && x.days <= d).length; return `<div class="glass tile ${n ? (d === 30 ? 'warn' : 'none') : 'none'}"><div class="n">${n}</div><div class="l">${l}</div></div>`; }).join('')}
@@ -1509,8 +1545,6 @@ function drawOutlook(members) {
     ${bands.map(([d, l], i) => { const lo = i ? bands[i - 1][0] : -1; const xs = soon.filter((x) => x.days > lo && x.days <= d); return xs.length ? `<section class="glass panel" style="margin-top:16px"><h2>${l}</h2><ul class="olist">${xs.map(row).join('')}</ul></section>` : ''; }).join('')}
     ${!expired.length && !soon.length ? `<section class="glass panel" style="margin-top:16px"><p class="muted small">Nothing expires in the next ${outlookDays} days.</p></section>` : ''}`;
   document.getElementById('odays').onchange = (e) => { outlookDays = Number(e.target.value); drawOutlook(members); };
-  document.getElementById('oexp').onclick = () => downloadCsv(`${currentOrg().name} expiring`, [['Expires', 'Days', 'Name', 'SportsVIA ID', 'Email', 'Qualification', 'Roles'],
-    ...[...expired, ...soon].map((x) => [x.expires, x.days, x.m.name, x.m.publicId || '', x.m.email, x.label, [...new Set(x.roles)].join('; ')])]);
   bindMemberButtons(members);
 }
 
@@ -1784,7 +1818,7 @@ function drawMembers(members) {
     return;
   }
   main.innerHTML = `
-    <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/bluecard">Blue Cards</a><button class="btn ghost" id="mexport">Export</button>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
+    <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/bluecard">Blue Cards</a>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
     ${(() => { const act = members.filter((m) => m.status === 'active' && (m.roles || []).some((r) => !r.ended)), inv = members.filter((m) => m.status === 'invited').length;
       const start = act.filter((m) => (m.roles || []).filter((r) => !r.ended).every((r) => r.upcoming)).length, norole = members.filter((m) => m.status === 'active').length - act.length;
       return `<section class="glass panel mcount"><div class="mc-main"><b>${act.length}</b><span><span class="mc-l">active member${act.length === 1 ? '' : 's'}</span><span class="meta">Linked with a current role${start ? `, including ${start} starting soon` : ''}.${isOrgAdmin() ? ' <a href="#/billing">This is what you’re billed for</a>.' : ''}</span></span></div>
@@ -1820,7 +1854,6 @@ function drawMembers(members) {
   const mp = document.getElementById('mplace'); if (mp) mp.onchange = (e) => { mfilter.place = e.target.value; drawMembers(members); };
   document.getElementById('invite')?.addEventListener('click', inviteForm);
   document.getElementById('bulkinv')?.addEventListener('click', bulkInviteForm);
-  document.getElementById('mexport').onclick = () => exportMembers(members);
   for (const tr of main.querySelectorAll('tr[data-m]')) {
     const open = () => openMember(members, tr.dataset.m);
     tr.onclick = (e) => { if (e.target.closest('.msel-cell')) return; open(); };
@@ -2439,10 +2472,23 @@ function drawReports() {
     </section>`; })()}
     <div class="rep-grid">
       <a class="glass panel rep-card" href="#pack" id="topack"><span class="rep-ic">${svg('pack', 22, 2)}</span><div><h3>Evidence pack</h3><p>A summary plus copies of the certificates, for chosen people and qualifications. Great for Blue Card audits.</p><span class="rep-go">Build a pack ›</span></div></a>
-      <a class="glass panel rep-card" href="#/expiring"><span class="rep-ic">${svg('cal', 22, 2)}</span><div><h3>Expiry outlook</h3><p>What expires in the next 30, 60 or 90 days, and who it affects. Export it as a spreadsheet.</p><span class="rep-go">Open ›</span></div></a>
+      <a class="glass panel rep-card" href="#/expiring"><span class="rep-ic">${svg('cal', 22, 2)}</span><div><h3>Expiry outlook</h3><p>What expires in the next 30, 60 or 90 days, and who it affects. Download it as a spreadsheet below.</p><span class="rep-go">Open ›</span></div></a>
       <button class="glass panel rep-card" id="chartpdf"><span class="rep-ic">${svg('tree', 22, 2)}</span><div><h3>Organisation structure</h3><p>A chart of your sites, sports and clubs: who looks after each, the roles held there and how compliant they are. Use it to check your structure is right.</p><span class="rep-go">Download PDF ›</span></div></button>
-      <button class="glass panel rep-card" id="memcsv"><span class="rep-ic">${svg('users', 22, 2)}</span><div><h3>Member list</h3><p>Everyone, their roles and each requirement’s status, as a spreadsheet for Excel or Google Sheets.</p><span class="rep-go">Download ›</span></div></button>
     </div>
+    ${canSheets() ? `<h2 class="sect" id="sheets">Spreadsheets</h2>
+    <section class="glass panel sheet-panel">
+      <p class="small muted" style="margin:0 0 12px">For Excel or Google Sheets. Every download is recorded in Report history.</p>
+      <div class="sheet-rows">
+        <div class="sheet-row"><span class="rep-ic">${svg('users', 20, 2)}</span><div class="grow"><b>Members</b><div class="meta">Everyone, their roles and each requirement’s status</div></div>
+          <button class="btn ghost" id="shmem">${svg('down', 15, 2.6)} Download</button></div>
+        <div class="sheet-row"><span class="rep-ic">${svg('cal', 20, 2)}</span><div class="grow"><b>Expiring</b><div class="meta">What expires, and who it affects, in the next
+          <select id="shdays" aria-label="How far ahead">${[30, 60, 90].map((d) => `<option value="${d}" ${d === 90 ? 'selected' : ''}>${d} days</option>`).join('')}</select></div></div>
+          <button class="btn ghost" id="shexp">${svg('down', 15, 2.6)} Download</button></div>
+      </div>
+      ${currentOrg()?.support ? '' : `<label class="toggle sheet-contact"><input type="checkbox" id="shcontact"> Include contact details (email, phone and date of birth)</label>
+      <p class="small muted" id="shnote" hidden style="margin:6px 0 0">You’ll type CONFIRM first${currentOrg()?.requireTwoStep ? ' and enter your two-step code' : ''}. Your organisation’s owners are told when contact details are downloaded.</p>`}
+      <div id="shout"></div>
+    </section>` : ''}
     <h2 class="sect" id="pack">Build an evidence pack</h2>
     <p class="small muted" style="margin:-4px 0 10px">Choose people and qualifications, then download a PDF with a summary and copies of the evidence.</p>
     <div class="tools" style="margin-top:0">
@@ -2485,12 +2531,18 @@ function drawReports() {
       Former members’ records are kept for 7 years after they leave.</p>`;
   drawPeople(); bind(); summary();
   document.getElementById('auditgo').onclick = auditReport;
-  document.getElementById('auditcsv').onclick = async () => exportMembers(await load('members'));
-  document.getElementById('memcsv').onclick = async () => exportMembers(await load('members'));
+  document.getElementById('auditcsv').onclick = (e) => downloadSheet('members', { btn: e.currentTarget, out: document.getElementById('auditout') });
+  if (canSheets()) {
+    const contact = () => !!document.getElementById('shcontact')?.checked;
+    document.getElementById('shcontact')?.addEventListener('change', (e) => { document.getElementById('shnote').hidden = !e.target.checked; });
+    document.getElementById('shmem').onclick = (e) => downloadSheet('members', { contact: contact(), btn: e.currentTarget, out: document.getElementById('shout') });
+    document.getElementById('shexp').onclick = (e) => downloadSheet('expiring', { contact: contact(), days: Number(document.getElementById('shdays').value), btn: e.currentTarget, out: document.getElementById('shout') });
+    if (new URLSearchParams(location.hash.split('?')[1] || '').get('sheets')) setTimeout(() => document.getElementById('sheets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+  }
   document.getElementById('chartpdf').onclick = (e) => downloadChart(e.currentTarget);
   document.getElementById('topack').onclick = (e) => { e.preventDefault(); document.getElementById('pack').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   document.getElementById('histbtn').onclick = () => {
-    modal('<h2>Report history</h2><p class="small muted" style="margin:0 0 12px">The last 10 reports downloaded, and who downloaded them.</p><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul>');
+    modal('<h2>Report history</h2><p class="small muted" style="margin:0 0 12px">The last 10 reports and spreadsheets downloaded, and who downloaded them.</p><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul>');
     drawReportHistory();
   };
   const mo = document.getElementById('monthly');

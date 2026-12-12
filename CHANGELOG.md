@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.63.0 — 2026-12-12
+- **Exports moved to Reports and locked down.** The Export buttons are gone from Members and the Expiry outlook. Reports has a **Spreadsheets** section (Members, and Expiring in the next 30/60/90 days), made on the server so every download is recorded.
+- Only owners, admins and approvers can download spreadsheets; location admins only get their part.
+- **Contact details are opt-in.** By default a spreadsheet has names, SportsVIA IDs, roles and status. Ticking *Include contact details* (email, phone, date of birth) asks you to type CONFIRM and, if the organisation requires two-step sign-in, for a code from the last 10 minutes. The other owners get a notification.
+- **Download all data** is for owners only, behind CONFIRM and the same two-step check, and the other owners are told. Leaving organisations download it from Subscription.
+- Report history now lists spreadsheets, the ACT staff list and all-data downloads, marking those with contact details.
+- Spreadsheet cells that look like formulas are saved as plain text.
+
 ## 0.62.0 — 2026-12-12
 - **In-house training is in every plan again.** Organisations record their own inductions and training on any plan. Pro now lists *a training platform for your people* (not built yet), and Basic lists *Record your own in-house training*.
 - **Bigger rows** on the phone Settings and Compliance menus: larger icons, bigger titles and more room to tap. Their icons use the organisation's colour.

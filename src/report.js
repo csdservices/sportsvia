@@ -718,3 +718,40 @@ export async function buildInvoicePdf({ invoice: inv, business: b = {} }) {
   brandFooter(doc, `${b.business_name || 'SportsVIA'}${b.abn ? ` · ABN ${b.abn}` : ''} · ${inv.number}`);
   return doc.toBytes();
 }
+
+// ---------------------------------------------------------------- spreadsheets (made on the server, logged)
+// Members (compliance by requirement) or the expiry outlook, as CSV rows.
+// Contact details (email, phone, date of birth) only when asked for.
+const SHEET_ROLE_WORD = { cleared: 'Compliant', cleared_due_soon: 'Compliant, due soon', not_cleared: 'Not compliant' };
+export function memberSpreadsheet(members, { kind = 'members', contact = false, days = 90, today }) {
+  const who = (m) => (contact ? [m.name || '', m.publicId || '', m.email || '', m.phone || '', m.dateOfBirth || ''] : [m.name || '', m.publicId || '']);
+  const whoHead = contact ? ['Name', 'SportsVIA ID', 'Email', 'Phone', 'Date of birth'] : ['Name', 'SportsVIA ID'];
+  if (kind === 'expiring') {
+    const map = new Map();
+    for (const m of members.filter((x) => x.status === 'active')) for (const r of (m.roles || []).filter((x) => !x.ended)) for (const q of r.requirements) {
+      if (q.level !== 'mandatory' || !q.expires || !['met', 'expiring', 'grace', 'expired', 'provisional'].includes(q.result)) continue;
+      const d = Math.round((Date.parse(q.expires) - Date.parse(today)) / 86400e3);
+      if (d > days) continue;
+      const key = `${m.membershipId}|${q.label}`;
+      if (!map.has(key)) map.set(key, { m, label: q.label, expires: q.expires, d, roles: new Set() });
+      map.get(key).roles.add(r.positionName + (r.place ? ` (${r.place})` : ''));
+    }
+    const xs = [...map.values()].sort((a, b) => a.expires.localeCompare(b.expires));
+    return { people: new Set(xs.map((x) => x.m.membershipId)).size,
+      rows: [['Expires', 'Days', ...whoHead, 'Qualification', 'Roles'], ...xs.map((x) => [x.expires, x.d, ...who(x.m), x.label, [...x.roles].join('; ')])] };
+  }
+  const rows = [[...whoHead, 'Compliance', 'Role', 'Place', 'Role status', 'Requirement', 'Required or desirable', 'Status', 'Expires']];
+  for (const m of members) {
+    if (m.status === 'invited') { rows.push([...who(m), 'Invited', (m.invitedTo || []).map((x) => x.positionName).join('; '), '', '', '', '', '', '']); continue; }
+    const roles = (m.roles || []).filter((x) => !x.ended);
+    const overall = personStatus(m, roles)[1];
+    for (const r of roles) for (const q of r.requirements) rows.push([...who(m), overall, r.positionName, r.place || '', SHEET_ROLE_WORD[r.status] || r.status, q.label, q.level === 'mandatory' ? 'Required' : 'Desirable', reqWord(q), q.expires || '']);
+    if (!roles.length) rows.push([...who(m), overall, '', '', '', '', '', '', '']);
+  }
+  return { people: members.length, rows };
+}
+// CSV text; cells that a spreadsheet would treat as a formula are made plain text
+export function toCsv(rows) {
+  const cell = (v) => { let s = v == null ? '' : String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}

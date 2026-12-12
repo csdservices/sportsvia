@@ -3,7 +3,7 @@
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard, ruleQualIds, ruleLabel, retained } from './data.js';
-import { reportOptions, buildReport, buildComplianceReport, buildStructureChart } from './report.js';
+import { reportOptions, buildReport, buildComplianceReport, buildStructureChart, memberSpreadsheet, toCsv } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder, runStartReminders } from './reminders.js';
@@ -306,7 +306,7 @@ async function api(request, env, url) {
     const out = [];
     for (const o of rows) {
       const scopeName = o.unit_id ? unitPath(await loadUnits(db, o.id), o.unit_id) : null;
-      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o), account: publicAccount(o), setupDone: !!o.setup_done_at, features: featuresOf(o), featurePlan: featurePlan(o), featureNeeds: featureNeeds() });
+      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o), account: publicAccount(o), setupDone: !!o.setup_done_at, features: featuresOf(o), featurePlan: featurePlan(o), featureNeeds: featureNeeds(), requireTwoStep: !!o.require_two_step });
     }
     return json(out);
   }
@@ -1241,7 +1241,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (!person.totp_enabled_at) throw new HttpError(403, `${org.name} asks everyone using its portal to turn on two-step sign-in.`, { twoStep: 'setup' });
     if (!(at > Date.now() - (Number(env.ORG_TWO_STEP_HOURS) || 12) * 3600e3)) throw new HttpError(403, 'Enter the code from your authenticator app to open the organisation portal.', { twoStep: 'verify' });
   }
-  if (support && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {
+  if (support && m !== 'GET' && !['/reports', '/audit-report', '/spreadsheets', '/notifications/read'].includes(p)) {
     throw new HttpError(403, 'The SportsVIA support view is read-only. Ask the organisation to make this change, or give yourself access in the Control Centre.');
   }
   // Self-serve organisations: after the trial (without a plan) or after choosing to leave, the
@@ -1253,7 +1253,7 @@ async function orgApi(request, env, person, orgId, p) {
   if (acct.kind === 'suspended' && !support && !(p === '/export' && m === 'GET')) {
     throw new HttpError(403, 'This organisation’s SportsVIA account has been deactivated. Please contact SportsVIA.');
   }
-  if (acct.kind === 'read_only' && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {
+  if (acct.kind === 'read_only' && m !== 'GET' && !['/reports', '/audit-report', '/spreadsheets', '/notifications/read'].includes(p)) {
     throw new HttpError(403, acct.reason === 'leaving'
       ? 'Your organisation is leaving SportsVIA, so the portal is read-only. You can still view and download everything.'
       : acct.reason === 'plan_ended' ? 'Your plan has ended, so the portal is read-only. Contact SportsVIA to renew it.'
@@ -1313,11 +1313,12 @@ async function orgApi(request, env, person, orgId, p) {
   // Reports this organisation has produced lately (who and when)
   if (p === '/report-history' && m === 'GET') {
     const rows = await all(db, `SELECT a.action, a.at, a.detail, pe.given_name, pe.family_name, pe.is_platform_admin, (SELECT 1 FROM org_users u WHERE u.org_id = ?1 AND u.person_id = a.actor_id) AS member
-      FROM audit_log a LEFT JOIN people pe ON pe.id = a.actor_id WHERE a.entity = 'organisation' AND a.entity_id = ?1 AND a.action IN ('report_generated', 'audit_report')
+      FROM audit_log a LEFT JOIN people pe ON pe.id = a.actor_id WHERE a.entity = 'organisation' AND a.entity_id = ?1 AND a.action IN ('report_generated', 'audit_report', 'spreadsheet_downloaded', 'wwcc_act_list', 'org_data_exported')
       ORDER BY a.id DESC LIMIT 10`, orgId);
     return json(rows.map((r) => {
       const d = parseJSON(r.detail, {}) || {};
-      return { kind: r.action === 'audit_report' ? 'compliance' : 'evidence', at: r.at, people: d.people || null, documents: d.documents ?? null, evidence: d.includeEvidence ?? null,
+      const kind = { audit_report: 'compliance', spreadsheet_downloaded: d.kind === 'expiring' ? 'expiring-sheet' : 'members-sheet', wwcc_act_list: 'act-list', org_data_exported: 'all-data' }[r.action] || 'evidence';
+      return { kind, at: r.at, people: d.people ?? null, documents: d.documents ?? null, evidence: d.includeEvidence ?? null, contact: !!d.contact,
         by: !r.member && r.is_platform_admin ? 'SportsVIA support' : `${r.given_name || ''} ${r.family_name || ''}`.trim() || 'Someone' };
     }));
   }
@@ -1346,6 +1347,19 @@ async function orgApi(request, env, person, orgId, p) {
     } });
   }
 
+  // Downloads that carry people's contact details: type CONFIRM, a fresh two-step code
+  // (if the organisation requires two-step), and the owners are told.
+  const sensitiveDownload = async (body, what) => {
+    if (String(body.confirm || '').trim() !== 'CONFIRM') throw new HttpError(409, 'Type CONFIRM to download contact details', { needsConfirm: true });
+    if (org.require_two_step && !support) {
+      const at = person.mfa_at_raw ? Date.parse(String(person.mfa_at_raw).replace(' ', 'T') + (String(person.mfa_at_raw).endsWith('Z') ? '' : 'Z')) : 0;
+      if (!(at > Date.now() - 10 * 60e3)) throw new HttpError(403, 'Enter the code from your authenticator app to download contact details.', { freshTwoStep: true });
+    }
+    const owners = (await all(db, "SELECT person_id FROM org_users WHERE org_id = ? AND role = 'owner'", orgId)).filter((o) => o.person_id !== person.id);
+    const who = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;
+    if (owners.length) await notify(db, owners.map((o) => ({ personId: o.person_id, audience: 'org', orgId, kind: 'data_download', link: '/org/#/reports', tone: 'warn',
+      title: `${who} downloaded ${what}`, body: 'It includes people’s contact details. You can see every download in Report history.' })));
+  };
   // Invite many people at once (e.g. from a spreadsheet). Each row: { email, name, positionIds, unitId }.
   // People already linked get the roles added straight away. Uses a fixed number of queries.
   if (p === '/invitations/bulk' && m === 'POST') {
@@ -1490,6 +1504,23 @@ async function orgApi(request, env, person, orgId, p) {
     return out;
   };
   if (p === '/members' && m === 'GET') return json(await buildMembersList());
+  // Spreadsheets of members or the expiry outlook. Made here so every download is logged.
+  if (p === '/spreadsheets' && m === 'POST') {
+    if (!['owner', 'admin', 'approver', 'support'].includes(link.role)) throw new HttpError(403, 'Only admins and approvers can download spreadsheets');
+    await limit(db, `org-sheet:${orgId}:${person.id}`, 20, 60, 'That’s a lot of spreadsheets in the last hour. Please try again later.');
+    const body = await request.json().catch(() => ({}));
+    const kind = body.kind === 'expiring' ? 'expiring' : 'members';
+    const contact = !!body.contact;
+    if (contact && support) throw new HttpError(403, 'The SportsVIA support view can’t download contact details');
+    if (contact) await sensitiveDownload(body, `a ${kind === 'expiring' ? 'expiry' : 'members'} spreadsheet`);
+    const days = [30, 60, 90].includes(Number(body.days)) ? Number(body.days) : 90;
+    const sheet = memberSpreadsheet(await buildMembersList(), { kind, contact, days, today });
+    await audit(db, person.id, 'spreadsheet_downloaded', 'organisation', orgId, { kind, contact, days: kind === 'expiring' ? days : undefined, people: sheet.people, rows: sheet.rows.length - 1 });
+    const file = `${org.name} ${kind === 'expiring' ? `expiring next ${days} days` : 'members'} ${today}.csv`.replace(/[\\/:*?"<>|]+/g, ' ');
+    return new Response(toCsv(sheet.rows), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'private, no-store',
+      'content-disposition': `attachment; filename="${file.replace(/[^\x20-\x7e]/g, '-')}"; filename*=UTF-8''${encodeURIComponent(file)}` } });
+  }
+
   // Not active: people who left or were removed (records kept 7 years), declined invitations,
   // and linked people with no current role
   if (p === '/members/inactive' && m === 'GET') {
@@ -1521,6 +1552,8 @@ async function orgApi(request, env, person, orgId, p) {
   if (p === '/export' && m === 'GET') {
     needOrgAdmin();
     if (support) throw new HttpError(403, 'Only the organisation can download its data');
+    if (link.role !== 'owner') throw new HttpError(403, 'Only the organisation’s owners can download all its data');
+    await sensitiveDownload({ confirm: new URL(request.url).searchParams.get('confirm') }, 'all of the organisation’s data');
     await limit(db, `org-export:${orgId}`, 5, 60, 'Your data has been downloaded a few times in the last hour. Please try again later.');
     const members = await buildMembersList();
     const by = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;

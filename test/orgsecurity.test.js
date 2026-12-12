@@ -80,3 +80,37 @@ test('an organisation can require two-step sign-in for its portal', async () => 
   // Their passport is never blocked
   assert.equal((await call('/api/me', { cookie: await signIn('owner@llg.test') })).status, 200);
 });
+
+test('spreadsheets are made in Reports: logged, contact details need CONFIRM and a fresh two-step code', async () => {
+  const base = `/api/org/${orgId}`;
+  const me = await signIn('owner@llg.test');
+  const fresh = async () => { const secret = env.DB._raw.prepare("SELECT totp_secret FROM people WHERE email = 'owner@llg.test'").get(); return secret; };
+  await fresh();
+  // Two-step is required by this organisation (previous test): verify this session
+  const raw = env.DB._raw;
+  raw.prepare("UPDATE sessions SET mfa_at = datetime('now')").run();
+  const plain = await call(`${base}/spreadsheets`, { cookie: me, method: 'POST', json: { kind: 'members' } });
+  assert.equal(plain.status, 200);
+  assert.match(plain.headers.get('content-type'), /text\/csv/);
+  const text = await plain.text();
+  assert.ok(text.includes('Name,SportsVIA ID,Compliance'), 'no contact columns by default');
+  assert.ok(!text.includes('Email'));
+  // Contact details: CONFIRM first
+  const noConfirm = await call(`${base}/spreadsheets`, { cookie: me, method: 'POST', json: { kind: 'members', contact: true } });
+  assert.equal(noConfirm.status, 409); assert.equal((await noConfirm.json()).needsConfirm, true);
+  // …and a two-step code from the last 10 minutes
+  raw.prepare("UPDATE sessions SET mfa_at = datetime('now', '-1 hour')").run();
+  const stale = await call(`${base}/spreadsheets`, { cookie: me, method: 'POST', json: { kind: 'members', contact: true, confirm: 'CONFIRM' } });
+  assert.equal(stale.status, 403); assert.equal((await stale.json()).freshTwoStep, true);
+  raw.prepare("UPDATE sessions SET mfa_at = datetime('now')").run();
+  const withContact = await call(`${base}/spreadsheets`, { cookie: me, method: 'POST', json: { kind: 'expiring', days: 60, contact: true, confirm: 'CONFIRM' } });
+  assert.equal(withContact.status, 200);
+  assert.ok((await withContact.text()).includes('Email,Phone,Date of birth'));
+  // Both are in Report history, the second marked as having contact details
+  const h = await get(`${base}/report-history`, me);
+  assert.equal(h[0].kind, 'expiring-sheet'); assert.equal(h[0].contact, true);
+  assert.equal(h[1].kind, 'members-sheet'); assert.equal(h[1].contact, false);
+  // Formula-looking cells are made plain text
+  const { toCsv } = await import('../src/report.js');
+  assert.equal(toCsv([['=HYPERLINK("x")', -5]]).slice(1), `"'=HYPERLINK(""x"")",-5`);
+});

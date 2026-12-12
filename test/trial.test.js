@@ -154,7 +154,8 @@ test('download and leave: read-only for 30 days with a full download, then it cl
   const left = await (await post(`/api/start/organisations/${id}/leave`, c, {})).json();
   assert.equal(left.account.kind, 'read_only');
   assert.equal(left.account.reason, 'leaving');
-  const zip = await call(`/api/org/${id}/export`, { cookie: c });
+  assert.equal((await call(`/api/org/${id}/export`, { cookie: c })).status, 409, 'type CONFIRM first');
+  const zip = await call(`/api/org/${id}/export?confirm=CONFIRM`, { cookie: c });
   assert.equal(zip.status, 200);
   assert.equal(zip.headers.get('content-type'), 'application/zip');
   const bytes = Buffer.from(await zip.arrayBuffer());
