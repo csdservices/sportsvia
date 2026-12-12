@@ -1169,3 +1169,4 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
   .og-stat b { font-size: 20px; }
   .og-row { flex-wrap: wrap; }
 }
+.sl-needs { display: flex; gap: 10px; align-items: flex-start; margin: 14px 6px 6px; padding: 12px; border-radius: 14px; background: rgba(255,180,60,.1); border: 1px solid rgba(255,180,60,.35); color: #ffc65c; } .sl-needs .small { color: var(--muted); }

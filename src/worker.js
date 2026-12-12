@@ -1678,6 +1678,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (!name) throw new HttpError(400, 'Please give it a name');
     const parent = parentId ? units.find((u) => u.id === parentId && !u.archived_at) : null;
     if (parentId && !parent) throw new HttpError(400, 'Unknown place');
+    if (!parent && kind !== 'site') throw new HttpError(400, `Choose the location this ${UNIT_KINDS[kind].toLowerCase()} is at`);
     if (!ALLOWED_PARENT[kind].includes(parent ? parent.kind : null)) throw new HttpError(400, `A ${UNIT_KINDS[kind].toLowerCase()} can’t go inside a ${parent ? UNIT_KINDS[parent.kind].toLowerCase() : 'organisation'}`);
     // Admins of a part can add things inside their part only
     if (!orgLevel && !(parentId && scope.has(parentId))) throw new HttpError(403, 'You can only add inside the part you look after');
@@ -1754,7 +1755,8 @@ async function orgApi(request, env, person, orgId, p) {
       const parent = pid ? units.find((x) => x.id === pid && !x.archived_at) : null;
       if (pid && (!parent || !unitInScope(scope, pid))) throw new HttpError(404, 'That location isn’t available');
       if (!pid && !orgLevel) throw new HttpError(403, 'Only organisation admins can make it organisation-wide');
-      if (!ALLOWED_PARENT[u.kind].includes(parent ? parent.kind : null)) throw new HttpError(400, `A ${UNIT_KINDS[u.kind].toLowerCase()} can’t go inside a ${UNIT_KINDS[parent.kind].toLowerCase()}`);
+      if (!parent) throw new HttpError(400, `Choose the location this ${UNIT_KINDS[u.kind].toLowerCase()} is at`);
+      if (!ALLOWED_PARENT[u.kind].includes(parent.kind)) throw new HttpError(400, `A ${UNIT_KINDS[u.kind].toLowerCase()} can’t go inside a ${UNIT_KINDS[parent.kind].toLowerCase()}`);
       if (pid && [...subtree(units, u.id)].includes(pid)) throw new HttpError(400, 'It can’t go inside itself');
       await run(db, 'UPDATE org_units SET parent_id = ? WHERE id = ?', pid, u.id);
       moved = true;

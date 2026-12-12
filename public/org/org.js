@@ -131,7 +131,7 @@ const NAV = [
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
   { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards']] },
   { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports']] },
-  { id: 'setup', label: 'Setup', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
+  { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
 ];
 const navPages = (g) => g.pages.filter(([id]) => id !== 'billing' || isOrgAdmin()).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
 const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : page === 'compliance' ? NAV[3] : NAV[0]);
@@ -597,8 +597,8 @@ function drawManage() {
   const items = [...(isOrgAdmin() ? [['organisation', 'tree', 'Organisation', 'Your organisation’s admins, address, code and sign-in security']] : []), ['structure', 'place', 'Structure', 'Your locations, the businesses and clubs at each, and who looks after them'], ['roles', 'pack', 'Roles', 'Each role and the qualifications it needs'],
     ['training', 'ok', 'Training', 'Inductions and training you record yourselves'], ['reminders', 'bell', 'Reminders', 'When people are reminded, and the reminder history'],
     isOrgAdmin() ? ['settings', 'sliders', 'Branding', 'Your logo and colour, and light or dark mode'] : ['settings', 'sun', 'Appearance', 'Light or dark mode'],
-    ...(isOrgAdmin() ? [['billing', 'card', 'Subscription', 'Your plan, billing, payment and invoices'], ['setup', 'home', 'Setup guide', 'The four steps to get going']] : [])];
-  document.querySelector('main').innerHTML = `<div class="page-head"><h1>Setup</h1></div>
+    ...(isOrgAdmin() ? [['billing', 'card', 'Subscription', 'Your plan, billing, payment and invoices'], ...(currentOrg().setupDone ? [] : [['setup', 'home', 'Setup guide', 'The four steps to get going']])] : [])];
+  document.querySelector('main').innerHTML = `<div class="page-head"><h1>Settings</h1></div>
     <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
       <div class="grow"><div class="title">${t}</div><div class="meta">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
 }
@@ -2933,9 +2933,9 @@ const STRUCTURE_TERMS = [
   ['place', 'Location', 'A physical place you operate, with an address, e.g. Riverbend Aquatic Centre.',
     ['Its state decides which state’s checks roles there need (a Queensland pool needs a Blue Card)', 'Location admins see everyone working at that location', 'Group locations by region, e.g. Northern or Coastal']],
   ['brief', 'Business', 'A service or program you run at a location, e.g. Learn to Swim, Fitness Gym or Squad.',
-    ['Each location has its own: Learn to Swim at Riverbend and at Wattle Grove are separate', 'Staff get their roles in a business', 'Business admins see only that business’s people']],
+    ['Always at a location. Each location has its own: Learn to Swim at Riverbend and at Wattle Grove are separate', 'Staff get their roles in a business', 'Business admins see only that business’s people']],
   ['flag', 'Club', 'A club that operates at a location, usually with its own members, coaches and volunteers, e.g. Riverbend Swim Club.',
-    ['Works just like a business, labelled as a club', 'Can sit at a location, or inside a business (e.g. a squad’s club)', 'Club admins see only the club’s people']],
+    ['Works just like a business, labelled as a club', 'Always at a location, or inside a business there (e.g. a squad’s club)', 'Club admins see only the club’s people']],
 ];
 function structureGuide() {
   modal(`<div class="meta">Structure</div><h2>What do these mean?</h2>
@@ -3013,7 +3013,7 @@ function drawStructure(tree) {
     const html = keys.map((k) => { const ul = `<ul class="sl-list">${groups.get(k).map((l) => row(l)).join('')}</ul>`;
       return k ? `<details class="sl-group" data-group="${esc(k)}" ${(structView.open[k] ?? true) || q ? 'open' : ''}><summary>${esc(k)} <span class="sd-gn">${groups.get(k).length}</span>
         <svg class="sd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>${ul}</details>` : ul; }).join('')
-      + (looseShown.length ? `<div class="sl-group-h">Across the organisation</div><ul class="sl-list">${looseShown.map((u) => row(u)).join('')}</ul>` : '');
+      + (looseShown.length ? `<div class="sl-needs">${svg('bang', 16, 2.4)}<div><b>Needs a location</b><div class="small">Every business and club must be at a location. Tap each one, then Edit, to choose its location.</div></div></div><ul class="sl-list">${looseShown.map((u) => row(u)).join('')}</ul>` : '');
     return html || (q ? `<p class="sd-none">Nothing matches “${esc(structView.q)}”.</p>`
       : `<div class="sd-pick sd-first">${svg('place', 36, 1.8)}<h2>Add your first location</h2><p>Add each place you operate, then the businesses and clubs that run there. If everything happens in one place, you can skip this.</p>${isOrgAdmin() ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Add a location</button>` : ''}</div>`);
   };
@@ -3053,7 +3053,7 @@ function drawStructure(tree) {
     const dr = modal(`<div class="meta">${KIND[u.kind]}</div><h2>${esc(u.name)}${u.code ? ` <span class="sx-code">${esc(u.code)}</span>` : ''}</h2>
       <div class="ud-facts">
         ${u.kind === 'site' ? fact('Address', u.address ? esc(fmtAddress(u.address)) : '<span class="muted">Not added yet</span>') + (u.region ? fact('Region', esc(u.region)) : '')
-          : fact('Location', loc ? `${esc(loc.name)}${loc.address ? `<div class="small muted">${esc(fmtAddress(loc.address))}</div>` : ''}` : 'Across the organisation') + (parent?.kind === 'sport' ? fact('Part of', esc(parent.name)) : '')}
+          : fact('Location', loc ? `${esc(loc.name)}${loc.address ? `<div class="small muted">${esc(fmtAddress(loc.address))}</div>` : ''}` : '<span class="bad-text">Not at a location yet: edit it to choose one</span>') + (parent?.kind === 'sport' ? fact('Part of', esc(parent.name)) : '')}
         ${fact('People with roles here', `${u.people || 0}`)}
         ${kids.length ? fact(u.kind === 'site' ? 'Businesses and clubs here' : 'Clubs inside it', kids.map((k) => esc(k.name)).join(', ')) : ''}
       </div>
@@ -3266,14 +3266,14 @@ function partForm(kind, parentId, tree, reload, existing = null) {
   const byId = (id) => tree.units.find((u) => u.id === id);
   const start = existing ? existing.parentId : parentId;
   const startParent = start ? byId(start) : null;
-  let locId = startParent ? (startParent.kind === 'site' ? startParent.id : startParent.parentId) : (tree.orgLevel ? '' : locations[0]?.id || '');
+  let locId = startParent ? (startParent.kind === 'site' ? startParent.id : startParent.parentId) : (locations.length === 1 ? locations[0].id : '');
   let bizId = startParent?.kind === 'sport' ? startParent.id : '';
   const word = KIND[kind].toLowerCase();
   const d = modal(`<div class="meta">${KIND[kind]}</div><h2>${existing ? `Edit ${esc(existing.name)}` : `New ${word}`}</h2>
     <p class="muted small">${esc(KIND_HELP[kind])}. <button type="button" class="link small" data-guide>What’s the difference?</button></p>
     <form id="uf"><label class="field">Name<input name="name" required maxlength="80" value="${esc(existing?.name || '')}" placeholder="${kind === 'club' ? 'e.g. Riverbend Swim Club' : 'e.g. Learn to Swim'}"></label>
       <label class="field">Location<select name="loc">
-        ${tree.orgLevel ? `<option value="" ${locId ? '' : 'selected'}>Across the organisation (not one location)</option>` : ''}
+        ${locId ? '' : '<option value="" selected disabled>Choose a location</option>'}
         ${locations.map((l) => `<option value="${esc(l.id)}" ${l.id === locId ? 'selected' : ''}>${esc(l.name)}${l.address?.suburb ? ` · ${esc(l.address.suburb)}` : ''}</option>`).join('')}
       </select><small class="muted" id="ufwhere"></small></label>
       ${kind === 'club' ? `<label class="field" id="ufbizw">Part of a business (optional)<select name="biz"></select><small class="muted">E.g. a squad’s club that sits inside the Squad business.</small></label>` : ''}
@@ -3286,7 +3286,7 @@ function partForm(kind, parentId, tree, reload, existing = null) {
   const paint = () => {
     locId = f.loc.value;
     const l = locId ? byId(locId) : null;
-    d.querySelector('#ufwhere').textContent = l ? `Uses ${l.name}’s address${l.address ? `: ${fmtAddress(l.address)}` : ''}${l.state ? '' : '. That location has no address yet.'}` : `Uses your organisation’s address${tree.orgState ? ` (${tree.orgState})` : ''}.`;
+    d.querySelector('#ufwhere').textContent = l ? `Uses ${l.name}’s address${l.address ? `: ${fmtAddress(l.address)}` : ''}${l.state ? '' : '. That location has no address yet.'}` : `Every ${word} is at a location.`;
     if (f.biz) {
       const biz = active.filter((u) => u.kind === 'sport' && (u.parentId || '') === (locId || ''));
       if (!biz.some((b) => b.id === bizId)) bizId = '';
@@ -3299,6 +3299,7 @@ function partForm(kind, parentId, tree, reload, existing = null) {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const parent = (f.biz && f.biz.value) || f.loc.value || null;
+    if (!parent) { d.querySelector('#ufout').innerHTML = `<div class="error">Choose the location this ${word} is at.</div>`; return; }
     const body = { name: f.name.value, code: f.code.value, parentId: parent };
     try {
       if (existing) { if (!(await saveUnit(existing, { ...body, address: {} }))) return; }

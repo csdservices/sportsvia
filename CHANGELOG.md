@@ -4,8 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.59.0 — 2026-12-12
+- **Everything is at a location.** Businesses and clubs can no longer sit at the organisation level: a business is always at a location, and a club is at a location or inside a business there. The add form asks which location (and picks it for you if there's only one); moving something away from every location is refused. Anything older that isn't at a location shows under **Needs a location** on Structure until it's edited.
+- The **Setup** menu is now called **Settings**.
+- The **Setup guide** leaves the menu once the Getting started steps are finished.
+
 ## 0.58.1 — 2026-12-12
-- **Organisation page tidied** for phones: logo and name on one row (the name no longer squashes into a narrow column), the address under it, and the three counts in an even row underneath. Branding is no longer on this page; it stays its own item under Setup.
+- **Organisation page tidied** for phones: logo and name on one row (the name no longer squashes into a narrow column), the address under it, and the three counts in an even row underneath. Branding is no longer on this page; it stays its own item under Settings.
 
 ## 0.58.0 — 2026-12-12
 - **Structure is a simple list** (it's a settings page): the organisation (tap for the Organisation page), then each location with its businesses and clubs indented under it (clubs inside a business under that). Each row shows just the name, code and a short line (suburb and region, or Business / Club). **No compliance or counts.** Tap any row for its details (address or location, region, part of, people with roles, admins) and actions: add an admin, add a business or club, edit, change history, archive. Search and grouping appear for larger organisations.
