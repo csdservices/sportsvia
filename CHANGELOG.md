@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.55.0 — 2026-12-12
+- **Structure built around locations** (portal → Setup → Structure): each location card lists the businesses and clubs that run there (separate at each location; clubs can also sit inside a business), with people, admins and compliance. Works from one location to 50+: **search** (names, codes, suburbs, regions), **group by Region / State / No groups** (collapsible groups), **show All / Businesses / Clubs**. Actions per business or club behind •••. Kinds are now **Location · Business · Club** everywhere (structure chart PDF too).
+- **Regions**: locations can belong to a region the organisation names (migration 0045 `org_units.region`).
+- **Codes**: the organisation and every location, business and club can have its own code (e.g. NL-LTS), unique in the organisation, shown and searchable (`org_units.code`, `organisations.code`).
+- **Two-step sign-in for organisation portals**: Settings → Two-step sign-in lets an organisation require an authenticator code for everyone using its portal (asked every 12 hours; `ORG_TWO_STEP_HOURS`). Set it up for yourself first; the portal walks people through setup (QR, recovery codes) or asks for the code. Passports are never blocked.
+- Portal pages **rise in when you switch tabs**, like the passport.
+
 ## 0.54.0 — 2026-12-11
 - **SportsVIA team** in the Control Centre (Team → SportsVIA team, `src/team.js`, migration 0044): add staff by email (now, or when they first sign in), give each person a **role**, change or remove them. Shows who has two-step set up and when they were last active.
 - **Roles are sets of permissions**: Check qualifications · View customers and people · Open support view · Sales · Billing and licences · System · Manage the team. Built-in roles: **Owner** (everything, fixed), **Checker**, **Support**, **Sales and billing**; owners can edit roles and make their own.

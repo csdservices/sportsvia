@@ -20,8 +20,51 @@ async function api(path, opts = {}) {
   const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts, headers: opts.body ? { 'content-type': 'application/json' } : {} });
   checkVersion(res);
   if (res.status === 401) { location.href = '/#/login'; throw new Error('Please sign in'); }
-  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Something went wrong'); }
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    if (d.twoStep && res.status === 403 && !twoStepOpen && !opts.noGate) twoStepGate(d.twoStep, d.error);
+    throw new Error(d.error || 'Something went wrong');
+  }
   return res;
+}
+
+// ------------------------------------------------------------ two-step sign-in (organisations can require it)
+let twoStepOpen = false;
+async function twoStepGate(step, why, { optional = false } = {}) {
+  twoStepOpen = true;
+  const host = optional ? modal('<div id="tsg"></div>').querySelector('#tsg') : root;
+  const done = () => { twoStepOpen = false; if (optional) { closeDrawer(); render(); } else location.reload(); };
+  const codeForm = (label, url, after) => `<form id="tsf"><input class="ts-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="123456" aria-label="${esc(label)}" required>
+    <button class="btn block">${esc(label)}</button><div id="tsout"></div></form>`;
+  const bind = (url, after) => {
+    const f = host.querySelector('#tsf'); f.code.focus();
+    f.onsubmit = async (e) => { e.preventDefault();
+      try { const r = await (await api(url, { method: 'POST', body: JSON.stringify({ code: f.code.value.trim() }), noGate: true })).json(); after(r); }
+      catch (err) { host.querySelector('#tsout').innerHTML = `<div class="error">${esc(err.message)}</div>`; f.code.select(); }
+    };
+  };
+  if (step === 'verify') {
+    host.innerHTML = `<div class="glass ts-gate"><div class="ts-ic">${svg('lock', 26, 2.2)}</div><h1 style="margin:0 0 6px;font-size:24px">Two-step sign-in</h1>
+      <p class="muted" style="margin:0">${esc(why || 'Enter the 6-digit code from your authenticator app.')}</p>${codeForm('Continue')}
+      <p class="small muted" style="margin:12px 0 0">Lost your phone? Enter one of your recovery codes instead.</p>${optional ? '' : '<a class="link small" href="/">Back to my passport</a>'}</div>`;
+    return bind('/two-step/verify', done);
+  }
+  host.innerHTML = `<div class="glass ts-gate"><div class="ts-ic">${svg('lock', 26, 2.2)}</div><h1 style="margin:0 0 6px;font-size:24px">Turn on two-step sign-in</h1>
+    <p class="muted" style="margin:0 0 6px">${esc(why || 'Protect access to your organisation with a code from an authenticator app.')}</p><div id="tsbody"><div class="spinner"></div></div></div>`;
+  try {
+    const k = await (await api('/two-step/setup', { method: 'POST', body: '{}', noGate: true })).json();
+    host.querySelector('#tsbody').innerHTML = `<p class="small" style="text-align:left;margin:12px 0 8px"><b>1.</b> Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password or similar) and scan this code.</p>
+      <div class="ts-qr" style="background:#fff;border-radius:14px;padding:10px;width:190px;margin:0 auto">${qrSVG(k.uri, { quiet: 1, dark: '#000000' })}</div>
+      <p class="small muted" style="margin:8px 0 0">Can’t scan? Type this key: <code style="user-select:all">${esc(k.secret)}</code></p>
+      <p class="small" style="text-align:left;margin:14px 0 0"><b>2.</b> Enter the 6-digit code it shows.</p>${codeForm('Turn on two-step sign-in')}`;
+    bind('/two-step/enable', (r) => {
+      host.querySelector('.ts-gate').innerHTML = `<div class="ts-ic">${svg('ok', 26, 2.4)}</div><h1 style="margin:0 0 6px;font-size:24px">Two-step is on</h1>
+        <p class="muted">Keep these recovery codes somewhere safe, like your password manager. Each one works once if you lose your phone.</p>
+        <div class="glass" style="padding:12px;border-radius:14px;font-family:ui-monospace,Menlo,monospace;font-size:15px;line-height:1.8;user-select:all">${(r.recoveryCodes || []).map(esc).join('<br>')}</div>
+        <button class="btn block" id="tsdone" style="margin-top:14px">I’ve saved them, continue</button>`;
+      host.querySelector('#tsdone').onclick = done;
+    });
+  } catch (err) { host.querySelector('#tsbody').innerHTML = `<div class="error">${esc(err.message)}</div><a class="btn ghost" href="/">Back to my passport</a>`; }
 }
 
 let orgs = [], orgId = null, options = null;
@@ -155,7 +198,7 @@ const canManage = () => ['owner', 'admin'].includes(myRole());
 // Admins of a site, sport or club look after that part only; organisation admins look after everything
 const orgLevel = () => !currentOrg()?.unitId;
 const isOrgAdmin = () => canManage() && orgLevel();
-const KIND = { site: 'Site', sport: 'Sport', club: 'Club' };
+const KIND = { site: 'Location', sport: 'Business', club: 'Club' };
 const ROLE_NAME = { owner: 'Owner', admin: 'Admin', approver: 'Approver' };
 // Units (from /units) this person can choose as a place, with "Whole organisation" for organisation admins
 function placeOptions(selected = null, { whole = orgLevel() } = {}) {
@@ -175,7 +218,15 @@ async function load(what) {
 }
 const fresh = () => { cache = {}; options = null; };
 
+let lastPage = null;
 async function render() {
+  const page = (location.hash.slice(2) || 'overview').split('?')[0];
+  const changed = page !== lastPage; lastPage = page;
+  await renderPage();
+  const main = document.querySelector('main');
+  if (changed && main && !main.querySelector(':scope > .spinner')) { main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in'); }
+}
+async function renderPage() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
   if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
@@ -248,6 +299,8 @@ const ICON = {
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>', sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', place: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
+  brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
   tree: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2h12v2"/>',
   pack: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', bang: '<path d="M12 6v8M12 18h.01"/>', i: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
@@ -364,7 +417,7 @@ function drawSetup(tree, roles, members) {
   const activeRoles = roles.filter((r) => r.active), units = tree.units.filter((u) => !u.archived);
   const steps = [
     { title: 'Your address', done: !!tree.orgState },
-    { title: 'Sites, sports and clubs', done: units.length > 0, optional: true },
+    { title: 'Locations, businesses and clubs', done: units.length > 0, optional: true },
     { title: 'Roles', done: activeRoles.length > 0 },
     { title: 'Invite your people', done: members.length > 0 },
   ];
@@ -375,12 +428,12 @@ function drawSetup(tree, roles, members) {
   if (setupStep === 0) body = `<h2>Where is ${esc(currentOrg().name)}?</h2>
     <p class="muted">Your main address. Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Sites, sports and clubs in other places can have their own address next.</p>
     <form id="sw0">${addressFields(tree.orgAddress)}<div class="row-btns" style="margin-top:18px"><button class="btn">${tree.orgState ? 'Save and continue' : 'Continue'}</button></div><div id="swout"></div></form>`;
-  else if (setupStep === 1) body = `<h2>Your sites, sports and clubs</h2>
+  else if (setupStep === 1) body = `<h2>Your locations, businesses and clubs</h2>
     <p class="muted">Add the places you run things, each with its address. A role at a Queensland pool needs a Queensland Blue Card; a role at a NSW club needs the NSW check. If everything happens at one place, you can skip this.</p>
     <ul class="olist">${units.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow"><div class="title">${esc(u.path)}</div>
       <div class="meta">${u.address ? esc(fmtAddress(u.address)) : 'No address'}${u.state ? ` · <span class="st">${esc(u.state)}</span>` : ''}</div></div><button class="link" data-editu="${esc(u.id)}">Edit</button></li>`).join('') || '<li class="muted small" style="padding:8px 4px">None yet.</li>'}</ul>
     <div class="row-btns" style="margin-top:10px">${['site', 'sport', 'club'].map((k) => `<button class="btn ghost" data-addu="${k}">+ ${KIND[k]}</button>`).join('')}</div>
-    <p class="small muted">Sports and clubs can go inside a site later on the Structure page.</p>
+    <p class="small muted">Businesses and clubs can be added at each location later on the Structure page.</p>
     ${nav(units.length ? 'Next' : 'Skip: we run everything in one place')}`;
   else if (setupStep === 2) body = `<h2>Your roles</h2>
     <p class="muted">Each role lists the qualifications people need. Roles that ask for a Working with Children Check get the right state’s check for where the person works, automatically.</p>
@@ -538,7 +591,7 @@ function drawOverview(members, approvals) {
 
 // ------------------------------------------------------------ Setup (phones): one page listing the setup pages
 function drawManage() {
-  const items = [['structure', 'place', 'Structure', 'Your sites, sports and clubs, their addresses and who looks after each'], ['roles', 'pack', 'Roles', 'Each role and the qualifications it needs'],
+  const items = [['structure', 'place', 'Structure', 'Your locations, the businesses and clubs at each, and who looks after them'], ['roles', 'pack', 'Roles', 'Each role and the qualifications it needs'],
     ['training', 'ok', 'Training', 'Inductions and training you record yourselves'], ['reminders', 'bell', 'Reminders', 'When people are reminded, and the reminder history'],
     isOrgAdmin() ? ['settings', 'sliders', 'Branding', 'Your logo and colour, and light or dark mode'] : ['settings', 'sun', 'Appearance', 'Light or dark mode'],
     ...(isOrgAdmin() ? [['billing', 'card', 'Subscription', 'Your plan, billing, payment and invoices'], ['setup', 'home', 'Setup guide', 'The four steps to get going']] : [])];
@@ -2477,7 +2530,25 @@ async function generate() {
 // Keep it simple: six colours. Must match ACCENTS in src/worker.js.
 // Chosen so they don't clash with the status colours (green, amber, red, lavender).
 const SWATCHES = [['#1e66f5', 'Blue'], ['#c8f55a', 'Light green'], ['#4cc3ff', 'Light blue'], ['#1b3a8c', 'Navy'], ['#14a39a', 'Teal'], ['#64748b', 'Slate grey']];
+// Require two-step sign-in for everyone using this organisation's portal
+async function drawSecurity() {
+  const el = document.getElementById('secpanel'); if (!el) return;
+  let st; try { st = await (await api(`/org/${encodeURIComponent(orgId)}/settings`)).json(); } catch { return; }
+  el.innerHTML = `<div class="sec-row"><div class="grow"><h2 style="margin:0">${svg('lock', 18, 2.2)} Two-step sign-in</h2>
+      <p class="small muted" style="margin:4px 0 0">Everyone using ${esc(currentOrg().name)}’s portal (owners, admins and approvers) must enter a code from an authenticator app, every 12 hours. Recommended: the portal shows people’s details and documents.</p>
+      ${st.myTwoStep ? '' : '<p class="small" style="margin:6px 0 0"><b>Set it up for yourself first</b>, so you don’t lock yourself out.</p>'}</div>
+    <input type="checkbox" class="switch" id="req2" aria-label="Require two-step sign-in" ${st.requireTwoStep ? 'checked' : ''}></div>
+    ${st.myTwoStep ? '' : '<button class="btn ghost" id="me2" style="margin-top:10px">Set up two-step for me</button>'}`;
+  document.getElementById('me2')?.addEventListener('click', () => twoStepGate('setup', 'Set it up for yourself, then you can require it for everyone.', { optional: true }));
+  document.getElementById('req2').onchange = async (e) => {
+    const on = e.target.checked;
+    if (on && !(await confirmBox('Require two-step sign-in?', 'Everyone using this portal will need to set up an authenticator app the next time they open it. Their passports aren’t affected.', 'Require it'))) { e.target.checked = false; return; }
+    try { await api(`/org/${encodeURIComponent(orgId)}/security`, { method: 'POST', body: JSON.stringify({ requireTwoStep: on }), noGate: true }); flash(on ? 'Two-step sign-in is now required' : 'Two-step sign-in is no longer required'); }
+    catch (err) { e.target.checked = !on; flash(err.message, 'bad'); }
+  };
+}
 function drawSettings() {
+  setTimeout(drawSecurity, 0);
   const o = currentOrg();
   let accent = o.accent || DEFAULT_ACCENT, logoFile = null, removeLogo = false;
   const main = document.querySelector('main');
@@ -2486,9 +2557,11 @@ function drawSettings() {
     <button type="button" data-theme-set="light" aria-pressed="${isLight()}" class="${isLight() ? 'on' : ''}">${svg('sun', 16, 2.2)} Light</button></div></section>`;
   const bindAppearance = () => { for (const b of main.querySelectorAll('[data-theme-set]')) b.onclick = () => { setTheme(b.dataset.themeSet); render(); }; };
   if (!isOrgAdmin()) { main.innerHTML = `<div class="page-head"><h1>Appearance</h1></div>${appearance}<p class="small muted">Only organisation owners and admins can change the logo and colour.</p>`; bindAppearance(); return; }
+  const security = `<section class="glass panel" id="secpanel"><h2>${svg('lock', 18, 2.2)} Two-step sign-in</h2><div class="small muted">Loading…</div></section>`;
   main.innerHTML = `
     <div class="page-head"><h1>Branding</h1><span class="muted small">Make the portal yours. Your logo and colour appear for everyone in your team, and your logo shows on staff passports.</span></div>
     ${appearance}
+    ${security}
     <div class="cols">
       <section class="glass panel">
         <h2>Logo</h2>
@@ -2852,7 +2925,7 @@ function drawTrainingDetail(t, roles) {
 const KIND_ORDER = { site: 0, sport: 1, club: 2 };
 const byKind = (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name);
 const CHILD_KINDS = { null: ['site', 'sport', 'club'], site: ['sport', 'club'], sport: ['club'], club: [] };
-const KIND_HELP = { site: 'A venue or location, e.g. a pool or centre', sport: 'e.g. Swimming or Tennis', club: 'A club that runs under your organisation' };
+const KIND_HELP = { site: 'A place you operate, e.g. North Lakes Aquatic Centre', sport: 'A business or program run at a location, e.g. Learn to Swim or Fitness Gym', club: 'A club, e.g. North Lakes Swim Club' };
 function compChip(u) {
   if (!u.people) return pill('none', 'No one yet');
   if (u.nonCompliant) return pill('bad', `Non-compliant · ${u.nonCompliant} of ${u.people}`) + (u.withSportsVIA ? ' ' + pill('info', `${u.withSportsVIA} with SportsVIA`) : '');
@@ -2874,68 +2947,126 @@ async function downloadChart(btn) {
   } catch (err) { flash(err.message, 'bad'); }
   btn.disabled = false;
 }
+// Structure, built around locations: each location lists the businesses and clubs that run there.
+// Works for one location with one business, and for 50+ locations with hundreds of businesses and clubs:
+// search, group by region or state, collapse groups, and filter to businesses or clubs.
+let structView = { q: '', group: null, show: 'all', open: {} };
 function drawStructure(tree) {
   const manage = canManage();
   const active = tree.units.filter((u) => !u.archived), archived = tree.units.filter((u) => u.archived);
-  const roots = active.filter((u) => !u.parentId || !active.some((p) => p.id === u.parentId));
-  const card = (u, depth) => {
-    const kids = active.filter((c) => c.parentId === u.id).sort(byKind);
-    const canAddHere = manage && CHILD_KINDS[u.kind].length;
-    return `<div class="unit" style="--depth:${depth}">
-      <div class="glass unit-card">
-        <div class="unit-top"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow"><div class="title" style="font-size:16px">${esc(u.name)}</div>
-          <div class="meta">${u.address ? esc(fmtAddress(u.address)) : ''}${u.state ? `${u.address ? ' · ' : ''}<span class="st">${esc(u.state)}</span>${u.stateFrom === 'above' ? ' (from the part above)' : u.stateFrom === 'organisation' ? ' (from your organisation’s address)' : ''}` : '<span class="st warn">No state yet: add an address</span>'}</div></div>${compChip(u)}</div>
-        <div class="unit-team">${teamList(u.team, manage)}</div>
-        ${manage ? `<div class="unit-actions">
-          <button class="chip" data-addteam="${esc(u.id)}">+ Admin</button>
-          ${canAddHere ? CHILD_KINDS[u.kind].map((k) => `<button class="chip" data-add="${k}" data-parent="${esc(u.id)}">+ ${KIND[k]}</button>`).join('') : ''}
-          <button class="chip ghost-chip" data-more="${esc(u.id)}" aria-label="More options for ${esc(u.name)}">Options</button>
-        </div>` : ''}
-      </div>
-      ${kids.map((c) => card(c, depth + 1)).join('')}
-    </div>`;
+  const locations = active.filter((u) => u.kind === 'site');
+  const kidsOf = (id) => active.filter((c) => c.parentId === id).sort(byKind);
+  const loose = active.filter((u) => u.kind !== 'site' && (!u.parentId || !active.some((p) => p.id === u.parentId)));
+  const nBiz = active.filter((u) => u.kind === 'sport').length, nClub = active.filter((u) => u.kind === 'club').length;
+  const regions = [...new Set(locations.map((l) => l.region).filter(Boolean))].sort();
+  const states = [...new Set(locations.map((l) => l.state).filter(Boolean))];
+  if (!structView.group) structView.group = regions.length ? 'region' : states.length > 1 ? 'state' : 'none';
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const peopleWord = (u) => u.people ? plural(u.people, 'person', 'people') : 'No one yet';
+  const kindIcon = (k) => k === 'site' ? 'place' : k === 'club' ? 'flag' : 'brief';
+  // One business or club at a location (clubs inside a business sit just under it)
+  const partRow = (u, depth = 0) => {
+    const kids = kidsOf(u.id);
+    return `<li class="sx-part ${u.kind}" style="--d:${depth}" data-name="${esc(u.name.toLowerCase())}" data-kind="${u.kind}">
+      <span class="sx-ic k-${u.kind}">${svg(kindIcon(u.kind), 16, 2.2)}</span>
+      <div class="grow sx-pmain"><div class="sx-pname">${esc(u.name)} <span class="sx-kind">${KIND[u.kind]}</span>${u.code ? ` <span class="sx-code">${esc(u.code)}</span>` : ''}</div>
+        <div class="meta">${esc(peopleWord(u))}${u.team.length ? ` · ${plural(u.team.length, 'admin', 'admins')}: ${esc(u.team.map((t) => t.name || t.email).slice(0, 2).join(', '))}${u.team.length > 2 ? '…' : ''}` : ''}</div></div>
+      <span class="sx-comp">${compChip(u)}</span>
+      ${manage ? `<button class="sx-more" data-more="${esc(u.id)}" aria-label="Options for ${esc(u.name)}">${svg('dots', 18, 2.4)}</button>` : ''}
+    </li>${kids.map((c) => partRow(c, depth + 1)).join('')}`;
+  };
+  const locCard = (l) => {
+    const kids = kidsOf(l.id);
+    const addr = l.address ? [l.address.suburb, l.address.state].filter(Boolean).join(' ') : '';
+    return `<article class="glass sx-loc" data-loc="${esc(l.id)}">
+      <header class="sx-lhead"><span class="sx-pin">${svg('place', 18, 2.2)}</span>
+        <div class="grow"><h3>${esc(l.name)}${l.code ? ` <span class="sx-code">${esc(l.code)}</span>` : ''}</h3><div class="meta">${esc(addr || 'No address yet')}${l.state && !addr.includes(l.state) ? ` · ${esc(l.state)}` : ''}${l.region ? ` · <span class="sx-region">${esc(l.region)}</span>` : ''}</div></div>
+        ${compChip(l)}</header>
+      <div class="sx-lmeta">${svg('users', 14, 2.2)} ${esc(peopleWord(l))} <span class="sx-dot">·</span> ${l.team.length ? `Admins: ${esc(l.team.map((t) => t.name || t.email).join(', '))}` : '<span class="muted">No location admin</span>'}</div>
+      ${kids.length ? `<ul class="sx-parts">${kids.map((k) => partRow(k)).join('')}</ul>` : `<p class="sx-empty">No businesses or clubs here yet.${manage ? ' Add the ones that run at this location.' : ''}</p>`}
+      ${manage ? `<footer class="sx-lfoot"><button class="chip" data-add="sport" data-parent="${esc(l.id)}">+ Business</button><button class="chip" data-add="club" data-parent="${esc(l.id)}">+ Club</button>
+        <button class="chip" data-addteam="${esc(l.id)}">+ Admin</button><span class="grow"></span><button class="chip ghost-chip" data-more="${esc(l.id)}">Options</button></footer>` : ''}
+    </article>`;
+  };
+  const groupKey = (l) => structView.group === 'region' ? (l.region || 'No region') : structView.group === 'state' ? (l.state || 'No state') : '';
+  const body = () => {
+    const q = structView.q.trim().toLowerCase();
+    const inLoc = (l) => { const out = [], walk = (pid) => { for (const c of active.filter((x) => x.parentId === pid)) { out.push(c); walk(c.id); } }; walk(l.id); return out; };
+    const shown = locations.filter((l) => !q || [l.name, l.code, l.region, l.address?.suburb, l.state, ...inLoc(l).flatMap((x) => [x.name, x.code])].filter(Boolean).join(' ').toLowerCase().includes(q));
+    const groups = new Map();
+    for (const l of [...shown].sort((a, b) => a.name.localeCompare(b.name))) { const k = groupKey(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
+    const keys = [...groups.keys()].sort((a, b) => (a.startsWith('No ') - b.startsWith('No ')) || a.localeCompare(b));
+    const looseShown = loose.filter((u) => !q || [u.name, u.code].filter(Boolean).join(' ').toLowerCase().includes(q));
+    const html = keys.map((k) => {
+      const list = groups.get(k), cards = `<div class="sx-grid">${list.map(locCard).join('')}</div>`;
+      if (!k) return cards;
+      const isOpen = structView.open[k] ?? (keys.length <= 6 || !!q);
+      return `<details class="sx-group" data-group="${esc(k)}" ${isOpen ? 'open' : ''}><summary><span class="sx-gname">${esc(k)}</span><span class="sx-gcount">${plural(list.length, 'location', 'locations')} · ${plural(list.reduce((n, l) => n + inLoc(l).length, 0), 'business or club', 'businesses and clubs')}</span><span class="sx-chev"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></summary>${cards}</details>`;
+    }).join('') + (looseShown.length ? `<section class="glass sx-loc sx-loose"><header class="sx-lhead"><span class="sx-pin">${svg('tree', 18, 2.2)}</span><div class="grow"><h3>Not at one location</h3><div class="meta">Businesses and clubs that run across the organisation</div></div></header>
+      <ul class="sx-parts">${looseShown.map((u) => partRow(u)).join('')}</ul></section>` : '');
+    return html || (q ? `<div class="glass soon-card"><p class="muted" style="margin:0">Nothing matches “${esc(structView.q)}”.</p></div>`
+      : tree.orgLevel ? `<div class="glass soon-card sx-start"><h2 style="margin-top:0">Add your first location</h2><p class="muted">Add each place you operate, then the businesses and clubs that run there. Staff get roles in a business or club, so each one’s admins see just their people. If everything happens in one place, you can skip this.</p>${manage ? `<button class="btn" id="addloc2">${svg('plus', 16, 2.6)} Add a location</button>` : ''}</div>` : '');
   };
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head struct-head"><h1>Structure</h1><span class="grow"></span><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" id="addunit">${svg('plus', 16, 2.6)} Add</button><span hidden>${['site', 'sport', 'club'].map((k) => `<button class="btn ${k === 'site' ? '' : 'ghost'}" data-add="${k}" data-parent="">+ ${KIND[k]}</button>`).join('')}</div>` : ''}</div>
-    <p class="small muted" style="margin:-6px 0 14px">${tree.orgLevel
-      ? `Your sites, sports and clubs, and who looks after each. Admins only see the people with roles in their part. <a href="#/setup">Setup guide</a>`
-      : `You look after ${esc(currentOrg().scopeName)}. You can add sports or clubs inside it and choose who helps you run it.`}</p>
+    <div class="page-head struct-head"><div><h1>Structure</h1><div class="muted small">${tree.orgLevel ? `${plural(locations.length, 'location', 'locations')} · ${plural(nBiz, 'business', 'businesses')} · ${plural(nClub, 'club', 'clubs')}` : `You look after ${esc(currentOrg().scopeName)}`}</div></div>
+      <span class="grow"></span><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" id="addloc">${svg('plus', 16, 2.6)} Location</button>` : ''}</div>
     ${tree.orgLevel && !tree.orgState ? `<div class="glass summary" style="margin-bottom:14px"><div class="grow"><div class="big">Add your organisation’s address</div>
-      <div class="small muted">Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Sites, sports and clubs can have their own.</div></div>${isOrgAdmin() ? '<button class="btn" id="orgaddr2">Add address</button>' : ''}</div>` : ''}
-    ${tree.whole ? `<div class="glass unit-card whole">
-      <div class="unit-top"><span class="kind org">ORGANISATION</span><div class="grow"><div class="title" style="font-size:16px">${esc(currentOrg().name)}</div>
-        <div class="meta">${tree.orgAddress ? `${esc(fmtAddress(tree.orgAddress))} · <span class="st">${esc(tree.orgState || '')}</span>` : '<span class="st warn">No address yet</span>'}</div><div class="meta">Admins here see everything</div></div>${compChip(tree.whole)}</div>
-      <div class="unit-team">${teamList(tree.whole.team, isOrgAdmin())}</div>
-      ${isOrgAdmin() ? `<div class="unit-actions"><button class="chip" data-addteam="">+ Admin</button><button class="chip" id="orgaddr">${tree.orgAddress ? 'Edit address' : '+ Address'}</button></div>` : ''}
+      <div class="small muted">Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Locations can have their own.</div></div>${isOrgAdmin() ? '<button class="btn" id="orgaddr2">Add address</button>' : ''}</div>` : ''}
+    ${tree.whole ? `<section class="glass sx-whole"><span class="sx-orgmark">${svg('tree', 18, 2.2)}</span><div class="grow"><div class="sx-pname">${esc(currentOrg().name)} <span class="sx-kind">Whole organisation</span>${tree.orgCode ? ` <span class="sx-code">${esc(tree.orgCode)}</span>` : ''}</div>
+      <div class="meta">${tree.orgAddress ? esc(fmtAddress(tree.orgAddress)) : 'No address yet'} · Admins: ${esc(tree.whole.team.map((t) => t.name || t.email).join(', ') || 'none')} (they see everyone)</div></div>
+      ${isOrgAdmin() ? `<span class="sx-acts"><button class="chip sm" data-addteam="">+ Admin</button><button class="chip sm" id="orgaddr">${tree.orgAddress ? 'Address' : '+ Address'}</button><button class="chip sm" id="orgcode">${tree.orgCode ? 'Code' : '+ Code'}</button></span>` : ''}</section>` : ''}
+    ${locations.length + loose.length > 1 ? `<div class="sx-tools">
+      <label class="sx-search">${svg('search', 16, 2.4)}<input type="search" id="sxq" placeholder="Search names, codes, suburbs or regions" value="${esc(structView.q)}" autocomplete="off"></label>
+      ${locations.length > 1 ? `<div class="seg sx-seg" role="group" aria-label="Group locations by">${[['region', 'Region'], ['state', 'State'], ['none', 'No groups']].map(([v, l]) => `<button type="button" class="${structView.group === v ? 'on' : ''}" data-group-by="${v}">${l}</button>`).join('')}</div>` : ''}
+      <div class="seg sx-seg" role="group" aria-label="Show">${[['all', 'All'], ['sport', 'Businesses'], ['club', 'Clubs']].map(([v, l]) => `<button type="button" class="${structView.show === v ? 'on' : ''}" data-show="${v}">${l}</button>`).join('')}</div>
     </div>` : ''}
-    <div class="tree">${roots.sort(byKind).map((u) => card(u, tree.orgLevel ? 0 : 0)).join('') || (tree.orgLevel ? `<div class="glass soon-card"><h2 style="margin-top:0">No sites, sports or clubs yet</h2><p class="muted">If your organisation runs everything in one place, you don’t need any. Add them when you want different people to look after different parts.</p></div>` : '')}</div>
+    <div id="sxbody" class="sx-show-${structView.show}">${body()}</div>
     ${archived.length ? `<details class="glass panel" style="margin-top:14px"><summary class="title" style="cursor:pointer">Archived (${archived.length})</summary>
-      <ul class="olist">${archived.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow">${esc(u.path)}</div>${manage ? `<button class="link" data-restore="${esc(u.id)}">Restore</button>` : ''}</li>`).join('')}</ul></details>` : ''}`;
+      <ul class="olist">${archived.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow">${esc(u.path)}</div>${manage ? `<button class="link" data-restore="${esc(u.id)}">Restore</button>` : ''}</li>`).join('')}</ul></details>` : ''}
+    <p class="small muted" style="margin-top:14px">Location admins see everyone working at that location. Business and club admins see only their people. <a href="#/setup">Setup guide</a></p>`;
+  // Search, grouping and filters redraw just the list
+  const refreshBody = () => { const el = document.getElementById('sxbody'); el.className = `sx-show-${structView.show}`; el.innerHTML = body(); bindStruct(); };
+  document.getElementById('sxq')?.addEventListener('input', (e) => { structView.q = e.target.value; refreshBody(); });
+  main.querySelectorAll('[data-group-by]').forEach((b) => b.onclick = () => { structView.group = b.dataset.groupBy; structView.open = {}; main.querySelectorAll('[data-group-by]').forEach((x) => x.classList.toggle('on', x === b)); refreshBody(); });
+  main.querySelectorAll('[data-show]').forEach((b) => b.onclick = () => { structView.show = b.dataset.show; main.querySelectorAll('[data-show]').forEach((x) => x.classList.toggle('on', x === b)); refreshBody(); });
+  for (const id of ['addloc', 'addloc2']) document.getElementById(id)?.addEventListener('click', () => unitForm('site', null, tree, reload));
+  bindStruct();
+  function bindStruct() {
+    main.querySelectorAll('details.sx-group').forEach((d) => d.ontoggle = () => { structView.open[d.dataset.group] = d.open; });
+    for (const b of main.querySelectorAll('#sxbody [data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
+    for (const b of main.querySelectorAll('#sxbody [data-addteam]')) b.onclick = () => teamForm(b.dataset.addteam || null, tree, reload);
+    for (const b of main.querySelectorAll('#sxbody [data-more]')) b.onclick = () => unitOptions(b.dataset.more);
+    document.getElementById('addloc2')?.addEventListener('click', () => unitForm('site', null, tree, reload));
+  }
   const reload = (msg) => { fresh(); flash(msg); render(); };
-  for (const b of main.querySelectorAll('[data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
   document.getElementById('chartpdf2')?.addEventListener('click', (e) => downloadChart(e.currentTarget));
-  // One Add button: choose a site, sport or club
-  document.getElementById('addunit')?.addEventListener('click', () => {
-    const dr = modal(`<div class="meta">Structure</div><h2>Add a part</h2><ul class="olist pick-list">${['site', 'sport', 'club'].map((k) => `<li><button type="button" class="orow" data-pick="${k}"><span class="kind ${k}">${KIND[k].toUpperCase()}</span><div class="grow"><div class="title">${KIND[k]}</div><div class="meta">${esc(KIND_HELP[k])}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul>`);
-    for (const b of dr.querySelectorAll('[data-pick]')) b.onclick = () => { unitForm(b.dataset.pick, null, tree, reload); };
-  });
   // Options for a part: rename, address, archive
-  for (const b of main.querySelectorAll('[data-more]')) b.onclick = () => {
-    const u = tree.units.find((x) => x.id === b.dataset.more);
+  function unitOptions(id) {
+    const u = tree.units.find((x) => x.id === id);
     const dr = modal(`<div class="meta">${KIND[u.kind]}</div><h2>${esc(u.name)}</h2><ul class="olist pick-list">
-      <li><button type="button" class="orow" data-o="rename"><div class="grow"><div class="title">Edit name and address</div></div><span class="org-status-go">›</span></button></li>
+      ${u.kind !== 'site' ? `<li><button type="button" class="orow" data-o="admin"><div class="grow"><div class="title">Add an admin</div><div class="meta">${u.team.length ? `Now: ${esc(u.team.map((t) => t.name || t.email).join(', '))}` : 'They’ll see only the people in this ' + esc(KIND[u.kind].toLowerCase())}</div></div><span class="org-status-go">›</span></button></li>` : ''}
+      ${u.kind === 'sport' ? `<li><button type="button" class="orow" data-o="club"><div class="grow"><div class="title">Add a club inside it</div></div><span class="org-status-go">›</span></button></li>` : ''}
+      <li><button type="button" class="orow" data-o="rename"><div class="grow"><div class="title">Edit name, code${u.kind === 'site' ? ', region' : ''} and address</div></div><span class="org-status-go">›</span></button></li>
       ${u.id !== tree.myUnitId ? `<li><button type="button" class="orow" data-o="archive"><div class="grow"><div class="title bad-text">Archive</div><div class="meta">Hide it from new roles. You can restore it later.</div></div><span class="org-status-go">›</span></button></li>` : ''}</ul>`);
     dr.querySelector('[data-o=rename]').onclick = () => unitForm(u.kind, u.parentId, tree, reload, u);
+    dr.querySelector('[data-o=admin]')?.addEventListener('click', () => teamForm(u.id, tree, reload));
+    dr.querySelector('[data-o=club]')?.addEventListener('click', () => unitForm('club', u.id, tree, reload));
     dr.querySelector('[data-o=archive]')?.addEventListener('click', async () => {
       closeDrawer(true);
       if (!(await confirmBox(`Archive ${u.name}?`, 'It won’t be offered as a place for new roles. You can restore it later. Anything inside it must be archived first, and no one can hold a role there.', 'Archive', true))) return;
       try { await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(u.id)}/archive`, { method: 'POST', body: '{}' }); reload('Archived'); } catch (err) { flash(err.message, 'bad'); }
     });
-  };
-  for (const b of main.querySelectorAll('[data-addteam]')) b.onclick = () => teamForm(b.dataset.addteam || null, tree, reload);
+  }
+  for (const b of main.querySelectorAll('.sx-whole [data-addteam]')) b.onclick = () => teamForm(null, tree, reload);
   for (const b of main.querySelectorAll('[data-rename]')) b.onclick = () => { const u = tree.units.find((x) => x.id === b.dataset.rename); unitForm(u.kind, u.parentId, tree, reload, u); };
   for (const id of ['orgaddr', 'orgaddr2']) document.getElementById(id)?.addEventListener('click', () => orgAddressForm(tree.orgAddress, reload));
+  document.getElementById('orgcode')?.addEventListener('click', () => {
+    const d = modal(`<h2>${esc(currentOrg().name)} code</h2><p class="muted small">Your own ID for the organisation, e.g. an account or member number. Shown on reports.</p>
+      <form id="ocf"><label class="field">Code<input name="code" maxlength="30" value="${esc(tree.orgCode || '')}" placeholder="e.g. CVM" autocapitalize="characters"></label><button class="btn block" style="margin-top:12px">Save</button><div id="ocout"></div></form>`);
+    const f = d.querySelector('#ocf'); f.code.focus();
+    f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/org/${encodeURIComponent(orgId)}/code`, { method: 'POST', body: JSON.stringify({ code: f.code.value }) }); closeDrawer(); reload('Code saved'); } catch (err) { d.querySelector('#ocout').innerHTML = `<div class="error">${esc(err.message)}</div>`; } };
+  });
   for (const b of main.querySelectorAll('[data-archive]')) b.onclick = async () => {
     if (!(await confirmBox(`Archive ${b.dataset.name}?`, 'It won’t be offered as a place for new roles. You can restore it later. Anything inside it must be archived first, and no one can hold a role there.', 'Archive', true))) return;
     try { await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(b.dataset.archive)}/archive`, { method: 'POST', body: '{}' }); reload('Archived'); } catch (err) { flash(err.message, 'bad'); }
@@ -2978,7 +3109,7 @@ const readAddress = (f) => ({ street: f.street.value, suburb: f.suburb.value, st
 const fmtAddress = (a) => a ? [a.street, [a.suburb, a.state, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
 function orgAddressForm(current, reload) {
   const d = modal(`<h2>${esc(currentOrg().name)} address</h2>
-    <p class="muted small">Your main address. Its state applies to roles at any site, sport or club that doesn’t have its own address, so SportsVIA asks for the right state’s Working with Children Check and other state-based qualifications.</p>
+    <p class="muted small">Your main address. Its state applies to roles at any location, business or club that doesn’t have its own address, so SportsVIA asks for the right state’s Working with Children Check and other state-based qualifications.</p>
     <form id="oaf">${addressFields(current)}<button class="btn block" style="margin-top:14px">Save address</button><div id="oaout"></div></form>`);
   const f = d.querySelector('#oaf'); bindAddress(f); f.street.focus();
   f.onsubmit = async (e) => {
@@ -2992,7 +3123,10 @@ function unitForm(kind, parentId, tree, reload, existing = null) {
   const inherit = parent?.state || tree.orgState;
   const d = modal(`<h2>${existing ? `Edit ${esc(existing.name)}` : `New ${esc(KIND[kind].toLowerCase())}`}</h2>
     <p class="muted small">${esc(KIND_HELP[kind])}${parent && !existing ? `. It will sit inside ${esc(parent.path)}.` : ''}</p>
-    <form id="uf"><label class="field">Name<input name="name" required maxlength="80" value="${esc(existing?.name || '')}" placeholder="${kind === 'site' ? 'e.g. Kallangur Aquatic Centre' : kind === 'sport' ? 'e.g. Swimming' : 'e.g. Riverside Tennis Club'}"></label>
+    <form id="uf"><label class="field">Name<input name="name" required maxlength="80" value="${esc(existing?.name || '')}" placeholder="${kind === 'site' ? 'e.g. North Lakes Aquatic Centre' : kind === 'sport' ? 'e.g. Learn to Swim' : 'e.g. North Lakes Swim Club'}"></label>
+      <label class="field">Code (optional)<input name="code" maxlength="30" value="${esc(existing?.code || '')}" placeholder="${kind === 'site' ? 'e.g. NL01' : kind === 'sport' ? 'e.g. NL-LTS' : 'e.g. NL-SC'}" autocapitalize="characters"><small class="muted">Your own ID for it, e.g. from your finance or booking system. Shown on reports and search.</small></label>
+      ${kind === 'site' ? `<label class="field">Region (optional)<input name="region" maxlength="60" list="regionlist" value="${esc(existing?.region || '')}" placeholder="e.g. North Brisbane"><small class="muted">Group your locations, e.g. by area or district.</small></label>
+        <datalist id="regionlist">${[...new Set(tree.units.map((x) => x.region).filter(Boolean))].sort().map((r) => `<option value="${esc(r)}">`).join('')}</datalist>` : ''}
       <h3 style="margin:16px 0 4px">Address</h3>
       <p class="small muted" style="margin:0 0 6px">The state decides which state’s checks roles here need.${inherit ? ` Leave it blank to use ${esc(inherit)} from ${parent?.state ? esc(parent.name) : 'your organisation’s address'}.` : ''}</p>
       ${addressFields(existing?.address, { optional: true })}
@@ -3000,7 +3134,7 @@ function unitForm(kind, parentId, tree, reload, existing = null) {
   const f = d.querySelector('#uf'); bindAddress(f); f.name.focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const body = { name: f.name.value, address: readAddress(f) };
+    const body = { name: f.name.value, code: f.code.value, address: readAddress(f), ...(f.region ? { region: f.region.value } : {}) };
     try {
       if (existing) await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(existing.id)}`, { method: 'PUT', body: JSON.stringify(body) });
       else await api(`/org/${encodeURIComponent(orgId)}/units`, { method: 'POST', body: JSON.stringify({ kind, parentId, ...body }) });

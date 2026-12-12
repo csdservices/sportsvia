@@ -3,12 +3,12 @@
 // looks after that unit and everything inside it.
 import { parseJSON } from './util.js';
 
-export const UNIT_KINDS = { site: 'Site', sport: 'Sport', club: 'Club' };
+export const UNIT_KINDS = { site: 'Location', sport: 'Business', club: 'Club' };
 // What may sit inside what. null = directly under the organisation.
 export const ALLOWED_PARENT = { site: [null], sport: [null, 'site'], club: [null, 'site', 'sport'] };
 
 export async function loadUnits(db, orgId) {
-  return (await db.prepare('SELECT id, parent_id, kind, name, archived_at, address_street, address_suburb, address_state, address_postcode, effective_state FROM org_units WHERE org_id = ? ORDER BY name').bind(orgId).all()).results;
+  return (await db.prepare('SELECT id, parent_id, kind, name, archived_at, address_street, address_suburb, address_state, address_postcode, effective_state, region, code FROM org_units WHERE org_id = ? ORDER BY name').bind(orgId).all()).results;
 }
 
 // Australian states and territories

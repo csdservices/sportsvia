@@ -4,10 +4,10 @@
 export const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 
-export const error = (status, message) => json({ error: message }, status);
+export const error = (status, message, extra) => json({ error: message, ...(extra || {}) }, status);
 
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
 }
 
 const enc = new TextEncoder();

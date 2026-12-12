@@ -45,7 +45,7 @@ export default {
     try {
       return await route(request, env, ctx);
     } catch (e) {
-      if (e instanceof HttpError) return error(e.status, e.message);
+      if (e instanceof HttpError) return error(e.status, e.message, e.extra);
       console.error(e);
       return error(500, 'Something went wrong. Please try again.');
     }
@@ -215,6 +215,8 @@ async function api(request, env, url) {
 
   // ---- two-step sign-in (SportsVIA admins) ----
   if (p.startsWith('/two-step/') && m === 'POST') {
+    // SportsVIA staff, and anyone who uses an organisation portal (some organisations require it)
+    if (!person.admin_step && (await first(db, 'SELECT 1 AS x FROM org_users WHERE person_id = ? LIMIT 1', person.id))) person.admin_step = person.totp_enabled_at ? 'verify' : 'setup';
     if (!person.admin_step) throw new HttpError(400, 'Two-step sign-in isn’t needed for this account right now');
     const body = await request.json().catch(() => ({}));
     if (p === '/two-step/setup') {
@@ -1064,6 +1066,7 @@ async function currentPerson(request, env) {
   // SportsVIA admins can see everyone's documents, so their admin powers only switch on
   // after the second sign-in step (a code from an authenticator app) in this session.
   // The code is asked again once the last one is more than ADMIN_TWO_STEP_HOURS old (default 12).
+  if (p) p.mfa_at_raw = p.session_mfa_at || null;
   if (p?.session_mfa_at) {
     const hours = Number(env.ADMIN_TWO_STEP_HOURS) || 2;
     const at = Date.parse(String(p.session_mfa_at).replace(' ', 'T') + (String(p.session_mfa_at).endsWith('Z') ? '' : 'Z'));
@@ -1081,6 +1084,9 @@ async function currentPerson(request, env) {
   }
   return p;
 }
+
+// A code an organisation gives itself or a location, business or club (letters, numbers, - _ . /)
+const cleanCode = (v) => { const c = String(v || '').trim().replace(/\s+/g, '-').replace(/[^A-Za-z0-9\-_./]/g, '').slice(0, 30); return c || null; };
 
 // ------------------------------------------------------------------ Digital ID
 // The QR holds  <publicId>.<minute>.<signature>. It is only accepted for the
@@ -1229,6 +1235,12 @@ async function orgApi(request, env, person, orgId, p) {
   const support = !link && !!person.is_platform_admin && (await permsOf(db, person)).includes('support');
   if (support) link = { role: 'support', unit_id: null };
   if (!link) throw new HttpError(403, 'Not allowed');
+  // This organisation requires two-step sign-in for its portal (asked again every 12 hours)
+  if (org.require_two_step && !support) {
+    const at = person.mfa_at_raw ? Date.parse(String(person.mfa_at_raw).replace(' ', 'T') + (String(person.mfa_at_raw).endsWith('Z') ? '' : 'Z')) : 0;
+    if (!person.totp_enabled_at) throw new HttpError(403, `${org.name} asks everyone using its portal to turn on two-step sign-in.`, { twoStep: 'setup' });
+    if (!(at > Date.now() - (Number(env.ORG_TWO_STEP_HOURS) || 12) * 3600e3)) throw new HttpError(403, 'Enter the code from your authenticator app to open the organisation portal.', { twoStep: 'verify' });
+  }
   if (support && m !== 'GET' && !['/reports', '/audit-report', '/notifications/read'].includes(p)) {
     throw new HttpError(403, 'The SportsVIA support view is read-only. Ask the organisation to make this change, or give yourself access in the Control Centre.');
   }
@@ -1652,8 +1664,8 @@ async function orgApi(request, env, person, orgId, p) {
       orgLevel, myUnitId: link.unit_id || null, canManage,
       me: person.id,
       whole: orgLevel ? { ...stats(null), team: team.filter((t) => !t.unit_id).map(teamOut) } : null,
-      orgAddress: addrOut(org), orgState: org.address_state || null,
-      units: visible.map((u) => ({ id: u.id, parentId: u.parent_id, kind: u.kind, name: u.name, archived: !!u.archived_at, path: unitPath(units, u.id),
+      orgAddress: addrOut(org), orgState: org.address_state || null, orgCode: org.code || null,
+      units: visible.map((u) => ({ id: u.id, parentId: u.parent_id, kind: u.kind, name: u.name, region: u.region || null, code: u.code || null, archived: !!u.archived_at, path: unitPath(units, u.id),
         address: addrOut(u), state: u.effective_state || org.address_state || null, stateFrom: u.address_state ? 'own' : u.effective_state ? 'above' : org.address_state ? 'organisation' : null,
         ...stats(subtree(units, u.id)), team: team.filter((t) => t.unit_id === u.id).map(teamOut) })),
     });
@@ -1662,19 +1674,22 @@ async function orgApi(request, env, person, orgId, p) {
     needManage();
     const body = await request.json();
     const kind = body.kind, name = String(body.name || '').trim().slice(0, 80), parentId = body.parentId || null;
-    if (!UNIT_KINDS[kind]) throw new HttpError(400, 'Choose site, sport or club');
+    if (!UNIT_KINDS[kind]) throw new HttpError(400, 'Choose a location, business or club');
     if (!name) throw new HttpError(400, 'Please give it a name');
     const parent = parentId ? units.find((u) => u.id === parentId && !u.archived_at) : null;
     if (parentId && !parent) throw new HttpError(400, 'Unknown place');
-    if (!ALLOWED_PARENT[kind].includes(parent ? parent.kind : null)) throw new HttpError(400, `A ${kind} can’t go inside a ${parent ? parent.kind : 'organisation'}`);
+    if (!ALLOWED_PARENT[kind].includes(parent ? parent.kind : null)) throw new HttpError(400, `A ${UNIT_KINDS[kind].toLowerCase()} can’t go inside a ${parent ? UNIT_KINDS[parent.kind].toLowerCase() : 'organisation'}`);
     // Admins of a part can add things inside their part only
     if (!orgLevel && !(parentId && scope.has(parentId))) throw new HttpError(403, 'You can only add inside the part you look after');
     if (units.some((u) => (u.parent_id || null) === parentId && u.name.toLowerCase() === name.toLowerCase() && !u.archived_at)) throw new HttpError(409, 'There’s already one with that name here');
     const addr = cleanAddress(body.address) || {};
     if (addr.error) throw new HttpError(400, addr.error);
     const id = newId();
-    await run(db, 'INSERT INTO org_units (id, org_id, parent_id, kind, name, created_by, address_street, address_suburb, address_state, address_postcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, orgId, parentId, kind, name, person.id, addr.street || null, addr.suburb || null, addr.state || null, addr.postcode || null);
+    const region = kind === 'site' ? String(body.region || '').trim().slice(0, 60) || null : null;
+    const code = cleanCode(body.code);
+    if (code && units.some((u) => (u.code || '').toLowerCase() === code.toLowerCase())) throw new HttpError(409, `The code ${code} is already used by another part of your organisation`);
+    await run(db, 'INSERT INTO org_units (id, org_id, parent_id, kind, name, created_by, address_street, address_suburb, address_state, address_postcode, region, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, orgId, parentId, kind, name, person.id, addr.street || null, addr.suburb || null, addr.state || null, addr.postcode || null, region, code);
     await recomputeStates(db, orgId);
     await audit(db, person.id, 'unit_created', 'org_unit', id, { orgId, kind, name, parentId });
     return json({ id }, 201);
@@ -1690,6 +1705,12 @@ async function orgApi(request, env, person, orgId, p) {
     if (addr?.error) throw new HttpError(400, addr.error);
     if (addr) await run(db, 'UPDATE org_units SET name = ?, address_street = ?, address_suburb = ?, address_state = ?, address_postcode = ? WHERE id = ?', name, addr.street, addr.suburb, addr.state, addr.postcode, u.id);
     else await run(db, 'UPDATE org_units SET name = ? WHERE id = ?', name, u.id);
+    if (body.region !== undefined && u.kind === 'site') await run(db, 'UPDATE org_units SET region = ? WHERE id = ?', String(body.region || '').trim().slice(0, 60) || null, u.id);
+    if (body.code !== undefined) {
+      const code = cleanCode(body.code);
+      if (code && units.some((x) => x.id !== u.id && (x.code || '').toLowerCase() === code.toLowerCase())) throw new HttpError(409, `The code ${code} is already used by another part of your organisation`);
+      await run(db, 'UPDATE org_units SET code = ? WHERE id = ?', code, u.id);
+    }
     if (addr) await recomputeStates(db, orgId);
     await audit(db, person.id, 'unit_updated', 'org_unit', u.id, { orgId, name, ...(addr ? { state: addr.state } : {}) });
     return json({ ok: true });
@@ -1758,7 +1779,24 @@ async function orgApi(request, env, person, orgId, p) {
   }
 
   // ---- branding ----
-  if (p === '/settings' && m === 'GET') return json({ name: org.name, ...brand(org), canManage, orgLevel, address: addrOut(org) });
+  if (p === '/settings' && m === 'GET') return json({ name: org.name, ...brand(org), canManage, orgLevel, address: addrOut(org), requireTwoStep: !!org.require_two_step, myTwoStep: !!person.totp_enabled_at });
+  if (p === '/code' && m === 'POST') {
+    needOrgAdmin();
+    const code = cleanCode((await request.json()).code);
+    await run(db, 'UPDATE organisations SET code = ? WHERE id = ?', code, orgId);
+    await audit(db, person.id, 'org_code', 'organisation', orgId, { code });
+    return json({ ok: true, code });
+  }
+  // Security: require two-step sign-in for everyone using this organisation's portal
+  if (p === '/security' && m === 'POST') {
+    needOrgAdmin();
+    const body = await request.json();
+    const on = !!body.requireTwoStep;
+    if (on && !person.totp_enabled_at) throw new HttpError(409, 'Turn on two-step sign-in for yourself first, so you don’t lock yourself out.', { twoStep: 'setup' });
+    await run(db, 'UPDATE organisations SET require_two_step = ? WHERE id = ?', on ? 1 : 0, orgId);
+    await audit(db, person.id, on ? 'org_two_step_on' : 'org_two_step_off', 'organisation', orgId);
+    return json({ ok: true });
+  }
   // The organisation's main address (its state applies wherever a site, sport or club has no address)
   if (p === '/address' && m === 'POST') {
     needOrgAdmin();

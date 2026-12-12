@@ -576,7 +576,7 @@ export async function buildDocumentAudit({ org, scopeName, generatedBy, document
 // ---------------------------------------------------------------- organisation structure chart
 // A tree of the organisation and its sites, sports and clubs: who looks after each part, the
 // roles held there and how compliant the people in it are. For checking the structure is right.
-const KIND_WORD = { site: 'SITE', sport: 'SPORT', club: 'CLUB' };
+const KIND_WORD = { site: 'LOCATION', sport: 'BUSINESS', club: 'CLUB' };
 const KIND_FILL = { org: '#0b1a10', site: '#2f6fe0', sport: '#1f9b5c', club: '#7a55e8' };
 const ROLE_WORD = { owner: 'Owner', admin: 'Admin', approver: 'Approver', viewer: 'Viewer' };
 export async function buildStructureChart({ org, generatedBy, whole, units, address }) {
@@ -649,7 +649,7 @@ export async function buildStructureChart({ org, generatedBy, whole, units, addr
   if (whole) drawNode({ kind: 'org', name: org.name, where: address || 'No address yet', state: org.address_state || null, team: whole?.team || [], roles: whole?.rolesDirect || [],
     people: whole?.people || 0, compliant: whole?.compliant || 0, nonCompliant: whole?.nonCompliant || 0, withSportsVIA: whole?.withSportsVIA || 0 }, 0);
   for (const r of roots.sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name))) walk(r, whole ? 1 : 0);
-  if (!roots.length) { page.text(M, y + 4, 'No sites, sports or clubs yet: everyone belongs to the organisation as a whole.', { size: 9, color: C.muted }); y += 20; }
+  if (!roots.length) { page.text(M, y + 4, 'No locations, businesses or clubs yet: everyone belongs to the organisation as a whole.', { size: 9, color: C.muted }); y += 20; }
 
   y += 8;
   const notes = ['People and compliance for each part include everyone holding a role in it or in anything inside it, so a person can be counted in more than one part. “Roles here” counts only roles held directly in that part.',
