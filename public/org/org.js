@@ -2927,7 +2927,36 @@ function drawTrainingDetail(t, roles) {
 const KIND_ORDER = { site: 0, sport: 1, club: 2 };
 const byKind = (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name);
 const CHILD_KINDS = { null: ['site', 'sport', 'club'], site: ['sport', 'club'], sport: ['club'], club: [] };
-const KIND_HELP = { site: 'A place you operate, e.g. North Lakes Aquatic Centre', sport: 'A business or program run at a location, e.g. Learn to Swim or Fitness Gym', club: 'A club, e.g. North Lakes Swim Club' };
+const KIND_HELP = { site: 'A physical place you operate, with an address, e.g. North Lakes Aquatic Centre. Its state decides which state’s checks apply', sport: 'A service or program you run at a location, e.g. Learn to Swim or a fitness gym. Staff get roles in it', club: 'A club that operates at a location, usually with its own members, coaches and volunteers, e.g. North Lakes Swim Club. It works like a business' };
+// What each part of an organisation means in SportsVIA
+const STRUCTURE_TERMS = [
+  ['tree', 'Organisation', 'The account that uses SportsVIA: the company, council or body that engages your people, e.g. City Venue Management.',
+    ['Holds your roles, documents, inspections, checklists and subscription', 'Organisation admins see everyone, at every location']],
+  ['place', 'Location', 'A physical place you operate, with an address, e.g. North Lakes Aquatic Centre.',
+    ['Its state decides which state’s checks roles there need (a Queensland pool needs a Blue Card)', 'Location admins see everyone working at that location', 'Group locations by region, e.g. North Brisbane or Gold Coast']],
+  ['brief', 'Business', 'A service or program you run at a location, e.g. Learn to Swim, Fitness Gym or Squad.',
+    ['Each location has its own: Learn to Swim at North Lakes and at Kallangur are separate', 'Staff get their roles in a business', 'Business admins see only that business’s people']],
+  ['flag', 'Club', 'A club that operates at a location, usually with its own members, coaches and volunteers, e.g. North Lakes Swim Club.',
+    ['Works just like a business, labelled as a club', 'Can sit at a location, or inside a business (e.g. a squad’s club)', 'Club admins see only the club’s people']],
+];
+function structureGuide() {
+  modal(`<div class="meta">Structure</div><h2>What do these mean?</h2>
+    <p class="muted small" style="margin-top:-2px">How SportsVIA describes where your people work. Set it up once, then give people roles in the right business or club.</p>
+    <div class="sg-terms">${STRUCTURE_TERMS.map(([ic, name, what, points]) => `<div class="sg-term k-${name.toLowerCase()}"><span class="sg-ic">${svg(ic, 20, 2.1)}</span>
+      <div class="sg-body"><div class="sg-name">${name}</div><div class="sg-what">${what}</div><ul class="sg-pts">${points.map((x) => `<li>${x}</li>`).join('')}</ul></div></div>`).join('')}</div>
+    <div class="sg-name" style="margin:18px 0 8px">An example</div>
+    <div class="sg-eg">
+      <div class="sg-l0">${svg('tree', 15, 2.2)} <b>City Venue Management</b> <span>organisation</span></div>
+      <div class="sg-l1">${svg('place', 15, 2.2)} <b>North Lakes</b> <span>location · North Brisbane</span></div>
+      <div class="sg-l2">${svg('brief', 14, 2.2)} Learn to Swim <span>business</span></div>
+      <div class="sg-l2">${svg('brief', 14, 2.2)} Fitness Gym <span>business</span></div>
+      <div class="sg-l2">${svg('flag', 14, 2.2)} North Lakes Swim Club <span>club</span></div>
+      <div class="sg-l1">${svg('place', 15, 2.2)} <b>Kallangur</b> <span>location · North Brisbane</span></div>
+      <div class="sg-l2">${svg('brief', 14, 2.2)} Learn to Swim <span>business</span></div>
+    </div>
+    <p class="small muted" style="margin:12px 0 0"><b>People who work in more than one place</b> hold a role in each, e.g. Sam is a Swim Teacher with Learn to Swim and a Coach with North Lakes Swim Club. Each one’s admins see Sam’s details for their role.</p>
+    <p class="small muted" style="margin:8px 0 0"><b>Codes</b> are your own IDs for any of these (e.g. from your finance or booking system), so you can search and match them.</p>`, { wide: true });
+}
 function compChip(u) {
   if (!u.people) return pill('none', 'No one yet');
   if (u.nonCompliant) return pill('bad', `Non-compliant · ${u.nonCompliant} of ${u.people}`) + (u.withSportsVIA ? ' ' + pill('info', `${u.withSportsVIA} with SportsVIA`) : '');
@@ -3045,7 +3074,7 @@ function drawStructure(tree) {
   const main = document.querySelector('main');
   main.innerHTML = `
     <div class="page-head struct-head"><div><h1>Structure</h1><div class="muted small">${tree.orgLevel ? 'Where you operate, and the businesses and clubs at each location.' : `You look after ${esc(currentOrg().scopeName)}`}</div></div>
-      <span class="grow"></span><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Location</button>` : ''}</div>
+      <span class="grow"></span><button class="btn ghost" id="sguide">${svg('i', 16, 2.4)} What do these mean?</button><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Location</button>` : ''}</div>
     ${tree.orgLevel && !tree.orgState ? `<div class="glass summary" style="margin-bottom:14px"><div class="grow"><div class="big">Add your organisation’s address</div>
       <div class="small muted">Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Locations can have their own.</div></div>${isOrgAdmin() ? '<button class="btn" id="orgaddr2">Add address</button>' : ''}</div>` : ''}
     ${tree.whole ? `<section class="glass sd-org">
@@ -3070,6 +3099,7 @@ function drawStructure(tree) {
   document.getElementById('sxq')?.addEventListener('input', (e) => { structView.q = e.target.value; refreshDir(); bindStruct(); });
   main.querySelectorAll('[data-group-by]').forEach((b) => b.onclick = () => { structView.group = b.dataset.groupBy; structView.open = {}; main.querySelectorAll('[data-group-by]').forEach((x) => x.classList.toggle('on', x === b)); refreshDir(); bindStruct(); });
   document.getElementById('orgadmin')?.addEventListener('click', () => teamForm(null, tree, reload));
+  document.getElementById('sguide').onclick = structureGuide;
   bindStruct();
   function bindStruct() {
     main.querySelectorAll('details.sd-group').forEach((d) => d.ontoggle = () => { structView.open[d.dataset.group] = d.open; });
@@ -3162,7 +3192,7 @@ function unitForm(kind, parentId, tree, reload, existing = null) {
   const parent = existing ? tree.units.find((u) => u.id === existing.parentId) : parentId ? tree.units.find((u) => u.id === parentId) : null;
   const inherit = parent?.state || tree.orgState;
   const d = modal(`<h2>${existing ? `Edit ${esc(existing.name)}` : `New ${esc(KIND[kind].toLowerCase())}`}</h2>
-    <p class="muted small">${esc(KIND_HELP[kind])}${parent && !existing ? `. It will sit inside ${esc(parent.path)}.` : ''}</p>
+    <p class="muted small">${esc(KIND_HELP[kind])}${parent && !existing ? `. It will be ${parent.kind === 'site' ? 'at' : 'inside'} ${esc(parent.path)}.` : '.'} <button type="button" class="link small" data-guide>What’s the difference?</button></p>
     <form id="uf"><label class="field">Name<input name="name" required maxlength="80" value="${esc(existing?.name || '')}" placeholder="${kind === 'site' ? 'e.g. North Lakes Aquatic Centre' : kind === 'sport' ? 'e.g. Learn to Swim' : 'e.g. North Lakes Swim Club'}"></label>
       <label class="field">Code (optional)<input name="code" maxlength="30" value="${esc(existing?.code || '')}" placeholder="${kind === 'site' ? 'e.g. NL01' : kind === 'sport' ? 'e.g. NL-LTS' : 'e.g. NL-SC'}" autocapitalize="characters"><small class="muted">Your own ID for it, e.g. from your finance or booking system. Shown on reports and search.</small></label>
       ${kind === 'site' ? `<label class="field">Region (optional)<input name="region" maxlength="60" list="regionlist" value="${esc(existing?.region || '')}" placeholder="e.g. North Brisbane"><small class="muted">Group your locations, e.g. by area or district.</small></label>
@@ -3172,6 +3202,7 @@ function unitForm(kind, parentId, tree, reload, existing = null) {
       ${addressFields(existing?.address, { optional: true })}
       <button class="btn block" style="margin-top:14px">${existing ? 'Save' : `Add ${esc(KIND[kind].toLowerCase())}`}</button><div id="ufout"></div></form>`);
   const f = d.querySelector('#uf'); bindAddress(f); f.name.focus();
+  d.querySelector('[data-guide]')?.addEventListener('click', () => { closeDrawer(true); structureGuide(); });
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = { name: f.name.value, code: f.code.value, address: readAddress(f), ...(f.region ? { region: f.region.value } : {}) };
