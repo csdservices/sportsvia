@@ -2567,7 +2567,7 @@ async function generate() {
 // ------------------------------------------------------------ branding settings
 // Keep it simple: six colours. Must match ACCENTS in src/worker.js.
 // Chosen so they don't clash with the status colours (green, amber, red, lavender).
-const SWATCHES = [['#1e66f5', 'Blue'], ['#c8f55a', 'Light green'], ['#4cc3ff', 'Light blue'], ['#1b3a8c', 'Navy'], ['#14a39a', 'Teal'], ['#64748b', 'Slate grey']];
+const SWATCHES = [['#1e66f5', 'Blue'], ['#c8f55a', 'Light green'], ['#4cc3ff', 'Light blue'], ['#1b3a8c', 'Navy'], ['#14a39a', 'Teal'], ['#64748b', 'Slate grey'], ['#ffd23f', 'Yellow'], ['#ff7a1a', 'Orange'], ['#ff4fa3', 'Pink'], ['#c4ccd6', 'Light grey']];
 // Require two-step sign-in for everyone using this organisation's portal
 async function drawSecurity() {
   const el = document.getElementById('secpanel'); if (!el) return;

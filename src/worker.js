@@ -2533,9 +2533,9 @@ async function saveRequirements(db, positionId, requirements) {
   ]);
 }
 
-// The six branding colours organisations can choose (Blue, Light green, Light blue, Navy, Teal, Slate grey).
-// None of them clash with the status colours.
-const ACCENTS = ['#1e66f5', '#c8f55a', '#4cc3ff', '#1b3a8c', '#14a39a', '#64748b'];
+// The branding colours organisations can choose (Blue, Light green, Light blue, Navy, Teal, Slate grey,
+// Yellow, Orange, Pink, Light grey). Status colours (green, amber, red) stay fixed whatever the accent.
+const ACCENTS = ['#1e66f5', '#c8f55a', '#4cc3ff', '#1b3a8c', '#14a39a', '#64748b', '#ffd23f', '#ff7a1a', '#ff4fa3', '#c4ccd6'];
 
 function cleanTraining(body) {
   const name = String(body.name || '').trim().slice(0, 100);
