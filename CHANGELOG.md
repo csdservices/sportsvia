@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.67.1 — 2026-12-12
+- **Easier swiping between tabs**: a swipe now counts if it's mostly sideways (up to about 40° off horizontal, at least 60 px across, within 0.9 s), instead of needing an almost perfectly flat swipe.
+
 ## 0.67.0 — 2026-12-12
 - **Passport feels smoother.** Tapping a qualification grows it out of the row you tapped (where the browser supports view transitions). Moving between **Me, Organisation and Settings** slides left or right, and you can **swipe** between them. The orb **celebrates** with a glow and sparks when you become compliant or another qualification is verified. A sheet (like Add a photo) closes when you move to another screen.
 - **Add a photo**: Choose a photo and Take a photo are full-width buttons, one under the other, so they never wrap.

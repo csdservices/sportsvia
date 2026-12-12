@@ -215,7 +215,8 @@ window.addEventListener('hashchange', () => {
   app.addEventListener('touchend', (e) => {
     if (!ok) return; ok = false;
     const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-    if (Math.abs(dx) < 70 || Math.abs(dy) > 50 || Date.now() - st > 700) return;
+    // Mostly sideways is enough: up to about 40° off horizontal, so a natural thumb swipe counts
+    if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.85 || Date.now() - st > 900) return;
     const tabs = tabList(), i = tabOf(location.hash), j = i + (dx < 0 ? 1 : -1);
     if (j >= 0 && j < tabs.length) location.hash = tabs[j];
   }, { passive: true });
