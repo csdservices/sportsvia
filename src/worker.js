@@ -1510,7 +1510,23 @@ async function orgApi(request, env, person, orgId, p) {
     }
     return out;
   };
-  if (p === '/members' && m === 'GET') return json(await buildMembersList());
+  if (p === '/members' && m === 'GET') {
+    const list = await buildMembersList();
+    // Today's compliance snapshot for the whole organisation (only from an organisation-level view)
+    if (orgLevel) {
+      const active = list.filter((x) => x.status === 'active' && (x.roles || []).some((r) => !r.ended));
+      const ok = active.filter((x) => x.overall === 'cleared').length, soon = active.filter((x) => x.overall === 'cleared_due_soon').length;
+      await run(db, 'INSERT INTO compliance_daily (org_id, day, members, compliant, due_soon) VALUES (?, ?, ?, ?, ?) ON CONFLICT(org_id, day) DO UPDATE SET members = excluded.members, compliant = excluded.compliant, due_soon = excluded.due_soon',
+        orgId, today, active.length, ok, soon).catch(() => {});
+    }
+    return json(list);
+  }
+  // The last 12 weeks of daily compliance snapshots, for the Reports chart
+  if (p === '/compliance-history' && m === 'GET') {
+    if (!orgLevel) return json([]);
+    const rows = await all(db, "SELECT day, members, compliant, due_soon FROM compliance_daily WHERE org_id = ? AND day >= date(?, '-84 days') ORDER BY day", orgId, today);
+    return json(rows.map((r) => ({ day: r.day, members: r.members, compliant: r.compliant + r.due_soon, pct: r.members ? Math.round(((r.compliant + r.due_soon) / r.members) * 100) : null })));
+  }
   // Spreadsheets of members or the expiry outlook. Made here so every download is logged.
   if (p === '/spreadsheets' && m === 'POST') {
     if (!['owner', 'admin', 'approver', 'support'].includes(link.role)) throw new HttpError(403, 'Only admins and approvers can download spreadsheets');

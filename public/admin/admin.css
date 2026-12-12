@@ -575,3 +575,21 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .sup-form textarea { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 14px; font: inherit; resize: vertical; }
 .sup-others { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; font-size: 13px; }
 @media (max-width: 900px) { .sup-grid { grid-template-columns: 1fr; } .sup-ref { min-width: 0; } .sup-row { flex-wrap: wrap; } }
+/* v0.68.0 Verification queue, computer-first: Focus hides the list; the document stays in view beside the details */
+.qsplit.focus { grid-template-columns: minmax(0, 1fr); }
+.qsplit.focus .qlist { display: none; }
+@media (min-width: 1100px) {
+  .qbody { grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr); }
+  .qdoc { position: sticky; top: 14px; }
+  .qdoc-main img { max-height: calc(100vh - 150px); width: 100%; object-fit: contain; }
+  .qdoc-file iframe { height: calc(100vh - 190px); }
+}
+@media (min-width: 1100px) and (max-width: 1350px) { .qsplit:not(.focus) .qbody { grid-template-columns: 1fr; } .qsplit:not(.focus) .qdoc { position: static; } }
+.qbtns kbd, .reply kbd, .keys-btn kbd, #qfocus kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; margin-left: 4px; border-radius: 6px;
+  font: 800 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(var(--tint), .12); color: inherit; border: 1px solid rgba(var(--tint), .18); }
+.reply kbd { margin: 0 4px 0 0; }
+.btn:not(.ghost):not(.danger) kbd { background: rgba(0, 0, 0, .12); border-color: rgba(0, 0, 0, .15); }
+.keys-table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: 14px; }
+.keys-table td { padding: 7px 4px; border-top: 1px solid var(--line); vertical-align: top; } .keys-table td:first-child { white-space: nowrap; width: 1%; padding-right: 16px; }
+.keys-table kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px; font: 800 12px/1 ui-monospace, Menlo, monospace; background: rgba(var(--tint), .1); border: 1px solid rgba(var(--tint), .2); }
+@media (hover: none) { .qbtns kbd, .reply kbd, .keys-btn, #qfocus kbd { display: none; } }

@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.68.0 — 2026-12-12
+- **Checklists can be "one task at a time".** When setting up a checklist, choose **How staff see it**: *All on one page* (as before) or *One task at a time*. Staff then get a big card per task with large Done / Couldn't do it buttons, a progress ring, Back and Next; Done moves straight on (a problem waits so they can see the flag), and the last step has the note, photo and Submit. Finishing shows a big tick with a burst of sparks. (migration 0047: `equipment.flow`)
+- **Opening screen when the passport is installed** on iPhone and iPad: always SportsVIA (the orb and wordmark on the dark green), for 15 screen sizes. The loading screen inside the app matches it, so there's no flash between them. Android already uses the app icon and colours.
+- **Reports → At a glance** charts: Compliance over time (last 12 weeks), Expiring in the next 12 months (by month), Compliance by role and Compliance by location (lowest first). One colour in the organisation's accent, values written on the chart, hover for details, and *Show as a table* under each. Compliance over time builds up from now: one snapshot per organisation per day, taken when the member list loads (migration 0048: `compliance_daily`).
+- **Verification queue, computer-first:** **Focus** (or F) hides the list so the document gets the room; the document stays in view beside the details while you scroll; more shortcuts (J/N next, K previous, V/A verify, P provisional, R not accepted, 1–6 standard replies, O open the document, U/Z undo, ? for the list), shown on the buttons.
+- **Passport Settings: Start your own organisation** links to the organisation sign-up.
+- Removed the slim orb bar on the Overview.
+
 ## 0.67.1 — 2026-12-12
 - **Easier swiping between tabs**: a swipe now counts if it's mostly sideways (up to about 40° off horizontal, at least 60 px across, within 0.9 s), instead of needing an almost perfectly flat swipe.
 

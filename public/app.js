@@ -1600,6 +1600,43 @@ async function viewCheck(id) {
     };
   }
   progress();
+  // "One task at a time" checklists: a screen per task, a progress ring, Back and Next
+  const stepMode = c.flow === 'steps' && c.questions.length > 0;
+  if (stepMode) {
+    const secs = [...form.querySelectorAll('[data-q]')], tail = document.getElementById('notewrap').closest('section'), bar = form.querySelector('.check-bar');
+    const n = secs.length, C = 2 * Math.PI * 19;
+    let at = 0;
+    form.classList.add('stepmode');
+    form.insertAdjacentHTML('afterbegin', `<div class="step-top"><div class="step-ring"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="trk" cx="22" cy="22" r="19"/><circle class="val" id="sval" cx="22" cy="22" r="19" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg><span id="sring"></span></div><div class="grow"><b id="stitle"></b><div class="meta" id="ssub"></div></div></div>`);
+    bar.insertAdjacentHTML('beforebegin', `<div class="step-nav" id="snav"><button type="button" class="btn ghost" id="sback">${icon('back', 18, 2.6)} Back</button><button type="button" class="btn" id="snext">Next</button></div>`);
+    const show = (i, dir = 1) => {
+      at = Math.max(0, Math.min(n, i));
+      secs.forEach((x, k) => { x.hidden = k !== at; x.classList.remove('step-in', 'step-back'); });
+      tail.hidden = at !== n; bar.hidden = at !== n;
+      const cur = at < n ? secs[at] : tail;
+      void cur.offsetWidth; cur.classList.add(dir > 0 ? 'step-in' : 'step-back');
+      document.getElementById('sring').textContent = at < n ? `${at + 1}/${n}` : '✓';
+      document.getElementById('sval').style.strokeDashoffset = String(C * (1 - Math.min(at, n) / n));
+      document.getElementById('stitle').textContent = at < n ? `Task ${at + 1} of ${n}` : 'Last step';
+      document.getElementById('ssub').textContent = at < n ? (c.questions[at].kind === 'task' ? 'Tap Done, or Couldn’t do it' : 'Answer, then tap Next') : 'Add anything else, then submit';
+      document.getElementById('sback').disabled = at === 0;
+      document.getElementById('snext').hidden = at === n;
+      document.getElementById('snext').textContent = at === n - 1 ? 'Finish' : 'Next';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    document.getElementById('sback').onclick = () => show(at - 1, -1);
+    document.getElementById('snext').onclick = () => {
+      const q = c.questions[at];
+      if (!isDone(q)) return toast(q.kind === 'task' ? (answers[q.id] ? 'Say why it couldn’t be done' : 'Tap Done, or Couldn’t do it') : q.kind === 'photo' ? 'Please take the photo' : 'Please answer first', 'none');
+      show(at + 1);
+    };
+    // Done moves straight on (a problem waits, so they can see the flag)
+    secs.forEach((sec, k) => { for (const b of sec.querySelectorAll('[data-a]')) b.addEventListener('click', () => {
+      const q = c.questions[k];
+      if (isDone(q) && !wrong(q, answers[q.id])) setTimeout(() => { if (at === k) show(k + 1); }, 420);
+    }); });
+    show(0);
+  }
   document.getElementById('pfile').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try { extra = await fitJpeg(f); document.getElementById('pprev').innerHTML = `<img src="${URL.createObjectURL(extra)}" alt="">`; } catch (err) { toast(err.message, 'bad'); }
@@ -1633,8 +1670,21 @@ async function viewCheck(id) {
     forgetScan(c.id);
     await refresh();
     toast(r.outOfService ? `Sent, and marked out of service. ${c.orgName} has been told.` : r.flags ? `Sent. ${c.orgName} has been told about the problem.` : 'Inspection done. Thank you!', r.flags ? 'none' : 'ok');
+    if (stepMode && !r.flags) await finishCelebration(c.kind === 'checklist' ? 'Checklist done' : 'Inspection done');
     go('#/checks');
   };
+}
+// A big tick and a burst of sparks at the end of a one-task-at-a-time checklist
+function finishCelebration(word) {
+  return new Promise((resolve) => {
+    const w = document.createElement('div');
+    w.className = 'finish-pop';
+    w.innerHTML = `<div class="finish-card"><span class="finish-tick">${icon('check', 54, 3)}<span class="orb-burst">${reducedMotion() ? '' : Array.from({ length: 16 }, (_, k) => `<i style="--a:${k * 22.5}deg;--d:${60 + (k % 3) * 22}px;--t:${(k % 4) * 35}ms"></i>`).join('')}</span></span><b>${esc(word)}</b><span>Thank you!</span></div>`;
+    document.body.appendChild(w);
+    requestAnimationFrame(() => w.classList.add('in'));
+    const done = () => { w.classList.remove('in'); setTimeout(() => { w.remove(); resolve(); }, 250); };
+    w.onclick = done; setTimeout(done, 1700);
+  });
 }
 
 // ------------------------------------------------------------ Digital ID
@@ -2263,6 +2313,8 @@ function viewProfile() {
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/support"><span class="todo-ic">${icon('info', 18)}</span><div class="grow"><div class="title">Help and support</div><div class="meta">Common fixes, and ask SportsVIA for help</div></div>${icon('chev', 16)}</a></li>
     </ul></section>
+    <a class="glass card start-org" href="/start/"><span class="start-org-ic">${icon('building', 22, 2)}</span><div class="grow"><div class="title">Start your own organisation</div>
+      <div class="meta">Run a club, school or business? Try SportsVIA free for 14 days.</div></div>${icon('chev', 16)}</a>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p></div>`);
   document.getElementById('readnotice').onclick = () => dataNoticeSheet();

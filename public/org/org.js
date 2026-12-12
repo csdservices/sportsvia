@@ -566,7 +566,6 @@ function drawOverview(members, approvals) {
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
-    ${(() => { const c = orgCompliance(members); return `<a class="ov-mini" id="ovmini" href="#/members" aria-hidden="true" tabindex="-1">${orb(c.tone, 34)}<span class="grow"><b>${esc(c.pct !== null ? c.pct + '% compliant' : c.word)}</b><small>${esc(c.pct !== null ? c.word : 'Compliance shows once people accept their roles')}</small></span>${svg('chev', 16, 2.4)}</a>`; })()}
     ${(() => { const soon = expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length; return `<div class="quick-links">
       <a class="glass ql" href="#/check"><span class="ql-ic">${svg('ok', 18, 2.4)}</span><span>Role check</span></a>
       <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
@@ -611,20 +610,6 @@ function drawOverview(members, approvals) {
   document.getElementById('remindall')?.addEventListener('click', remindAll);
   bindGettingStarted();
   // The orb shrinks into a slim bar once it's scrolled out of view
-  watchMiniOrb();
-}
-// The slim bar follows whichever Overview is on screen (the page can redraw while you're on it)
-let miniWatching = false;
-function watchMiniOrb() {
-  const check = () => {
-    const hero = document.querySelector('.orb-hero'), mini = document.getElementById('ovmini');
-    if (!hero || !mini) return;
-    const on = hero.getBoundingClientRect().bottom < 60;
-    if (mini.classList.contains('on') === on) return;
-    mini.classList.toggle('on', on); mini.setAttribute('aria-hidden', on ? 'false' : 'true'); mini.tabIndex = on ? 0 : -1;
-  };
-  if (!miniWatching) { miniWatching = true; addEventListener('scroll', () => requestAnimationFrame(check), { passive: true }); }
-  check();
 }
 
 // ------------------------------------------------------------ Setup (phones): one page listing the setup pages
@@ -1201,6 +1186,11 @@ function equipmentForm(e = null, kind = e?.kind || 'equipment') {
       <div class="field"><span>${cl ? 'Tasks, in order' : 'Checklist'}</span><div class="small muted" style="margin:-2px 0 6px">${cl ? 'Staff work through the tasks in order and tick each one off. Anything marked not done (with a reason), or an answer that isn’t right, is flagged to you.' : 'Answers that aren’t right (a No, a reading outside the safe range, a flagged choice, an expired date) flag the inspection to you.'}</div>
         <ol class="eq-qedit" id="qlist"></ol>
         <div class="add-q"><select id="addkind" aria-label="Type of question">${Q_KINDS.filter(([v]) => cl || v !== 'task').map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><button type="button" class="btn ghost sm" id="addq">${svg('plus', 14, 2.6)} ${cl ? 'Add' : 'Add question'}</button></div></div>
+      ${cl ? `<div class="field"><span>How staff see it</span>
+        <div class="flow-pick">
+          <label class="flow-opt"><input type="radio" name="flow" value="list" ${e?.flow !== 'steps' ? 'checked' : ''}><b>All on one page</b><small>Every task in a list. Quick for short checklists.</small></label>
+          <label class="flow-opt"><input type="radio" name="flow" value="steps" ${e?.flow === 'steps' ? 'checked' : ''}><b>One task at a time</b><small>A big screen per task with Done and Couldn’t do it. Great for long or important routines.</small></label>
+        </div></div>` : ''}
       <button class="btn block" type="submit">${e ? 'Save changes' : cl ? 'Add checklist' : 'Add equipment'}</button>
     </form>`, { wide: true });
   const setFreq = (f) => { freq = f; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x.dataset.f === f); dr.querySelector('#dailywrap').hidden = f !== 'daily'; };
@@ -1256,7 +1246,7 @@ function equipmentForm(e = null, kind = e?.kind || 'equipment') {
   dr.querySelector('#eqf').onsubmit = async (ev) => {
     ev.preventDefault();
     const f = ev.target, btn = f.querySelector('[type=submit]');
-    const body = { id: e?.id, kind, name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, accessNote: f.accessNote ? f.accessNote.value : '', frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '', days: freq === 'daily' ? chosenDays() : null,
+    const body = { id: e?.id, kind, flow: f.querySelector('[name=flow]:checked')?.value || 'list', name: f.name.value, unitId: f.unitId ? f.unitId.value || null : currentOrg().unitId || null, location: f.location.value, accessNote: f.accessNote ? f.accessNote.value : '', frequency: freq, dueTime: freq === 'daily' ? f.dueTime.value : '', days: freq === 'daily' ? chosenDays() : null,
       positions: [...f.querySelectorAll('[name=pos]:checked')].map((x) => x.value), people: [...f.querySelectorAll('[name=ppl]:checked')].map((x) => x.value), questions: qs.filter((q) => q.text.trim()) };
     if (freq === 'daily' && !body.days.length) { flash('Choose at least one day for the check', 'bad'); return; }
     btn.disabled = true;
@@ -1581,6 +1571,75 @@ async function exportAll(b, confirmed) {
     else out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(err.message)}</div>`;
   }
   b.disabled = false; b.innerHTML = label;
+}
+
+// ------------------------------------------------------------ Charts in Reports (plain SVG, one colour, values as text)
+const chartTable = (rows, head) => `<details class="chart-tbl"><summary>Show as a table</summary><table class="otable"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+  <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></details>`;
+// Vertical bars (e.g. expiries by month)
+function chartBars(data, { unit = '' } = {}) {
+  const W = 520, H = 190, pad = { l: 8, r: 8, t: 20, b: 28 }, max = Math.max(1, ...data.map((d) => d.value));
+  const bw = (W - pad.l - pad.r) / data.length, inner = Math.max(6, Math.min(30, bw - 8));
+  const y = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / max);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bar chart">
+    <line class="ax" x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}"/>
+    ${data.map((d, i) => { const x = pad.l + i * bw + (bw - inner) / 2, top = y(d.value), h = H - pad.b - top;
+      return `<g class="mk"><rect class="hit" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${H - pad.t - pad.b}"/>
+        ${d.value ? `<path class="bar" d="M${x},${H - pad.b} V${top + 4} q0,-4 4,-4 h${inner - 8} q4,0 4,4 V${H - pad.b} Z"/>` : ''}
+        ${d.value ? `<text class="val" x="${x + inner / 2}" y="${top - 6}" text-anchor="middle">${d.value}</text>` : ''}
+        <text class="lbl" x="${x + inner / 2}" y="${H - 10}" text-anchor="middle">${esc(d.label)}</text>
+        <title>${esc(d.long || d.label)}: ${d.value}${unit}</title></g>`; }).join('')}</svg>`;
+}
+// Horizontal bars of a percentage (e.g. compliance by role)
+function chartPct(data) {
+  if (!data.length) return '<p class="muted small">Shows once people have roles.</p>';
+  return `<div class="hbars">${data.map((d) => `<div class="hbar" title="${esc(d.label)}: ${d.pct}% compliant (${d.ok} of ${d.n})">
+    <div class="hbar-top"><span class="hbar-l">${esc(d.label)}</span><b>${d.pct}%</b></div>
+    <div class="hbar-track"><i style="width:${Math.max(d.pct, 1.5)}%"></i></div><small>${d.ok} of ${d.n} ${d.n === 1 ? 'person' : 'people'}</small></div>`).join('')}</div>`;
+}
+// A line over time (compliance %)
+function chartLine(points) {
+  const W = 520, H = 190, pad = { l: 34, r: 14, t: 16, b: 26 };
+  const n = points.length, x = (i) => pad.l + (W - pad.l - pad.r) * (n === 1 ? 0.5 : i / (n - 1)), y = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / 100);
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.pct).toFixed(1)}`).join(' ');
+  const area = `${path} L${x(n - 1).toFixed(1)},${H - pad.b} L${x(0).toFixed(1)},${H - pad.b} Z`;
+  const last = points[n - 1], fmtD = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Compliance over time">
+    ${[0, 50, 100].map((v) => `<line class="grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`).join('')}
+    <path class="area" d="${area}"/><path class="line" d="${path}"/>
+    ${points.map((p, i) => `<g class="mk"><rect class="hit" x="${x(i) - 8}" y="${pad.t}" width="16" height="${H - pad.t - pad.b}"/><circle class="dot" cx="${x(i)}" cy="${y(p.pct)}" r="${i === n - 1 ? 5 : 3}"/><title>${fmtD(p.day)}: ${p.pct}% compliant (${p.compliant} of ${p.members})</title></g>`).join('')}
+    <text class="lbl" x="${pad.l}" y="${H - 6}">${fmtD(points[0].day)}</text><text class="lbl" x="${W - pad.r}" y="${H - 6}" text-anchor="end">${fmtD(last.day)}</text>
+    <text class="val" x="${Math.min(x(n - 1), W - pad.r - 4)}" y="${y(last.pct) - 10}" text-anchor="end">${last.pct}%</text></svg>`;
+}
+function chartCards(members) {
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  // Expiries in the next 12 months (required qualifications), by month
+  const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(today.slice(0, 7) + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + i); return d.toISOString().slice(0, 7); });
+  const byMonth = Object.fromEntries(months.map((m) => [m, 0]));
+  for (const x of expiryItems(members)) if (x.days >= 0 && byMonth[x.expires.slice(0, 7)] !== undefined) byMonth[x.expires.slice(0, 7)]++;
+  const mWord = (m, style) => new Date(m + '-01T00:00:00Z').toLocaleDateString('en-AU', { month: style, year: style === 'long' ? 'numeric' : undefined, timeZone: 'UTC' });
+  const exp = months.map((m) => ({ label: mWord(m, 'short').slice(0, 3), long: mWord(m, 'long'), value: byMonth[m] }));
+  // Compliance by role and by location (people holding each)
+  const tally = (keyOf) => { const t = new Map();
+    for (const m of members.filter((x) => x.status === 'active')) for (const r of (m.roles || []).filter((x) => !x.ended && x.status !== 'starting')) {
+      const k = keyOf(r); if (!k) continue; const v = t.get(k) || { label: k, n: 0, ok: 0 }; v.n++; if (['cleared', 'cleared_due_soon'].includes(r.status)) v.ok++; t.set(k, v); }
+    return [...t.values()].map((v) => ({ ...v, pct: Math.round((v.ok / v.n) * 100) })).sort((a, b) => a.pct - b.pct || b.n - a.n).slice(0, 8); };
+  const roles = tally((r) => r.positionName), places = tally((r) => (r.place || '').split(' › ')[0] || null);
+  const total = exp.reduce((a, b) => a + b.value, 0);
+  return `<section class="glass panel chart-card" id="histcard"><div class="chart-h"><b>Compliance over time</b><small>The last 12 weeks</small></div><div id="histbody"><div class="skel-block" style="height:150px"></div></div></section>
+    <section class="glass panel chart-card"><div class="chart-h"><b>Expiring in the next 12 months</b><small>${total} required qualification${total === 1 ? '' : 's'}</small></div>
+      ${total ? chartBars(exp) : '<p class="muted small">Nothing required expires in the next 12 months.</p>'}${chartTable(exp.map((d) => [d.long, d.value]), ['Month', 'Expiring'])}</section>
+    <section class="glass panel chart-card"><div class="chart-h"><b>Compliance by role</b><small>Lowest first</small></div>${chartPct(roles)}${roles.length ? chartTable(roles.map((d) => [d.label, `${d.pct}%`, `${d.ok} of ${d.n}`]), ['Role', 'Compliant', 'People']) : ''}</section>
+    ${places.length > 1 ? `<section class="glass panel chart-card"><div class="chart-h"><b>Compliance by location</b><small>Lowest first</small></div>${chartPct(places)}${chartTable(places.map((d) => [d.label, `${d.pct}%`, `${d.ok} of ${d.n}`]), ['Location', 'Compliant', 'Roles held'])}</section>` : ''}`;
+}
+async function drawComplianceHistory() {
+  const box = document.getElementById('histbody');
+  if (!box) return;
+  try {
+    const h = (await (await api(`/org/${encodeURIComponent(orgId)}/compliance-history`)).json()).filter((p) => p.pct !== null);
+    box.innerHTML = h.length >= 2 ? chartLine(h) + chartTable(h.map((p) => [p.day.split('-').reverse().join('/'), `${p.pct}%`, `${p.compliant} of ${p.members}`]), ['Day', 'Compliant', 'People'])
+      : `<div class="chart-empty"><b>${h.length ? h[0].pct + '%' : '—'}</b><p class="muted small">${h.length ? 'compliant today. ' : ''}This chart builds up day by day from now, each time your portal is opened.</p></div>`;
+  } catch { box.innerHTML = '<p class="muted small">Couldn’t load the history.</p>'; }
 }
 
 // Recent reports: what was produced, by whom, when
@@ -2574,6 +2633,8 @@ function drawReports() {
         <div id="auditout"></div>
         ${isOrgAdmin() ? `<label class="toggle rep-toggle"><input type="checkbox" id="monthly"> Email me this report on the 1st of each month</label><div class="small muted" id="monthlynote"></div>` : ''}</div>
     </section>`; })()}
+    <h2 class="sect">At a glance</h2>
+    <div class="chart-grid" id="charts">${chartCards(cache.members || [])}</div>
     <div class="rep-grid">
       <a class="glass panel rep-card" href="#pack" id="topack"><span class="rep-ic">${svg('pack', 22, 2)}</span><div><h3>Evidence pack</h3><p>A summary plus copies of the certificates, for chosen people and qualifications. Great for Blue Card audits.</p><span class="rep-go">Build a pack ›</span></div></a>
       <a class="glass panel rep-card" href="#/expiring"><span class="rep-ic">${svg('cal', 22, 2)}</span><div><h3>Expiry outlook</h3><p>What expires in the next 30, 60 or 90 days, and who it affects. Download it as a spreadsheet below.</p><span class="rep-go">Open ›</span></div></a>
@@ -2639,6 +2700,7 @@ function drawReports() {
       Former members’ records are kept for 7 years after they leave.</p>`;
   drawPeople(); bind(); summary();
   document.getElementById('auditgo').onclick = auditReport;
+  drawComplianceHistory();
   document.getElementById('exportall')?.addEventListener('click', (e) => exportAll(e.currentTarget, false));
   document.getElementById('auditcsv').onclick = (e) => downloadSheet('members', { btn: e.currentTarget, out: document.getElementById('auditout') });
   if (canSheets()) {

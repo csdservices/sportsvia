@@ -181,7 +181,7 @@ async function allChecksFor(db, personId, day = todayBrisbane(), now = brisbaneN
   return mine.map((e) => {
     const d = done.find((x) => x.equipment_id === e.id && x.period === periodKey(e.frequency, day));
     const org = mems.find((m) => m.org_id === e.org_id);
-    return { id: e.id, kind: e.kind || 'equipment', orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null, accessNote: e.access_note || null,
+    return { id: e.id, kind: e.kind || 'equipment', flow: e.flow || 'list', orgId: e.org_id, orgName: org.org_name, name: e.name, place: e.unit_id ? unitPath(unitsBy[e.org_id], e.unit_id) : null, location: e.location || null, accessNote: e.access_note || null,
       frequency: e.frequency, dueTime: e.frequency === 'daily' ? e.due_time : null, due: checkDay(e, day) ? dueLabel(e.frequency, e.due_time) : 'Not needed today', overdue: isOverdue(e, d, now), dayOff: !checkDay(e, day),
       questionCount: (parseJSON(e.questions, []) || []).length, photoUrl: photoUrlMe(e), outOfService: outOfService(e),
       done: d ? { at: d.submitted_at, by: d.person_id === personId ? 'You' : personName(d), flags: d.flags } : null,
@@ -322,7 +322,7 @@ export async function orgInspectionsApi(ctx) {
       const openFlag = mine.find((i) => i.equipment_id === e.id && i.flags > 0 && !i.resolved_at);
       const existedLastPeriod = e.frequency === 'daily' ? brisbaneDay(e.created_at) <= prevKey : brisbaneDay(e.created_at) < periodStart(e.frequency, day);
       const status = e.out_of_service_at ? 'out' : openFlag ? 'problem' : isOverdue(e, cur, now) ? 'overdue' : cur ? 'done' : existedLastPeriod && !prev ? 'missed' : dayOff ? 'off' : 'due';
-      return { id: e.id, kind: e.kind || 'equipment', name: e.name, unitId: e.unit_id, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, accessNote: e.access_note || null, frequency: e.frequency,
+      return { id: e.id, kind: e.kind || 'equipment', flow: e.flow || 'list', name: e.name, unitId: e.unit_id, place: e.unit_id ? unitPath(units, e.unit_id) : null, location: e.location, accessNote: e.access_note || null, frequency: e.frequency,
         frequencyWord: freqWord(e), days: e.frequency === 'daily' && e.days ? [...e.days].map(Number) : null, dueTime: e.due_time, due: dueLabel(e.frequency, e.due_time), questions: parseJSON(e.questions, []) || [],
         positions: parseJSON(e.assign_positions, []) || [], people: parseJSON(e.assign_people, []) || [], photoUrl: photoUrlOrg(orgId, e), status, checked: !!cur,
         outOfService: outOfService(e), hasQr: !!e.qr_token,
@@ -357,16 +357,17 @@ export async function orgInspectionsApi(ctx) {
       days = set.length === 7 ? null : set.join('');
     }
     const kind = b.kind === 'checklist' ? 'checklist' : 'equipment';
+    const flow = kind === 'checklist' && b.flow === 'steps' ? 'steps' : 'list';
     if (b.id) {
       const e = await getEq(b.id);
-      await run(db, `UPDATE equipment SET name = ?, unit_id = ?, location = ?, access_note = ?, frequency = ?, due_time = ?, days = ?, questions = ?, assign_positions = ?, assign_people = ?, updated_at = datetime('now') WHERE id = ?`,
-        name, unitId, location, accessNote, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), e.id);
+      await run(db, `UPDATE equipment SET name = ?, unit_id = ?, location = ?, access_note = ?, frequency = ?, due_time = ?, days = ?, questions = ?, assign_positions = ?, assign_people = ?, flow = ?, updated_at = datetime('now') WHERE id = ?`,
+        name, unitId, location, accessNote, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), flow, e.id);
       await audit(db, person.id, 'equipment_updated', 'equipment', e.id, { orgId, name });
       return json({ id: e.id });
     }
     const id = newId();
-    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, access_note, frequency, due_time, days, questions, assign_positions, assign_people, created_by, qr_token, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, orgId, unitId, name, location, accessNote, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12), kind);
+    await run(db, 'INSERT INTO equipment (id, org_id, unit_id, name, location, access_note, frequency, due_time, days, questions, assign_positions, assign_people, created_by, qr_token, kind, flow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, orgId, unitId, name, location, accessNote, b.frequency, dueTime, days, JSON.stringify(questions), JSON.stringify(positions), JSON.stringify(people), person.id, randomToken(12), kind, flow);
     await audit(db, person.id, kind === 'checklist' ? 'checklist_added' : 'equipment_added', 'equipment', id, { orgId, name });
     return json({ id }, 201);
   }

@@ -344,6 +344,22 @@ async function render() {
 
 // ------------------------------------------------------------ verification queue
 let qfilter = 'all';
+// Focus: hide the list so the document gets the room (remembered on this computer)
+let qfocus = (() => { try { return localStorage.getItem('cc-qfocus') === '1'; } catch { return false; } })();
+const QKEYS = [['J or N', 'Next submission'], ['K', 'Previous submission'], ['V or A', 'Verify'], ['P', 'Provisional (when allowed)'], ['R', 'Not accepted (write the note first, or press R to jump to it)'],
+  ['1 – 6', 'Add a standard reply'], ['O', 'Open the document larger'], ['F', 'Focus: hide or show the list'], ['U or Z', 'Undo the last decision'], ['?', 'Show these shortcuts']];
+function queueShortcuts() {
+  if (document.querySelector('.drawer-back')) return;
+  const w = document.createElement('div');
+  w.className = 'drawer-back center-box';
+  w.innerHTML = `<div class="glass confirm"><h2 style="margin-top:0">Keyboard shortcuts</h2><table class="keys-table">${QKEYS.map(([k, t]) => `<tr><td>${k.split(' ').map((x) => (/^(or|–)$/.test(x) ? x : `<kbd>${esc(x)}</kbd>`)).join(' ')}</td><td>${esc(t)}</td></tr>`).join('')}</table>
+    <div class="row-btns"><button class="btn" data-x>Done</button></div></div>`;
+  document.body.appendChild(w);
+  const close = () => { w.remove(); document.removeEventListener('keydown', esc2); };
+  const esc2 = (e) => { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); close(); } };
+  w.onclick = (e) => { if (e.target === w || e.target.closest('[data-x]')) close(); };
+  document.addEventListener('keydown', esc2);
+}
 const isBlueCard = (r) => r.wwcc_state === 'QLD';
 const differs = (r) => (r.autoRead?.flags?.length || 0) + (r.autoRead?.differences?.length || 0) > 0;
 const isUrgent = (r) => (r.urgentFor || []).length > 0;
@@ -359,9 +375,9 @@ function drawQueue(openId) {
   main().innerHTML = `
     <div class="page-head"><h1>Verification queue</h1>
       <span class="muted small">${q.length ? `${q.length} waiting · oldest ${ago(q.reduce((a, r) => (r.created_at < a ? r.created_at : a), oldest.created_at))}` : 'Nothing waiting'}</span>
-      <span class="grow"></span><span class="small muted keys-hint">Keys: <kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>V</kbd> verify · <kbd>U</kbd> undo</span></div>
+      <span class="grow"></span><button type="button" class="btn ghost sm keys-btn" id="qkeys"><kbd>?</kbd> Shortcuts</button><button type="button" class="btn ghost sm" id="qfocus">${qfocus ? 'Show list' : 'Focus'} <kbd>F</kbd></button></div>
     ${q.length ? `<div class="qfilters" role="tablist">${FILTERS.map(([id, label, fn]) => { const n = q.filter(fn).length; return `<button class="qf ${qfilter === id ? 'on' : ''}" data-f="${id}" ${!n && id !== 'all' ? 'disabled' : ''}>${label} <span>${n}</span></button>`; }).join('')}</div>` : ''}
-    <div class="qsplit ${current ? 'has-open' : ''}">
+    <div class="qsplit ${current ? 'has-open' : ''} ${qfocus && current ? 'focus' : ''}">
       <div class="qlist glass">${list.map((r) => `<button class="qitem ${r.id === current ? 'on' : ''}" data-r="${esc(r.id)}">
           <div class="qi-top"><b>${esc(r.given_name)} ${esc(r.family_name)}</b><span class="meta">${ago(r.created_at)}</span></div>
           <div class="qi-q">${esc(r.qual_name)}</div>
@@ -370,6 +386,8 @@ function drawQueue(openId) {
       <div class="qreview" id="qreview">${current ? reviewHtml(q.find((r) => r.id === current)) : q.length ? '<div class="glass qpick muted">Choose a submission to review.</div>' : ''}</div>
     </div>`;
   for (const b of main().querySelectorAll('[data-f]')) b.onclick = () => { qfilter = b.dataset.f; drawQueue(); };
+  document.getElementById('qfocus').onclick = () => { qfocus = !qfocus; try { localStorage.setItem('cc-qfocus', qfocus ? '1' : ''); } catch {} drawQueue(current); };
+  document.getElementById('qkeys').onclick = queueShortcuts;
   for (const b of main().querySelectorAll('[data-r]')) b.onclick = () => openRecord(b.dataset.r);
   if (current) bindReview(q.find((r) => r.id === current));
 }
@@ -429,10 +447,10 @@ function reviewHtml(r) {
     </div>
     <div class="qdecide">
       <label class="field" style="margin:0">Note to ${esc(r.given_name)} <span class="hint">required if not accepted</span><textarea name="note" rows="2" maxlength="500"></textarea></label>
-      <div class="replies" role="group" aria-label="Standard replies">${REVIEW_REPLIES.map((t) => `<button type="button" class="reply" data-reply="${esc(t)}">${esc(t.split('.')[0])}</button>`).join('')}</div>
-      <div class="qbtns"><button class="btn danger" value="rejected">Not accepted</button>
-        ${r.allows_provisional ? '<button class="btn ghost" value="provisional" title="Accept provisionally">Provisional</button>' : ''}
-        <span class="grow"></span><button class="btn qverify" value="verified">${svg('ok', 16, 3)} Verify</button></div>
+      <div class="replies" role="group" aria-label="Standard replies">${REVIEW_REPLIES.map((t, k) => `<button type="button" class="reply" data-reply="${esc(t)}">${k < 6 ? `<kbd>${k + 1}</kbd> ` : ''}${esc(t.split('.')[0])}</button>`).join('')}</div>
+      <div class="qbtns"><button class="btn danger" value="rejected">Not accepted <kbd>R</kbd></button>
+        ${r.allows_provisional ? '<button class="btn ghost" value="provisional" title="Accept provisionally">Provisional <kbd>P</kbd></button>' : ''}
+        <span class="grow"></span><button class="btn qverify" value="verified">${svg('ok', 16, 3)} Verify <kbd>V</kbd></button></div>
       <div class="out"></div>
     </div>
   </form>`;
@@ -536,12 +554,20 @@ function keys(e) {
   if (e.target.closest('input, textarea, select') || document.querySelector('.drawer-back, .viewer')) return;
   const list = data.queue?.filter(FILTERS.find((x) => x[0] === qfilter)[2]) || [];
   const i = list.findIndex((x) => x.id === current);
-  if (e.key === 'j' || e.key === 'k') {
-    const n = list[e.key === 'j' ? Math.min(list.length - 1, i + 1) : Math.max(0, i - 1)];
+  const k = e.key.toLowerCase(), f = document.getElementById('qform');
+  if (e.key === '?') { e.preventDefault(); return queueShortcuts(); }
+  if (k === 'j' || k === 'n' || k === 'k') {
+    const n = list[k === 'k' ? Math.max(0, i - 1) : Math.min(list.length - 1, i + 1)];
     if (n) { openRecord(n.id); document.querySelector(`.qitem[data-r="${CSS.escape(n.id)}"]`)?.scrollIntoView({ block: 'nearest' }); }
   }
-  if (e.key === 'v' && current) { e.preventDefault(); decide(list[i], 'verified'); }
-  if (e.key === 'u' && pending) { e.preventDefault(); document.querySelector('.undo-toast button')?.click(); }
+  if (k === 'f') { e.preventDefault(); document.getElementById('qfocus')?.click(); }
+  if ((k === 'u' || k === 'z') && pending) { e.preventDefault(); document.querySelector('.undo-toast button')?.click(); }
+  if (!current || !f) return;
+  if (k === 'v' || k === 'a') { e.preventDefault(); f.querySelector('button[value="verified"]')?.click(); }
+  if (k === 'p') { e.preventDefault(); f.querySelector('button[value="provisional"]')?.click(); }
+  if (k === 'r') { e.preventDefault(); if (f.note.value.trim()) f.querySelector('button[value="rejected"]')?.click(); else { f.note.focus(); flash('Write a note for them, then press Not accepted', 'none'); } }
+  if (k === 'o') { e.preventDefault(); f.querySelector('.qdoc-main, .qt')?.click(); }
+  if (/^[1-6]$/.test(k)) { e.preventDefault(); f.querySelectorAll('[data-reply]')[Number(k) - 1]?.click(); }
 }
 
 // ------------------------------------------------------------ Blue Card notices
