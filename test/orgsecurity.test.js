@@ -44,7 +44,13 @@ test('locations with regions and codes; businesses and clubs at each', async () 
   const im = (await check.json()).impact;
   assert.equal(im.fromState, 'QLD'); assert.equal(im.toState, 'NSW'); assert.equal(im.moveTo, 'Wattle Grove'); assert.equal(im.people, 0);
   assert.equal((await get(`${base}/units`, owner)).units.find((u) => u.id === lts).parentId, nl, 'nothing changed yet');
-  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: wg, address: {}, confirm: true } })).status, 200);
+  // Confirming needs a verification code (emailed; shown on screen in dev and pilot)
+  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: wg, address: {}, confirm: true } })).status, 400);
+  const sent = await (await post(`${base}/units/${lts}/verify-code`, owner)).json();
+  assert.equal(sent.via, 'screen'); assert.match(sent.devCode, /^\d{6}$/);
+  const wrong = String((Number(sent.devCode) + 1) % 1000000).padStart(6, '0');
+  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: wg, address: {}, confirm: true, code: wrong } })).status, 400);
+  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: wg, address: {}, confirm: true, code: sent.devCode } })).status, 200);
   // Renaming needs no confirmation, and every change is in the history
   assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { name: 'Swim School' } })).status, 200);
   const h = await get(`${base}/units/${lts}/history`, owner);
@@ -52,7 +58,7 @@ test('locations with regions and codes; businesses and clubs at each', async () 
   assert.equal(h.history[0].detail.from, 'Learn to Swim'); assert.equal(h.history[1].detail.to, 'Wattle Grove');
   const moved = (await get(`${base}/units`, owner)).units.find((u) => u.id === lts);
   assert.equal(moved.parentId, wg); assert.equal(moved.state, 'NSW');
-  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: lts, confirm: true } })).status, 400);
+  assert.equal((await call(`${base}/units/${lts}`, { cookie: owner, method: 'PUT', json: { parentId: lts, confirm: true, code: '000000' } })).status, 400);
   assert.equal((await post(`${base}/code`, owner, { code: 'LLG' })).status, 200);
   assert.equal((await get(`${base}/units`, owner)).orgCode, 'LLG');
   assert.match((await (await post(`${base}/units`, owner, { kind: 'site', name: 'Inside', parentId: lts })).json()).error, /location can’t go inside a business/);

@@ -6,6 +6,7 @@ organisation app's menu, and on the Digital ID scan page. It is set in
 
 ## 0.57.0 — 2026-12-12
 - **Safety checks for structure changes.** Who can change what (checked on the server): organisation admins can edit or archive anything; location admins only the businesses and clubs at their location; business and club admins can't change the structure. Before a move or an address change that changes the state, the portal shows what it affects (people with roles there, a state change and its different checks, equipment, parts inside it) and asks to confirm (`409 needsConfirm` + `impact`, then `confirm: true`).
+- **Verification code for big changes**: confirming a move or state change needs a 6-digit code: from the person's authenticator app if they use two-step, otherwise emailed (valid 10 minutes, 5 tries; shown on screen in dev and pilot, like sign-in links). Migration 0046 `change_codes`; `POST /units/:id/verify-code`.
 - **Change history** for every location, business and club (••• → Change history): who added, edited, renamed, moved, archived or restored it, with current people and equipment (`GET /units/:id/history`).
 
 ## 0.56.0 — 2026-12-12

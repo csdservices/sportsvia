@@ -1109,3 +1109,9 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .hist-list li { padding: 10px 0; border-top: 1px solid rgba(var(--tint), .08); font-size: 14px; }
 .hist-list li:first-child { border-top: 0; }
 .uf-two > * { min-width: 0; } .uf-two input { width: 100%; box-sizing: border-box; }
+.vc-box { max-width: 460px; }
+.vc-code { margin-top: 14px; padding: 14px; border-radius: 16px; background: rgba(var(--tint), .05); border: 1px solid rgba(var(--tint), .1); text-align: left; }
+.vc-h { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 14px; }
+.vc-code p { margin: 6px 0 10px; }
+.vc-in { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 24px; letter-spacing: .35em; text-align: center; padding: 10px; border-radius: 12px; }
+.vc-dev { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .15em; color: var(--text); }

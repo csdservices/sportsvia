@@ -3267,11 +3267,46 @@ async function saveUnit(u, body) {
       im.people ? `<li><b>${im.people} ${im.people === 1 ? 'person has a role' : 'people have roles'}</b> here. ${im.moveTo ? 'Their roles move with it, and who their admins are may change.' : 'Their roles stay where they are.'}</li>` : '',
       im.equipment ? `<li><b>${im.equipment} piece${im.equipment === 1 ? '' : 's'} of equipment</b> ${im.equipment === 1 ? 'is' : 'are'} here and move${im.equipment === 1 ? 's' : ''} with it.</li>` : '',
     ].filter(Boolean).join('');
-    const ok = await confirmBox(`Change ${u.name}?`, `<ul class="impact-list">${lines}</ul><p class="small muted" style="margin:8px 0 0">The change is recorded in its history.</p>`, 'Yes, make the change', true, { html: true });
-    if (!ok) return false;
-    await api(url, { method: 'PUT', body: JSON.stringify({ ...body, confirm: true }) });
-    return true;
+    return verifyChange(u, url, body, lines, err.data.verify);
   }
+}
+// Big changes: show what they affect, then ask for a verification code (authenticator app, or emailed)
+function verifyChange(u, url, body, lines, via) {
+  return new Promise((resolve) => {
+    const w = document.createElement('div');
+    w.className = 'drawer-back center-box';
+    w.innerHTML = `<div class="glass confirm vc-box"><h2>Change ${esc(u.name)}?</h2><div class="muted confirm-body"><ul class="impact-list">${lines}</ul></div>
+      <div class="vc-code"><div class="vc-h">${svg('lock', 16, 2.4)} Verification code</div>
+        <p class="small muted" id="vcwhy">${via === 'app' ? 'Enter the 6-digit code from your authenticator app.' : 'Sending a code to your email…'}</p>
+        <input class="vc-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Verification code">
+        ${via === 'app' ? '' : '<button type="button" class="link small" id="vcresend" hidden>Send a new code</button>'}
+        <div id="vcout"></div></div>
+      <p class="small muted" style="margin:6px 0 0">The change is recorded in its history.</p>
+      <div class="row-btns"><button class="btn ghost" data-r="0">Cancel</button><button class="btn danger" data-r="1">Make the change</button></div></div>`;
+    document.body.appendChild(w);
+    const inp = w.querySelector('.vc-in'), out = w.querySelector('#vcout'), why = w.querySelector('#vcwhy');
+    const send = async () => {
+      try {
+        const r = await (await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(u.id)}/verify-code`, { method: 'POST', body: '{}' })).json();
+        why.innerHTML = r.via === 'app' ? 'Enter the 6-digit code from your authenticator app.'
+          : r.via === 'screen' ? `SportsVIA is in its pilot, so your code is shown here instead of emailed: <b class="vc-dev">${esc(r.devCode)}</b>. It works for 10 minutes.`
+          : `We’ve emailed a 6-digit code to ${esc(r.email)}. It works for 10 minutes.`;
+        w.querySelector('#vcresend')?.removeAttribute('hidden');
+      } catch (e) { why.textContent = e.message; }
+    };
+    if (via !== 'app') send();
+    w.querySelector('#vcresend')?.addEventListener('click', send);
+    setTimeout(() => inp.focus(), 50);
+    const done = (v) => { w.remove(); resolve(v); };
+    w.querySelector('[data-r="0"]').onclick = () => done(false);
+    const go = async () => {
+      const btn = w.querySelector('[data-r="1"]'); btn.disabled = true; out.innerHTML = '';
+      try { await api(url, { method: 'PUT', body: JSON.stringify({ ...body, confirm: true, code: inp.value }) }); done(true); }
+      catch (e) { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; inp.select(); btn.disabled = false; }
+    };
+    w.querySelector('[data-r="1"]').onclick = go;
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  });
 }
 // The history of changes to a location, business or club
 async function unitHistory(u) {
