@@ -1113,5 +1113,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .vc-code { margin-top: 14px; padding: 14px; border-radius: 16px; background: rgba(var(--tint), .05); border: 1px solid rgba(var(--tint), .1); text-align: left; }
 .vc-h { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 14px; }
 .vc-code p { margin: 6px 0 10px; }
-.vc-in { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 24px; letter-spacing: .35em; text-align: center; padding: 10px; border-radius: 12px; }
+.vc-in { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 22px; letter-spacing: .2em; text-align: center; padding: 10px; border-radius: 12px; }
 .vc-dev { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .15em; color: var(--text); }
+.vc-word { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; color: #ff8a80; } .vc-code .vc-h { margin-bottom: 8px; display: block; }

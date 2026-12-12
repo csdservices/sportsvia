@@ -1707,36 +1707,6 @@ async function orgApi(request, env, person, orgId, p) {
     const equipment = (await first(db, `SELECT count(*) AS n FROM equipment WHERE unit_id IN (${q}) AND archived_at IS NULL`, ...ids)).n;
     return { people, equipment, inside: ids.length - 1 };
   };
-  // Verification codes for big structure changes
-  const checkChangeCode = async (unitId, code) => {
-    code = String(code || '').replace(/\s+/g, '');
-    if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'Enter the 6-digit verification code', { needsCode: true });
-    await limit(db, `chg:${person.id}`, 8, 15, 'Too many tries. Wait 15 minutes and try again.');
-    if (person.totp_enabled_at) {
-      if (await checkTotp(await openSecret(env, person.totp_secret), code)) return;
-      throw new HttpError(400, 'That code didn’t work. Use the newest code in your authenticator app.', { needsCode: true });
-    }
-    const row = await first(db, "SELECT * FROM change_codes WHERE person_id = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 1", person.id, `unit:${unitId}`, new Date().toISOString());
-    if (!row || row.tries >= 5) throw new HttpError(400, 'That code has expired. Send a new one.', { needsCode: true });
-    if (row.code_hash !== await sha256(`${row.id}:${code}`)) {
-      await run(db, 'UPDATE change_codes SET tries = tries + 1 WHERE id = ?', row.id);
-      throw new HttpError(400, 'That code didn’t work. Check the email and try again.', { needsCode: true });
-    }
-    await run(db, "UPDATE change_codes SET used_at = datetime('now') WHERE id = ?", row.id);
-  };
-  if ((match = p.match(/^\/units\/([^/]+)\/verify-code$/)) && m === 'POST') {
-    needManage();
-    const u = units.find((x) => x.id === match[1]);
-    if (!u || !unitInScope(scope, u.id)) throw new HttpError(404, 'Not found');
-    if (person.totp_enabled_at) return json({ ok: true, via: 'app' });
-    await limit(db, `chgsend:${person.id}`, 5, 15, 'Too many codes sent. Wait 15 minutes and try again.');
-    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0'), id = newId();
-    await run(db, 'INSERT INTO change_codes (id, person_id, purpose, code_hash, expires_at) VALUES (?, ?, ?, ?, ?)', id, person.id, `unit:${u.id}`, await sha256(`${id}:${code}`), new Date(Date.now() + 10 * 60e3).toISOString());
-    if (env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot') return json({ ok: true, via: 'screen', devCode: code });
-    const { html, text } = emailLayout(env, { heading: `Your verification code: ${code}`, intro: `Someone (hopefully you) is changing ${u.name} in ${org.name}’s structure on SportsVIA. Enter this code to confirm. It works for 10 minutes. If this wasn’t you, ignore this email and tell your organisation’s admins.` });
-    await sendEmails(env, [{ to: person.email, personId: person.id, orgId, kind: 'change_code', subject: `${code} is your SportsVIA verification code`, html, text }]);
-    return json({ ok: true, via: 'email', email: person.email.replace(/^(.).*(@.*)$/, '$1•••$2') });
-  }
   if ((match = p.match(/^\/units\/([^/]+)\/history$/)) && m === 'GET') {
     const u = units.find((x) => x.id === match[1]);
     if (!u || !unitInScope(scope, u.id)) throw new HttpError(404, 'Not found');
@@ -1760,15 +1730,14 @@ async function orgApi(request, env, person, orgId, p) {
       const parentState = newParentId ? units.find((x) => x.id === newParentId)?.effective_state : org.address_state;
       const ownState = addr ? addr.state : u.address_state;
       const toState = ownState || parentState || null, fromState = u.effective_state || null;
-      if ((isMove || toState !== fromState) && !body.confirm) {
+      // Big changes are confirmed by typing CONFIRM
+      if ((isMove || toState !== fromState) && String(body.confirm || '').trim() !== 'CONFIRM') {
         const impact = await impactOf(u);
         if (impact.people || impact.equipment || toState !== fromState) {
           const to = isMove ? (newParentId ? unitPath(units, newParentId) : 'across the organisation') : null;
-          throw new HttpError(409, 'Check what this changes before saving', { needsConfirm: true, verify: person.totp_enabled_at ? 'app' : 'email', impact: { ...impact, fromState, toState, moveTo: to, from: u.parent_id ? unitPath(units, u.parent_id) : 'across the organisation' } });
+          throw new HttpError(409, body.confirm ? 'Type CONFIRM to make this change' : 'Check what this changes before saving', { needsConfirm: true, impact: { ...impact, fromState, toState, moveTo: to, from: u.parent_id ? unitPath(units, u.parent_id) : 'across the organisation' } });
         }
       }
-      // A confirmed big change needs a verification code: from their authenticator app, or emailed to them
-      if ((isMove || toState !== fromState) && body.confirm) await checkChangeCode(u.id, body.code);
     }
     if (addr) await run(db, 'UPDATE org_units SET name = ?, address_street = ?, address_suburb = ?, address_state = ?, address_postcode = ? WHERE id = ?', name, addr.street, addr.suburb, addr.state, addr.postcode, u.id);
     else await run(db, 'UPDATE org_units SET name = ? WHERE id = ?', name, u.id);
