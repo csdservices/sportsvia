@@ -21,7 +21,7 @@ import { zip } from './zip.js';
 import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runInspectionTimers } from './inspections.js';
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
-import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, FEATURES, planById } from './plans.js';
+import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
 import { siteApi, adminEnquiries } from './site.js';
 import { adminLicenceApi, subscriptionInfo } from './licences.js';
@@ -306,7 +306,7 @@ async function api(request, env, url) {
     const out = [];
     for (const o of rows) {
       const scopeName = o.unit_id ? unitPath(await loadUnits(db, o.id), o.unit_id) : null;
-      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o), account: publicAccount(o), setupDone: !!o.setup_done_at, features: featuresOf(o), featurePlan: featurePlan(o) });
+      out.push({ id: o.id, name: o.name, role: o.role, unitId: o.unit_id || null, unitKind: o.unit_kind || null, scopeName, ...brand(o), account: publicAccount(o), setupDone: !!o.setup_done_at, features: featuresOf(o), featurePlan: featurePlan(o), featureNeeds: featureNeeds() });
     }
     return json(out);
   }
@@ -1262,7 +1262,7 @@ async function orgApi(request, env, person, orgId, p) {
   // Opening the portal: who and what it is (and, for support, a record that SportsVIA looked)
   if (p === '/support-info' && m === 'GET') {
     if (support) await audit(db, person.id, 'support_view_opened', 'organisation', orgId, {});
-    return json({ id: org.id, name: org.name, role: link.role, unitId: link.unit_id || null, scopeName: link.unit_id ? unitPath(await loadUnits(db, orgId), link.unit_id) : null, support, features: featuresOf(org), featurePlan: featurePlan(org), ...brand(org), account: publicAccount(org) });
+    return json({ id: org.id, name: org.name, role: link.role, unitId: link.unit_id || null, scopeName: link.unit_id ? unitPath(await loadUnits(db, orgId), link.unit_id) : null, support, features: featuresOf(org), featurePlan: featurePlan(org), featureNeeds: featureNeeds(), ...brand(org), account: publicAccount(org) });
   }
   const canManage = ['owner', 'admin'].includes(link.role);
   const needManage = () => { if (!canManage) throw new HttpError(403, 'Only admins can do this'); };

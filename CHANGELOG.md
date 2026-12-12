@@ -5,7 +5,7 @@ organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
 ## 0.61.0 — 2026-12-12
-- **Parts of the portal follow the plan.** Basic: no Inspections, Checklists, Documents or Training. Plus: adds Inspections, Checklists and Documents. Pro: adds Training. Locked pages leave the menus, the phone menus, search and Getting started; opening one directly shows what it does and which plan has it (with **See plans** for organisation admins).
+- **Parts of the portal follow the plan.** Basic: no Inspections, Checklists, Documents or Training. Plus: adds Inspections, Checklists and Documents. Pro: adds Training. Locked parts stay in the menus with a small lock tag (**Plus**, or **Soon** for Pro) so organisations can see they exist. Opening one shows what it does and an **Upgrade to Plus** button (owners go straight to choosing the plan); Pro parts show **Coming soon**. They're left out of Getting started.
 - Locked on the server too (403 with the plan needed), and staff no longer see checks or documents from an organisation whose plan doesn't include them.
 - Free trials get Plus. Organisations set up by SportsVIA with no plan (GSA, the demo, pilots) keep everything; setting a plan for one in the Control Centre applies the locks.
 - The Organisation view tag uses the organisation's colour in dark mode too.

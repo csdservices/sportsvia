@@ -55,6 +55,8 @@ export function featuresOf(org) {
   const have = RANK[featurePlan(org)];
   return Object.fromEntries(Object.entries(FEATURES).map(([k, f]) => [k, have >= RANK[f.plan]]));
 }
+// For the portal: which plan each locked part needs, and whether it can be bought yet
+export const featureNeeds = () => Object.fromEntries(Object.entries(FEATURES).map(([k, f]) => { const pl = planById(f.plan); return [k, { plan: pl.id, planName: pl.name, available: !!pl.available }]; }));
 // Which of these organisations have a feature (for the staff side, across organisations)
 export async function orgsWith(db, orgIds, feature) {
   const ids = [...new Set(orgIds)];
