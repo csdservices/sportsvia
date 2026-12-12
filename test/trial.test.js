@@ -91,19 +91,17 @@ test('the trial covers up to 20 people, linked or invited', async () => {
 });
 
 test('features follow the plan: trials get Plus, SportsVIA-set-up organisations get everything', async () => {
-  assert.deepEqual(featuresOf({ account_status: 'trial' }), { equipment: true, documents: true, training: false });
-  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'basic' }), { equipment: false, documents: false, training: false });
-  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'plus' }), { equipment: true, documents: true, training: false });
-  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'pro' }), { equipment: true, documents: true, training: true });
-  assert.deepEqual(featuresOf({ account_status: null, plan: null }), { equipment: true, documents: true, training: true });
-  // In a trial: equipment and documents open, training locked
+  assert.deepEqual(featuresOf({ account_status: 'trial' }), { equipment: true, documents: true });
+  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'basic' }), { equipment: false, documents: false });
+  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'plus' }), { equipment: true, documents: true });
+  assert.deepEqual(featuresOf({ account_status: 'active', plan: 'pro' }), { equipment: true, documents: true });
+  assert.deepEqual(featuresOf({ account_status: null, plan: null }), { equipment: true, documents: true });
+  // In a trial: equipment and documents open; in-house training is in every plan
   assert.equal((await call(`/api/org/${orgId}/equipment`, { cookie: owner })).status, 200);
   assert.equal((await call(`/api/org/${orgId}/documents`, { cookie: owner })).status, 200);
-  const t = await call(`/api/org/${orgId}/training`, { cookie: owner });
-  assert.equal(t.status, 403);
-  assert.equal((await t.json()).needsPlan, 'pro');
+  assert.equal((await call(`/api/org/${orgId}/training`, { cookie: owner })).status, 200);
   const mine = (await get('/api/my-organisations', owner)).find((o) => o.id === orgId);
-  assert.deepEqual(mine.features, { equipment: true, documents: true, training: false });
+  assert.deepEqual(mine.features, { equipment: true, documents: true });
 });
 
 test('choosing Basic ends the trial and lifts the cap; coming-soon plans can’t be chosen', async () => {

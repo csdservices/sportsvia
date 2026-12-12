@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.62.0 — 2026-12-12
+- **In-house training is in every plan again.** Organisations record their own inductions and training on any plan. Pro now lists *a training platform for your people* (not built yet), and Basic lists *Record your own in-house training*.
+- **Bigger rows** on the phone Settings and Compliance menus: larger icons, bigger titles and more room to tap. Their icons use the organisation's colour.
+
 ## 0.61.1 — 2026-12-12
 - **Four more branding colours:** Yellow, Orange, Pink and Light grey. Text in that colour is darkened (light mode) or lightened (dark mode) automatically so it stays readable; compliance colours stay green, amber and red.
 

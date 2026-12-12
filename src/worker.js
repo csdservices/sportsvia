@@ -1277,7 +1277,6 @@ async function orgApi(request, env, person, orgId, p) {
   const lockFor = (f) => { if (!feats[f]) { const need = planById(FEATURES[f].plan); throw new HttpError(403, `${FEATURES[f].name} ${FEATURES[f].name.includes(',') || FEATURES[f].name.endsWith('s') ? 'are' : 'is'} part of the ${need.name} plan`, { needsPlan: need.id, feature: f }); } };
   if (/^\/(equipment|inspections)(\/|$)/.test(p)) lockFor('equipment');
   if (/^\/documents(\/|$)/.test(p)) lockFor('documents');
-  if (/^\/(training|training-records)(\/|$)/.test(p)) lockFor('training');
   // Site inspections: equipment, checklists and inspections
   { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope, scopeUnitId: link.unit_id || null }); if (r) return r; }
   // Working with Children Check state steps and the exemptions register

@@ -22,13 +22,13 @@ export const READ_ONLY_DAYS = 30;
 export const PLANS = [
   { id: 'basic', name: 'Basic', available: true, monthly: 2.0, annual: 1.67, minimumMonthly: 20,
     tagline: 'Qualifications and compliance',
-    features: ['Roles with required qualifications', 'Every certificate checked by SportsVIA', 'Approvals, reminders and expiry tracking', 'QLD Blue Card register', 'Compliance reports (PDF and spreadsheet)', 'Digital ID and Role check', 'Sites, sports and clubs with their own admins'] },
+    features: ['Roles with required qualifications', 'Every certificate checked by SportsVIA', 'Approvals, reminders and expiry tracking', 'QLD Blue Card register', 'Compliance reports (PDF and spreadsheet)', 'Digital ID and Role check', 'Record your own in-house training', 'Sites, sports and clubs with their own admins'] },
   { id: 'plus', name: 'Plus', available: true, monthly: 3.0, annual: 2.5, minimumMonthly: 30,
     tagline: 'Adds equipment, checklists and documents',
     features: ['Everything in Basic', 'Equipment registers and inspections (QR codes)', 'Checklists', 'Document uploads, with who’s read them'] },
   { id: 'pro', name: 'Pro', available: false, monthly: 4.0, annual: 3.33, minimumMonthly: 40,
-    tagline: 'Adds training, policies and deeper reporting',
-    features: ['Everything in Plus', 'Compliance training for your people', 'Best-practice policy templates', 'Advanced reporting and insights'] },
+    tagline: 'Adds a training platform, policies and deeper reporting',
+    features: ['Everything in Plus', 'A training platform for your people', 'Best-practice policy templates', 'Advanced reporting and insights'] },
   { id: 'enterprise', name: 'Enterprise', available: false, contact: true,
     tagline: 'For governing bodies and large groups',
     features: ['Everything in Pro', 'Roll out across affiliated clubs', 'Integrations and single sign-on', 'Dedicated support and invoicing'] },
@@ -39,7 +39,6 @@ export const planById = (id) => PLANS.find((p) => p.id === id) || null;
 export const FEATURES = {
   equipment: { plan: 'plus', name: 'Equipment, inspections and checklists' },
   documents: { plan: 'plus', name: 'Documents' },
-  training: { plan: 'pro', name: 'Training' },
 };
 const RANK = { basic: 1, plus: 2, pro: 3, enterprise: 4 };
 const TRIAL_PLAN = 'plus'; // a free trial gets the best plan on sale now

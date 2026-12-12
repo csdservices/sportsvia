@@ -125,10 +125,9 @@ function applyBrand(accent = currentOrg()?.accent) {
 }
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 // Parts of the portal that depend on the organisation's plan
-const PAGE_FEATURE = { inspections: 'equipment', checklists: 'equipment', documents: 'documents', training: 'training' };
+const PAGE_FEATURE = { inspections: 'equipment', checklists: 'equipment', documents: 'documents' };
 const FEATURE_INFO = { equipment: ['Plus', 'Equipment, inspections and checklists', 'Register equipment with QR stickers, run inspections and daily checklists, and see problems as staff find them.'],
-  documents: ['Plus', 'Documents', 'Share policies and documents with your staff and see who’s read them.'],
-  training: ['Pro', 'Training', 'Record inductions and training, and add them to your roles.'] };
+  documents: ['Plus', 'Documents', 'Share policies and documents with your staff and see who’s read them.'] };
 const hasFeature = (f) => { const fs = currentOrg()?.features; return !fs || fs[f] !== false; };
 const pageOn = (id) => !PAGE_FEATURE[id] || hasFeature(PAGE_FEATURE[id]);
 const needOf = (id) => { const f = PAGE_FEATURE[id]; return f && !hasFeature(f) ? (currentOrg()?.featureNeeds?.[f] || { planName: FEATURE_INFO[f]?.[0], available: true }) : null; };
@@ -222,7 +221,7 @@ function subtreeIds(id) {
   while (grew) { grew = false; for (const u of us) if (u.parentId && ids.has(u.parentId) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }
   return ids;
 }
-const LOCKED_EMPTY = { equipment: () => ({ equipment: [], problems: [] }), documents: () => ({ documents: [] }), training: () => [] };
+const LOCKED_EMPTY = { equipment: () => ({ equipment: [], problems: [] }), documents: () => ({ documents: [] }) };
 async function load(what) {
   if (LOCKED_EMPTY[what] && !hasFeature(what)) return (cache[what] ||= LOCKED_EMPTY[what]());
   if (!cache[what]) cache[what] = await (await api(`/org/${encodeURIComponent(orgId)}/${what}`)).json();
