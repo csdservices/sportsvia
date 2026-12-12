@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.66.1 — 2026-12-12
+- **Privacy Policy 1.1** (updated 12 December 2026): now covers profile photos (shown on the Digital ID scan), equipment inspections and checklists, the in-app QR scanner (camera used on the phone only, nothing kept), staff training records, support requests and screenshots, two-step sign-in secrets and recovery codes, notifications and emails, website enquiries and organisation billing contacts, the SportsVIA team's limited access and the read-only support view, location/business/club admins seeing only their part, logged and owner-notified contact-detail downloads, offline copies on the phone, the 7-year clean-up and the 30 days to download when an organisation leaves. Fixed: it wrongly said we don't collect date of birth. Help and support added as a way to contact us. Everyone is **not** asked to agree again (how information is shared hasn't changed).
+
 ## 0.66.0 — 2026-12-12
 - **Help and support.** Passport: Settings → *Help and support*. Organisation portal: Settings → *Support* (owners, admins and approvers; the whole organisation's requests in one list).
   - **Common fixes** first, for things people can sort themselves: Samsung Internet's High contrast mode turning text green, a QR code that won't load, no sign-in email, a lost authenticator phone, an out-of-date app. The list lives in `src/support.js` (TROUBLESHOOTING), so new fixes are one line each.
