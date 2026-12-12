@@ -261,9 +261,10 @@ async function render() {
     if (me.person.needsProfile) return viewWelcome();
     queueMicrotask(ensureDataNotice);
     watchInvitations();
+    if (parts[0] !== 'id') closeIdCard();
     switch (parts[0]) {
       case undefined: return viewHome();
-      case 'id': return viewId();
+      case 'id': viewHome(); return openIdCard();
       case 'org': return viewMyOrg();
       case 'quals': return viewQuals();
       case 'qual': return viewRecord(parts[1]);
@@ -287,9 +288,12 @@ async function render() {
   }
 }
 
+let lastScreen = null;
 function show(html, { nav = true, tone = null } = {}) {
+  const screen = (location.hash || '#/').split('?')[0].replace(/^#\/id$/, '#/').replace(/^#$|^$/, '#/');
+  const same = screen === lastScreen; lastScreen = screen;
   app.innerHTML = html;
-  app.classList.remove('screen-in'); void app.offsetWidth; app.classList.add('screen-in');
+  if (!same) { app.classList.remove('screen-in'); void app.offsetWidth; app.classList.add('screen-in'); }
   const syncing = document.body.classList.contains('syncing');
   document.body.className = (tone === 'bad' ? 'tone-bad' : '') + (syncing ? ' syncing' : '');
   tabbar.hidden = !nav;
@@ -309,7 +313,7 @@ function show(html, { nav = true, tone = null } = {}) {
     // Fetch what Settings shows ahead of time, so switching to it is instant
     if (!myOrgsCache && !prefetchedOrgs && me) { prefetchedOrgs = true; api('/my-organisations').then((o) => { myOrgsCache = o; }).catch(() => { prefetchedOrgs = false; }); }
   }
-  window.scrollTo(0, 0);
+  if (!same) window.scrollTo(0, 0);
 }
 // Small message that slides in at the top and fades away
 function toast(text, tone = 'ok') {
@@ -615,6 +619,7 @@ function plusSheet() {
 // Top of the Home screen: greeting, then Digital ID and notifications as round buttons
 function homeHeader(active) {
   const s = me;
+  if (!active && /^#\/id(\?|$)/.test(location.hash)) active = 'id';
   return `<div class="topbar home-top">
       <a class="avatar avatar-link" href="#/me" aria-label="My details">${faceHtml(s.person)}</a>
       <div class="hello"><small>Hello</small><strong>${esc(s.person.givenName)}</strong></div>
@@ -1483,14 +1488,13 @@ async function viewCheck(id) {
 }
 
 // ------------------------------------------------------------ Digital ID
-function viewId() {
+// The Digital ID: a glass card that grows out of the ID button over Home, and shrinks back into it
+function idCardHtml() {
   const s = me, o = overallInfo(s);
   const bannerTone = o.tone === 'none' ? 'none' : o.tone;
   const current = s.records.filter((r) => ['current', 'expiring', 'grace', 'provisional'].includes(r.state));
   const held = current.filter((r) => r.kind !== 'training'), training = current.filter((r) => r.kind === 'training');
-  show(`
-    ${homeHeader('id')}
-    ${offlineNote()}
+  return `${offlineNote()}
     <article class="glass pass">
       <div class="pass-head">
         <span class="avatar">${faceHtml(s.person)}</span>
@@ -1529,11 +1533,47 @@ function viewId() {
     </article>
     ${o.tone === 'bad' ? `<a class="btn light block" style="margin-top:14px" href="#/">See what to fix</a>` : ''}
     ${s.overall === null ? `<p class="small muted center" style="margin-top:14px">When an organisation links with you, your role and whether you’re compliant for it will appear here.</p>` : ''}
-  `, { tone: o.tone });
-  loadIdCode();
-  bindInstallCard();
+  `;
 }
-let idUrl = null;
+let idCardEl = null;
+function openIdCard() {
+  const btn = document.querySelector('.idbtn');
+  if (idCardEl) { // already open: refresh what it shows without moving it
+    idCardEl.querySelector('.idcard-body').innerHTML = idCardHtml();
+    loadIdCode(); return;
+  }
+  const back = document.createElement('div');
+  back.className = 'idsheet-back';
+  back.innerHTML = `<div class="idcard" role="dialog" aria-modal="true" aria-label="Digital ID">
+      <button type="button" class="idcard-x" aria-label="Close Digital ID">${icon('x', 18, 2.6)}</button>
+      <div class="idcard-body">${idCardHtml()}</div></div>`;
+  const card = back.querySelector('.idcard');
+  // Grow from the ID button
+  const r = btn?.getBoundingClientRect();
+  if (r) { card.style.setProperty('--ox', `${r.left + r.width / 2}px`); card.style.setProperty('--oy', `${r.top + r.height / 2}px`); }
+  document.body.appendChild(back);
+  document.body.classList.add('idcard-open');
+  idCardEl = back;
+  requestAnimationFrame(() => requestAnimationFrame(() => back.classList.add('in')));
+  back.addEventListener('click', (e) => { if (e.target === back) location.hash = '#/'; });
+  card.querySelector('.idcard-x').onclick = () => { location.hash = '#/'; };
+  document.addEventListener('keydown', idCardKeys);
+  loadIdCode();
+}
+function idCardKeys(e) { if (e.key === 'Escape' && idCardEl) location.hash = '#/'; }
+function closeIdCard() {
+  const back = idCardEl;
+  if (!back) return;
+  idCardEl = null;
+  document.removeEventListener('keydown', idCardKeys);
+  clearInterval(idTimer);
+  back.classList.remove('in'); back.classList.add('out');
+  document.body.classList.remove('idcard-open');
+  const done = () => back.remove();
+  back.addEventListener('transitionend', (e) => { if (e.target === back) done(); });
+  setTimeout(done, 600);
+}
+let idUrl = null, idCodeCache = null;
 // The code is drawn as an image (black on white) so a phone's forced dark mode can't recolour it;
 // the moving colours sit in the frame around it.
 const qrImg = (url, quiet) => `<img class="qr-img" alt="QR code" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSVG(url, { quiet, dark: '#000000' }))}">`;
@@ -1552,10 +1592,15 @@ function openBigQr() {
 }
 
 async function loadIdCode() {
-  const box = document.getElementById('qr');
+  let box = document.getElementById('qr');
   if (!box) return;
   try {
-    const d = await api('/id/code');
+    // Reuse a code that's still live, so a refresh doesn't flash a spinner
+    const cached = idCodeCache && idCodeCache.until - Date.now() > 5000 ? idCodeCache : null;
+    const d = cached ? { url: cached.url, expiresInMs: cached.until - Date.now() } : await api('/id/code');
+    if (!cached) idCodeCache = { url: d.url, until: Date.now() + d.expiresInMs };
+    box = document.getElementById('qr');
+    if (!box) return;
     box.innerHTML = qrImg(d.url, 2);
     box.classList.add('live');
     box.onclick = () => openBigQr();
@@ -1567,7 +1612,7 @@ async function loadIdCode() {
     const tick = () => {
       if (!document.getElementById('qr')) return clearInterval(idTimer);
       left--;
-      if (left <= 0) { clearInterval(idTimer); return loadIdCode(); }
+      if (left <= 0) { clearInterval(idTimer); idCodeCache = null; return loadIdCode(); }
       cd.textContent = `Live · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     };
     clearInterval(idTimer); tick(); idTimer = setInterval(tick, 1000);

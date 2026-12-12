@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.65.0 — 2026-12-12
+- **Digital ID is a liquid-glass card.** Tapping the ID button grows a frosted glass card out of the button, over Home (blurred behind), with a soft light sweeping across it; the close button, tapping outside, Escape or Back shrink it back into the button. Light mode gets frosted white glass. Reduced-motion settings get a simple fade.
+- **No more jumping or resizing.** Home stays put underneath, background refreshes update the card in place without re-animating, and a still-live QR code is reused instead of flashing a spinner.
+
 ## 0.64.0 — 2026-12-12
 - **Easier side menu on tablets and computers.** Home is one item now; Role check, Notifications and Expiring are big tiles at the top of the Overview (on every screen size), with Inspections alongside. Side-menu items are taller to tap.
 - **Clearer section headers** in the side menu (People, Compliance, Settings): bigger, in the organisation's colour, with a line above each.

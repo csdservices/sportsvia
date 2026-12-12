@@ -933,3 +933,78 @@ body:has(.share-pop) .view { padding-bottom: 170px; }
 /* No visible scrollbars (scrolling still works by touch, trackpad, wheel and keyboard) */
 html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
 html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 0; height: 0; display: none; background: transparent; }
+
+/* ---- v0.65.0 Digital ID: a liquid-glass card that grows out of the ID button ---- */
+.idsheet-back {
+  position: fixed; inset: 0; z-index: 80;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(10, 24, 16, .28), rgba(2, 6, 4, .62));
+  -webkit-backdrop-filter: blur(0px) saturate(100%); backdrop-filter: blur(0px) saturate(100%);
+  opacity: 0; transition: opacity .38s ease, backdrop-filter .45s ease, -webkit-backdrop-filter .45s ease;
+  overscroll-behavior: contain;
+}
+.idsheet-back.in { opacity: 1; -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); }
+.idsheet-back.out { opacity: 0; pointer-events: none; }
+.idcard {
+  --ox: 85vw; --oy: 40px;
+  position: absolute; left: 50%; top: max(14px, env(safe-area-inset-top));
+  width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 28px - env(safe-area-inset-top));
+  overflow: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  border-radius: 34px; isolation: isolate;
+  background:
+    linear-gradient(155deg, rgba(255,255,255,.20) 0%, rgba(255,255,255,.07) 38%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.12) 100%),
+    rgba(18, 34, 25, .42);
+  -webkit-backdrop-filter: blur(30px) saturate(190%) brightness(1.05); backdrop-filter: blur(30px) saturate(190%) brightness(1.05);
+  border: 1px solid rgba(255,255,255,.26);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(255,255,255,.10), inset 0 0 0 1px rgba(255,255,255,.04),
+    0 2px 6px rgba(0,0,0,.18), 0 30px 80px rgba(0,0,0,.5);
+  /* starts small, at the ID button */
+  transform-origin: calc(var(--ox) - 50vw + 50%) calc(var(--oy) - max(14px, env(safe-area-inset-top)));
+  transform: translateX(-50%) scale(.12); opacity: 0; filter: blur(6px);
+  transition: transform .62s cubic-bezier(.18, .9, .22, 1.04), opacity .3s ease, filter .45s ease;
+}
+.idcard::-webkit-scrollbar { display: none; }
+.idsheet-back.in .idcard { transform: translateX(-50%) scale(1); opacity: 1; filter: none; }
+.idsheet-back.out .idcard { transform: translateX(-50%) scale(.14); opacity: 0; filter: blur(4px);
+  transition: transform .42s cubic-bezier(.4, 0, .7, .2), opacity .3s ease .08s, filter .3s ease; }
+/* the specular sheen: a soft light that sweeps once as it opens */
+.idcard::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+  background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.22) 45%, rgba(255,255,255,.04) 55%, transparent 70%);
+  background-size: 260% 100%; background-position: 120% 0; opacity: 0;
+}
+.idsheet-back.in .idcard::before { animation: idSheen 1.3s ease .25s 1 both; }
+@keyframes idSheen { 0% { background-position: 120% 0; opacity: 0; } 20% { opacity: 1; } 100% { background-position: -40% 0; opacity: 0; } }
+/* a curved highlight along the top edge, like light on glass */
+.idcard::after {
+  content: ''; position: absolute; left: 8%; right: 8%; top: 0; height: 40%; border-radius: 34px 34px 50% 50% / 34px 34px 22px 22px; pointer-events: none; z-index: 2;
+  background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0)); mix-blend-mode: screen;
+}
+.idcard-body { position: relative; z-index: 1; }
+.idcard .pass { background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 0; }
+.idcard .pass-head { padding-right: 56px; }
+.idcard-x {
+  position: sticky; top: 12px; float: right; margin: 12px 12px -48px 0; z-index: 3;
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--text);
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45);
+}
+.idcard-x:active { transform: scale(.92); }
+.idcard .qr { box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+/* the content arrives just after the card */
+.idcard-body > * { opacity: 0; transform: translateY(8px); transition: opacity .35s ease, transform .45s cubic-bezier(.2,.8,.2,1); }
+.idsheet-back.in .idcard-body > * { opacity: 1; transform: none; transition-delay: .18s; }
+body.idcard-open { overflow: hidden; }
+/* light mode: frosted white glass */
+[data-theme="light"] .idsheet-back { background: radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.25), rgba(200,214,204,.55)); }
+[data-theme="light"] .idcard {
+  background: linear-gradient(155deg, rgba(255,255,255,.85), rgba(255,255,255,.55) 45%, rgba(255,255,255,.7)), rgba(255,255,255,.35);
+  border-color: rgba(255,255,255,.9);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(16,32,23,.06), 0 2px 6px rgba(16,32,23,.08), 0 30px 70px rgba(16,32,23,.22);
+}
+[data-theme="light"] .idcard-x { background: rgba(255,255,255,.7); border-color: rgba(16,32,23,.1); }
+@media (prefers-reduced-motion: reduce) {
+  .idcard, .idsheet-back.out .idcard { transition: opacity .2s ease; transform: translateX(-50%); filter: none; }
+  .idsheet-back.in .idcard::before { animation: none; }
+  .idcard-body > * { transition: none; opacity: 1; transform: none; }
+}
