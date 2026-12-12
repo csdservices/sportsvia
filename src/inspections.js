@@ -428,6 +428,7 @@ export async function orgInspectionsApi(ctx) {
         <div class="st-foot"><div class="st-how"><b>Scan in the SportsVIA app</b><span>Open SportsVIA → <b>+</b> → Inspect equipment</span></div><div class="st-when">${h(when)}</div></div></div>`; }).join('');
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="only light"><title>QR stickers · ${h(org.name)}</title><style>
       @page { size: A4; margin: 10mm; } * { box-sizing: border-box; } html { -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: only light; background: #fff; }
+      html, body { scrollbar-width: none; } html::-webkit-scrollbar, body::-webkit-scrollbar { width: 0; height: 0; display: none; }
       body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0b1a10; background: #fff; }
       .bar { position: sticky; top: 0; z-index: 2; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 18px; background: #0b1a10; color: #fff; font-size: 14px; }
       .bar button, .bar a { font: inherit; font-weight: 700; padding: 10px 18px; border-radius: 999px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; text-decoration: none; }

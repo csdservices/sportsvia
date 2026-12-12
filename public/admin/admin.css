@@ -552,3 +552,7 @@ a.td-kpi:hover { border-color: rgba(200,245,90,.35); }
 .tm-pickrow input { margin-top: 3px; accent-color: #9bd22f; }
 .tm-pickrow b { display: block; font-size: 14px; } .tm-pickrow small { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
 @media (max-width: 820px) { .tm-acts { width: 100%; margin-left: 52px; } }
+
+/* No visible scrollbars (scrolling still works by touch, trackpad, wheel and keyboard) */
+html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 0; height: 0; display: none; background: transparent; }

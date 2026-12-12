@@ -178,3 +178,7 @@ form select option { color: #000; }
   .f1 { left: -4px; top: 6%; } .f2 { right: -4px; bottom: 4%; }
   .plan .tl { min-height: 0; }
 }
+
+/* No visible scrollbars (scrolling still works by touch, trackpad, wheel and keyboard) */
+html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 0; height: 0; display: none; background: transparent; }

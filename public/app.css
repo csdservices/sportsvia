@@ -929,3 +929,7 @@ body:has(.share-pop) .view { padding-bottom: 170px; }
 .screen-in .me-page > *:nth-child(2) { animation-delay: .04s; } .screen-in .me-page > *:nth-child(3) { animation-delay: .08s; }
 .screen-in .me-page > *:nth-child(4) { animation-delay: .12s; } .screen-in .me-page > *:nth-child(n+5) { animation-delay: .16s; }
 @media (prefers-reduced-motion: reduce) { .screen-in .me-page > * { animation: none !important; } }
+
+/* No visible scrollbars (scrolling still works by touch, trackpad, wheel and keyboard) */
+html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 0; height: 0; display: none; background: transparent; }

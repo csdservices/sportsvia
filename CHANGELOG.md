@@ -8,6 +8,7 @@ organisation app's menu, and on the Digital ID scan page. It is set in
 - **Setup → Organisation** (new page): the organisation as a whole: its name, logo and counts, **organisation admins** (add, remove), **address**, **code**, a link to Branding, and **two-step sign-in** (moved here from Branding). Structure keeps the overview (locations, businesses, clubs, people) with a link to it.
 - **Businesses and clubs are assigned to a location** instead of having an address: choose the location (or "across the organisation"); a club can also be part of a business there. They use the location's address and state. Editing can move one to another location (`PUT /units/:id` with `parentId`). Locations keep their address, code and region.
 - Location admins can be removed from the location view.
+- **No visible scrollbars** anywhere (passport, portal, Control Centre, website, sticker page); scrolling still works by touch, trackpad, wheel and keyboard.
 - Examples use a fictional company (Lumen Leisure Group, Riverbend Aquatic Centre, Wattle Grove Leisure Centre, Riverbend Swim Club).
 
 ## 0.55.0 — 2026-12-12
