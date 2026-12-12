@@ -215,7 +215,7 @@ async function viewPlan() {
       <h2>${a.kind === 'read_only' && a.reason === 'leaving' ? 'Download your data' : 'Not for you? Download your data and leave'}</h2>
       <p class="muted small" style="margin:0">One download with your compliance report (PDF), your members and their qualifications (spreadsheets), and the certificates behind them. Your people’s passports stay theirs either way.</p>
       <div class="st-actions row">
-        <a class="btn ${a.kind === 'read_only' ? '' : 'ghost'} block" href="/org/?org=${encodeURIComponent(s.id)}#/billing">Download our data</a>
+        <a class="btn ${a.kind === 'read_only' ? '' : 'ghost'} block" href="/org/?org=${encodeURIComponent(s.id)}#/reports">Download our data</a>
         ${canLeave ? '<button class="btn ghost block" id="leave">Leave SportsVIA</button>' : ''}
       </div></section>` : ''}
     ${foot()}`, { wide: true });

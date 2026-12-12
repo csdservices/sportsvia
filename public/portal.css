@@ -1203,3 +1203,14 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .sheet-row select { margin-left: 4px; padding: 4px 8px; border-radius: 10px; font: inherit; font-size: 13px; }
 .sheet-contact { margin-top: 14px; }
 @media (max-width: 520px) { .sheet-row { flex-wrap: wrap; } .sheet-row .btn { width: 100%; justify-content: center; } }
+/* v0.64.0: Home tiles at every size; clearer side-menu section headers */
+.quick-links { display: grid; }
+@media (min-width: 821px) {
+  .quick-links { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .quick-links .ql { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 16px; font-size: 15px; text-align: left; }
+  .quick-links .ql-ic { width: 44px; height: 44px; border-radius: 14px; }
+}
+.ql-ic { background: var(--accent-soft); color: var(--accent-text); }
+.nav-group { margin: 18px 10px 6px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12.5px; letter-spacing: .1em; color: var(--accent-text); }
+.navlist .nav-group:first-child { border-top: 0; padding-top: 0; }
+aside.side a.nav { min-height: 44px; display: flex; align-items: center; }

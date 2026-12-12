@@ -142,6 +142,9 @@ const NAV = [
   { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports']] },
   { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription']] },
 ];
+// The side menu (tablets in landscape, computers): Home is one item; Role check, Notifications and Expiring are tiles on it
+const HOME_TILES = ['check', 'inbox', 'expiring'];
+const sideNavPages = (g) => (g.id === 'home' ? [['overview', 'Home']] : navPages(g));
 const navPages = (g) => g.pages.filter(([id]) => id !== 'billing' || isOrgAdmin()).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
 const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : page === 'compliance' ? NAV[3] : NAV[0]);
 // On phones the bottom bar's Setup button opens a page listing the setup pages
@@ -169,9 +172,9 @@ function shell(content, active) {
       <div class="osearch" role="search"><span class="osearch-ic">${svg('search', 16, 2.4)}</span>
         <input id="osq" type="search" placeholder="Search" autocomplete="off" aria-label="Search" aria-controls="osres"><kbd>/</kbd>
         <div class="osres" id="osres" role="listbox" hidden></div></div>
-      <nav class="navlist" aria-label="Sections">${NAV.map((g) => { const ps = navPages(g); return ps.length > 1
+      <nav class="navlist" aria-label="Sections">${NAV.map((g) => { const ps = sideNavPages(g); return ps.length > 1
         ? `<div class="nav-group">${esc(g.label)}</div>${ps.map(([id, label]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}${lockTag(id)}</a>`).join('')}`
-        : ps.map(([id, label]) => `<a class="nav solo ${id === active ? 'on' : ''}" href="#/${id}">${label}${badge(id)}${lockTag(id)}</a>`).join(''); }).join('')}
+        : ps.map(([id, label]) => `<a class="nav solo ${id === active || (id === 'overview' && HOME_TILES.includes(active)) ? 'on' : ''}" href="#/${id}">${label}${id === 'overview' ? badge('inbox') : badge(id)}${lockTag(id)}</a>`).join(''); }).join('')}
       </nav>
 
       ${o.support ? `<a class="exit-org" href="/admin/#/org?id=${encodeURIComponent(o.id)}"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit support view</b><small>Back to the Control Centre</small></span></a>`
@@ -562,17 +565,18 @@ function drawOverview(members, approvals) {
   const tile = (n, label, tone, href) => `<a class="glass tile ${tone}" href="${href}"><div class="n">${n}</div><div class="l">${esc(label)}</div></a>`;
   document.querySelector('main').innerHTML = `
     <div class="page-head"><h1>Overview</h1><span class="muted small">${esc(currentOrg().scopeName ? `${currentOrg().name} › ${currentOrg().scopeName}` : currentOrg().name)} · as of today</span></div>
+    ${(() => { const soon = expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length; return `<div class="quick-links">
+      <a class="glass ql" href="#/check"><span class="ql-ic">${svg('ok', 18, 2.4)}</span><span>Role check</span></a>
+      <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
+      <a class="glass ql" href="#/expiring"><span class="ql-ic">${svg('cal', 18, 2.2)}${soon ? `<span class="badge-n">${soon}</span>` : ''}</span><span>Expiring</span></a>
+      ${pageOn('inspections') ? `<a class="glass ql" href="#/inspections"><span class="ql-ic">${svg('clip', 18, 2.2)}${cache.equipment?.problems.length ? `<span class="badge-n bad">${cache.equipment.problems.length}</span>` : ''}</span><span>Inspections</span></a>` : ''}</div>`; })()}
     ${gs ? gs.html : ''}
     ${(() => { const c = orgCompliance(members); return `<section class="glass panel orb-hero t-${c.tone}" role="status">
       <div class="orb-hero-orb"><span class="orb3 big t-${c.tone}" style="--s:156px">${svg(ORB_IC[c.tone] || 'dots', 44, 3)}
         <span class="ob-word">${esc(c.pct !== null ? c.pct + '%' : '—')}</span><span class="ob-sub">compliant</span></span>
         <button type="button" class="orb-i" id="orbinfo" aria-label="What the orb’s colours mean">${svg('i', 15, 2.4)}</button></div>
       <div class="grow"><div class="ob-title">${esc(c.word)}</div><div class="ob-text">${esc(c.sub)}</div></div></section>`; })()}
-    ${(() => { const soon = expiryItems(members).filter((x) => x.days >= 0 && x.days <= 30).length; return `<div class="quick-links phone-only">
-      <a class="glass ql" href="#/check"><span class="ql-ic">${svg('ok', 18, 2.4)}</span><span>Role check</span></a>
-      <a class="glass ql" href="#/inbox"><span class="ql-ic">${svg('bell', 18, 2.2)}<span class="badge-n inboxn" hidden></span></span><span>Notifications</span></a>
-      <a class="glass ql" href="#/expiring"><span class="ql-ic">${svg('cal', 18, 2.2)}${soon ? `<span class="badge-n">${soon}</span>` : ''}</span><span>Expiring</span></a>
-      ${pageOn('inspections') ? `<a class="glass ql" href="#/inspections"><span class="ql-ic">${svg('clip', 18, 2.2)}${cache.equipment?.problems.length ? `<span class="badge-n bad">${cache.equipment.problems.length}</span>` : ''}</span><span>Inspections</span></a>` : ''}</div>`; })()}
+
     ${(() => {
       // Calmer overview: what needs you now, what's coming up, and what's fine
       const all = todoItems(members, approvals);
@@ -678,10 +682,8 @@ async function drawBilling() {
         <label class="wide">Postal address <span class="muted">(optional)</span><input name="address" maxlength="300" value="${esc(det.address)}"></label>
         <div class="wide"><button class="btn">Save billing details</button></div>
       </form></details>` : ''}
-    <section class="glass panel sub-data"><div class="grow"><h2>Your data</h2><p class="small muted" style="margin:4px 0 0">Everything in one .zip: the compliance report, spreadsheets, and every certificate.</p></div>
-      <div class="rep-btns">${isOwner && !o.support ? `<button class="btn ghost" id="exportall">${svg('down', 16, 2.6)} Download all data</button>` : '<span class="small muted">Only your organisation’s owners can download all its data.</span>'}
-        ${a && isOwner && ['trial', 'read_only'].includes(a.kind) && a.reason !== 'leaving' ? `<a class="btn ghost danger-text" href="${planUrl}">Leave SportsVIA</a>` : ''}</div>
-      <div id="exportout"></div></section>`;
+    ${a && isOwner && ['trial', 'read_only'].includes(a.kind) && a.reason !== 'leaving' ? `<section class="glass panel sub-data"><div class="grow"><h2>Leaving SportsVIA</h2><p class="small muted" style="margin:4px 0 0">Download your data from Reports first.</p></div>
+      <div class="rep-btns"><a class="btn ghost danger-text" href="${planUrl}">Leave SportsVIA</a></div></section>` : ''}`;
   document.getElementById('billhowbtn').onclick = () => billingExplainer({ info, managed, licensed: !!a?.licensed, cycle, planId });
   document.getElementById('billform')?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.currentTarget, btn = f.querySelector('button');
@@ -696,23 +698,6 @@ async function drawBilling() {
     try { const r = await api(`/start/organisations/${encodeURIComponent(orgId)}/portal`, { method: 'POST' }); location.href = (await r.json()).url; }
     catch (err) { e.currentTarget.disabled = false; flash(err.message || 'Couldn’t open payments', 'bad'); }
   });
-  const exportAll = async (b, confirmed) => {
-    const out = document.getElementById('exportout');
-    if (!confirmed && !(await typeConfirm('Download all your data?', '<p style="margin:0 0 8px">One .zip with the compliance report, spreadsheets with people’s <b>contact details</b>, and a copy of every certificate.</p><p style="margin:0">Store it securely. The download is recorded with your name, and the other owners are told.</p>', 'Download'))) return;
-    b.disabled = true; const label = b.innerHTML; b.textContent = 'Preparing your download…';
-    try {
-      const res = await api(`/org/${encodeURIComponent(orgId)}/export?confirm=CONFIRM`, { noGate: true });
-      const url = URL.createObjectURL(await res.blob()), name = `${o.name} SportsVIA data.zip`;
-      const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove();
-      out.innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
-    } catch (err) {
-      if (err.data?.freshTwoStep) twoStepGate('verify', 'Enter the code from your authenticator app to download all your data.', { optional: true, after: () => exportAll(document.getElementById('exportall'), true) });
-      else out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(err.message)}</div>`;
-    }
-    b.disabled = false; b.innerHTML = label;
-  };
-  const ea = document.getElementById('exportall');
-  if (ea) ea.onclick = (e) => exportAll(e.currentTarget, false);
 }
 // How billing works, as a pop-up
 function billingExplainer({ info, managed, licensed, cycle, planId }) {
@@ -1477,6 +1462,23 @@ async function downloadSheet(kind, { contact = false, days = 90, btn, out, confi
     else flash(e.message);
   }
   if (btn) { btn.disabled = false; btn.innerHTML = label; }
+}
+
+// Everything in one .zip (owners only)
+async function exportAll(b, confirmed) {
+  const out = document.getElementById('exportout');
+  if (!confirmed && !(await typeConfirm('Download all your data?', '<p style="margin:0 0 8px">One .zip with the compliance report, spreadsheets with people’s <b>contact details</b>, and a copy of every certificate.</p><p style="margin:0">Store it securely. The download is recorded with your name, and the other owners are told.</p>', 'Download'))) return;
+  b.disabled = true; const label = b.innerHTML; b.textContent = 'Preparing your download…';
+  try {
+    const res = await api(`/org/${encodeURIComponent(orgId)}/export?confirm=CONFIRM`, { noGate: true });
+    const url = URL.createObjectURL(await res.blob()), name = `${currentOrg().name} SportsVIA data.zip`;
+    const l = document.createElement('a'); l.href = url; l.download = name; document.body.appendChild(l); l.click(); l.remove();
+    out.innerHTML = `<div class="notice" style="margin-top:12px">Downloaded. <a href="${url}" download="${esc(name)}">Download again</a></div>`;
+  } catch (err) {
+    if (err.data?.freshTwoStep) twoStepGate('verify', 'Enter the code from your authenticator app to download all your data.', { optional: true, after: () => exportAll(document.getElementById('exportall'), true) });
+    else out.innerHTML = `<div class="notice bad" style="margin-top:12px">${esc(err.message)}</div>`;
+  }
+  b.disabled = false; b.innerHTML = label;
 }
 
 // Recent reports: what was produced, by whom, when
@@ -2527,10 +2529,15 @@ function drawReports() {
       <button class="btn" id="go">Download PDF</button>
     </section>
     <div id="out"></div>
+    ${currentOrg()?.role === 'owner' && !currentOrg()?.support ? `<h2 class="sect">All your data</h2>
+    <section class="glass panel sub-data"><div class="grow"><b>Download all data</b><p class="small muted" style="margin:4px 0 0">Everything in one .zip: the compliance report, spreadsheets with contact details, and every certificate. For owners only.</p></div>
+      <div class="rep-btns"><button class="btn ghost" id="exportall">${svg('down', 16, 2.6)} Download all data</button></div>
+      <div id="exportout"></div></section>` : ''}
     <p class="small muted" style="margin-top:14px">Every report is recorded with who created it and when. Reports contain personal information: store and share them securely.
       Former members’ records are kept for 7 years after they leave.</p>`;
   drawPeople(); bind(); summary();
   document.getElementById('auditgo').onclick = auditReport;
+  document.getElementById('exportall')?.addEventListener('click', (e) => exportAll(e.currentTarget, false));
   document.getElementById('auditcsv').onclick = (e) => downloadSheet('members', { btn: e.currentTarget, out: document.getElementById('auditout') });
   if (canSheets()) {
     const contact = () => !!document.getElementById('shcontact')?.checked;

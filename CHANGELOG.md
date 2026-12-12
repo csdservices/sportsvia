@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.64.0 — 2026-12-12
+- **Easier side menu on tablets and computers.** Home is one item now; Role check, Notifications and Expiring are big tiles at the top of the Overview (on every screen size), with Inspections alongside. Side-menu items are taller to tap.
+- **Clearer section headers** in the side menu (People, Compliance, Settings): bigger, in the organisation's colour, with a line above each.
+- **Download all data moved from Subscription to Reports** (owners only, same CONFIRM and two-step checks). Subscription keeps only *Leave SportsVIA*, which points to Reports for the download.
+
 ## 0.63.0 — 2026-12-12
 - **Exports moved to Reports and locked down.** The Export buttons are gone from Members and the Expiry outlook. Reports has a **Spreadsheets** section (Members, and Expiring in the next 30/60/90 days), made on the server so every download is recorded.
 - Only owners, admins and approvers can download spreadsheets; location admins only get their part.
