@@ -222,7 +222,6 @@ let lastPage = null;
 async function render() {
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
   const changed = page !== lastPage; lastPage = page;
-  if (changed && page === 'structure' && !window.matchMedia('(min-width: 900px)').matches) structView.sel = null; // phones start at the list
   await renderPage();
   const main = document.querySelector('main');
   if (changed && main && !main.querySelector(':scope > .spinner')) { main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in'); }
@@ -2977,10 +2976,9 @@ async function downloadChart(btn) {
   } catch (err) { flash(err.message, 'bad'); }
   btn.disabled = false;
 }
-// Structure: a directory of locations on the left, the chosen location on the right.
-// Each location shows the businesses and clubs that run there as tiles. Scales from one location to 50+:
-// search, group by region or state, and on phones the list and the location open one after the other.
-let structView = { q: '', group: null, sel: null, open: {} };
+// Structure: a settings page, seldom used. One simple list: each location with its businesses and clubs under it.
+// Tap anything for its details and what you can do with it. No compliance here (that's on the Overview).
+let structView = { q: '', group: null, open: {} };
 let canEdit = () => false; // set by drawStructure: who may change an existing part
 function drawStructure(tree) {
   const manage = canManage();
@@ -2995,137 +2993,88 @@ function drawStructure(tree) {
   const regions = [...new Set(locations.map((l) => l.region).filter(Boolean))];
   const states = [...new Set(locations.map((l) => l.state).filter(Boolean))];
   if (!structView.group) structView.group = regions.length ? 'region' : states.length > 1 ? 'state' : 'none';
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const ini = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-  const tone = (u) => !u.people ? 'none' : u.nonCompliant ? 'bad' : 'ok';
-  const LOOSE = '__org';
-  // Which location is open (none chosen yet: the first one on a computer; on a phone, the list)
-  const wide = window.matchMedia('(min-width: 900px)').matches;
-  if (structView.sel && structView.sel !== LOOSE && !locations.some((l) => l.id === structView.sel)) structView.sel = null;
-  if (!structView.sel && wide) structView.sel = locations[0]?.id || (loose.length ? LOOSE : null);
-  const single = locations.length <= 1 && !loose.length;
-  if (single && locations[0]) structView.sel = locations[0].id;
-
-  // ---- the directory (left)
-  const groupKey = (l) => structView.group === 'region' ? (l.region || 'No region') : structView.group === 'state' ? (l.state || 'No state') : '';
-  const locRow = (l) => { const k = inside(l.id), nb = k.filter((x) => x.kind === 'sport').length, nc = k.filter((x) => x.kind === 'club').length;
-    return `<button type="button" class="sd-row ${structView.sel === l.id ? 'on' : ''}" data-sel="${esc(l.id)}">
-      <span class="sd-dot t-${tone(l)}" aria-hidden="true"></span>
-      <span class="grow sd-rmain"><b>${esc(l.name)}</b>${l.code ? ` <span class="sx-code">${esc(l.code)}</span>` : ''}
-        <span class="sd-rsub">${[nb ? plural(nb, 'business', 'businesses') : '', nc ? plural(nc, 'club', 'clubs') : '', l.people ? plural(l.people, 'person', 'people') : ''].filter(Boolean).join(' · ') || 'Nothing added yet'}</span></span>
-      <span class="sd-go">›</span></button>`; };
-  const directory = () => {
+  const big = locations.length > 6;
+  const icon = (k) => svg(k === 'site' ? 'place' : k === 'club' ? 'flag' : 'brief', 17, 2.1);
+  const row = (u, depth = 0) => {
+    const sub = u.kind === 'site' ? [u.address?.suburb && `${u.address.suburb}${u.state ? ' ' + u.state : ''}`, u.region].filter(Boolean).join(' · ') : KIND[u.kind];
+    return `<li><button type="button" class="sl-row k-${u.kind}" style="--d:${depth}" data-open="${esc(u.id)}">
+      <span class="sl-ic">${icon(u.kind)}</span><span class="grow sl-main"><b>${esc(u.name)}</b>${u.code ? `<span class="sx-code">${esc(u.code)}</span>` : ''}<span class="sl-sub">${esc(sub || (u.kind === 'site' ? 'Location' : ''))}</span></span>
+      <span class="sl-go">${svg('chev', 16, 2.4)}</span></button></li>${kidsOf(u.id).map((c) => row(c, depth + 1)).join('')}`;
+  };
+  const list = () => {
     const q = structView.q.trim().toLowerCase();
-    const match = (l) => !q || [l.name, l.code, l.region, l.address?.suburb, l.state, ...inside(l.id).flatMap((x) => [x.name, x.code])].filter(Boolean).join(' ').toLowerCase().includes(q);
-    const list = locations.filter(match);
+    const hit = (u) => [u.name, u.code, u.region, u.address?.suburb, u.state].filter(Boolean).join(' ').toLowerCase().includes(q);
+    const shown = locations.filter((l) => !q || hit(l) || inside(l.id).some(hit));
+    const key = (l) => structView.group === 'region' ? (l.region || 'No region') : structView.group === 'state' ? (l.state || 'No state') : '';
     const groups = new Map();
-    for (const l of list) { const k = groupKey(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
+    for (const l of shown) { const k = key(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
     const keys = [...groups.keys()].sort((a, b) => (a.startsWith('No ') - b.startsWith('No ')) || a.localeCompare(b));
-    const looseHit = loose.length && (!q || loose.some((u) => [u.name, u.code].filter(Boolean).join(' ').toLowerCase().includes(q)));
-    return keys.map((k) => { const rows = groups.get(k).map(locRow).join('');
-      if (!k) return `<div class="sd-list">${rows}</div>`;
-      const open = structView.open[k] ?? true;
-      return `<details class="sd-group" data-group="${esc(k)}" ${open || q ? 'open' : ''}><summary><span class="grow">${esc(k)}</span><span class="sd-gn">${groups.get(k).length}</span>
-        <svg class="sd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="sd-list">${rows}</div></details>`; }).join('')
-      + (looseHit ? `<div class="sd-list sd-loose"><button type="button" class="sd-row ${structView.sel === LOOSE ? 'on' : ''}" data-sel="${LOOSE}"><span class="sd-dot t-info"></span><span class="grow sd-rmain"><b>Across the organisation</b><span class="sd-rsub">${plural(loose.length, 'business or club', 'businesses and clubs')} not tied to one location</span></span><span class="sd-go">›</span></button></div>` : '')
-      || `<p class="sd-none">${q ? `Nothing matches “${esc(structView.q)}”.` : 'No locations yet.'}</p>`;
+    const looseShown = loose.filter((u) => !q || hit(u));
+    const html = keys.map((k) => { const ul = `<ul class="sl-list">${groups.get(k).map((l) => row(l)).join('')}</ul>`;
+      return k ? `<details class="sl-group" data-group="${esc(k)}" ${(structView.open[k] ?? true) || q ? 'open' : ''}><summary>${esc(k)} <span class="sd-gn">${groups.get(k).length}</span>
+        <svg class="sd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>${ul}</details>` : ul; }).join('')
+      + (looseShown.length ? `<div class="sl-group-h">Across the organisation</div><ul class="sl-list">${looseShown.map((u) => row(u)).join('')}</ul>` : '');
+    return html || (q ? `<p class="sd-none">Nothing matches “${esc(structView.q)}”.</p>`
+      : `<div class="sd-pick sd-first">${svg('place', 36, 1.8)}<h2>Add your first location</h2><p>Add each place you operate, then the businesses and clubs that run there. If everything happens in one place, you can skip this.</p>${isOrgAdmin() ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Add a location</button>` : ''}</div>`);
   };
-
-  // ---- a business or club tile
-  const tile = (u, depth = 0) => {
-    const kids = kidsOf(u.id);
-    return `<div class="sd-tile k-${u.kind}" style="--d:${depth}">
-      <span class="sd-tic">${svg(u.kind === 'club' ? 'flag' : 'brief', 20, 2.1)}</span>
-      <div class="grow sd-tmain">
-        <div class="sd-ttop"><b>${esc(u.name)}</b>${u.code ? `<span class="sx-code">${esc(u.code)}</span>` : ''}</div>
-        <div class="sd-tkind">${KIND[u.kind]}${depth ? ` · inside ${esc(active.find((x) => x.id === u.parentId)?.name || '')}` : ''}</div>
-        <div class="sd-tfacts"><span>${svg('users', 13, 2.2)} ${u.people ? plural(u.people, 'person', 'people') : 'No one yet'}</span>
-          <span>${svg('lock', 13, 2.2)} ${u.team.length ? esc(u.team.map((t) => t.name || t.email).slice(0, 2).join(', ')) + (u.team.length > 2 ? ` +${u.team.length - 2}` : '') : 'No admin'}</span></div>
-      </div>
-      <div class="sd-tside">${compChip(u)}${manage ? `<button class="sx-more" data-more="${esc(u.id)}" aria-label="Options for ${esc(u.name)}">${svg('dots', 18, 2.4)}</button>` : ''}</div>
-    </div>${kids.map((c) => tile(c, depth + 1)).join('')}`;
-  };
-
-  // ---- the chosen location (right)
-  const detail = () => {
-    if (structView.sel === LOOSE) return `<div class="sd-dhead"><button type="button" class="sd-back" data-back>${svg('back', 18, 2.4)} Locations</button>
-        <div class="sd-dtitle"><span class="sd-pin">${svg('tree', 22, 2.1)}</span><div><h2>Across the organisation</h2><div class="meta">Businesses and clubs that aren’t tied to one location</div></div></div></div>
-      <div class="sd-tiles">${loose.map((u) => tile(u)).join('')}</div>`;
-    const l = locations.find((x) => x.id === structView.sel);
-    if (!l) return locations.length ? `<div class="sd-pick">${svg('place', 34, 1.8)}<p>Choose a location to see its businesses and clubs.</p></div>`
-      : `<div class="sd-pick sd-first">${svg('place', 40, 1.8)}<h2>Add your first location</h2><p>Add each place you operate, then the businesses and clubs that run there. Staff get roles in a business or club, so each one’s admins see just their people. If everything happens in one place, you can skip this.</p>${manage ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Add a location</button>` : ''}</div>`;
-    const kids = kidsOf(l.id), all = inside(l.id);
-    const nb = all.filter((x) => x.kind === 'sport').length, nc = all.filter((x) => x.kind === 'club').length;
-    return `<div class="sd-dhead">${single ? '' : `<button type="button" class="sd-back" data-back>${svg('back', 18, 2.4)} Locations</button>`}
-        <div class="sd-dtitle"><span class="sd-pin">${svg('place', 22, 2.1)}</span><div class="grow"><h2>${esc(l.name)}${l.code ? ` <span class="sx-code">${esc(l.code)}</span>` : ''}</h2>
-          <div class="meta">${l.address ? esc(fmtAddress(l.address)) : 'No address yet'}${l.region ? ` · ${esc(l.region)}` : ''}</div></div>
-          ${manage ? `<button class="btn ghost sm" data-more="${esc(l.id)}">${canEdit(l) ? 'Edit' : 'History'}</button>` : ''}</div>
-        <div class="sd-stats">
-          <div class="sd-stat"><b>${nb}</b><span>${nb === 1 ? 'Business' : 'Businesses'}</span></div>
-          <div class="sd-stat"><b>${nc}</b><span>${nc === 1 ? 'Club' : 'Clubs'}</span></div>
-          <div class="sd-stat"><b>${l.people || 0}</b><span>People</span></div>
-          <div class="sd-stat t-${tone(l)}"><b>${l.people ? (l.nonCompliant ? l.nonCompliant : '✓') : '–'}</b><span>${l.people ? (l.nonCompliant ? 'Not compliant' : 'All compliant') : 'Compliance'}</span></div>
-        </div>
-        <div class="sd-admins"><span class="sd-alabel">Location admins</span>${l.team.length ? l.team.map((t) => `<span class="sd-chipp"><i>${esc(ini(t.name || t.email))}</i>${esc(t.name || t.email)}${manage && t.personId !== cache.units?.me ? `<button class="sd-x" data-rmteam="${esc(t.personId)}" data-name="${esc(t.name || t.email)}" aria-label="Remove ${esc(t.name || t.email)}">×</button>` : ''}</span>`).join('') : '<span class="muted small">None yet: organisation admins look after it</span>'}
-          ${manage ? `<button class="link small" data-addteam="${esc(l.id)}">+ Add</button>` : ''}</div></div>
-      <div class="sd-sect"><h3>Businesses and clubs here</h3>${manage ? `<div class="sd-addbtns"><button class="btn sm" data-add="sport" data-parent="${esc(l.id)}">${svg('plus', 14, 2.6)} Business</button><button class="btn ghost sm" data-add="club" data-parent="${esc(l.id)}">${svg('plus', 14, 2.6)} Club</button></div>` : ''}</div>
-      ${kids.length ? `<div class="sd-tiles">${kids.map((u) => tile(u)).join('')}</div>`
-        : `<div class="sd-emptytiles"><p><b>Nothing here yet.</b> Add the businesses and clubs that run at ${esc(l.name)}, e.g. Learn to Swim, a fitness gym or a swim club.</p></div>`}`;
-  };
-
   const main = document.querySelector('main');
   main.innerHTML = `
     <div class="page-head struct-head"><div><h1>Structure</h1><div class="muted small">${tree.orgLevel ? 'Where you operate, and the businesses and clubs at each location.' : `You look after ${esc(currentOrg().scopeName)}`}</div></div>
-      <span class="grow"></span><button class="btn ghost" id="sguide">${svg('i', 16, 2.4)} What do these mean?</button><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Location</button>` : ''}</div>
-    ${tree.orgLevel && !tree.orgState ? `<div class="glass summary" style="margin-bottom:14px"><div class="grow"><div class="big">Add your organisation’s address</div>
-      <div class="small muted">Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Locations can have their own.</div></div>${isOrgAdmin() ? '<button class="btn" id="orgaddr2">Add address</button>' : ''}</div>` : ''}
-    ${tree.orgLevel ? `<section class="glass sd-org">
-      <div class="sd-orgname"><span class="sd-pin">${svg('tree', 20, 2.1)}</span><div><b>${esc(currentOrg().name)}</b>${tree.orgCode ? ` <span class="sx-code">${esc(tree.orgCode)}</span>` : ''}<div class="meta">${tree.orgAddress ? esc(fmtAddress(tree.orgAddress)) : 'No address yet'}</div></div></div>
-      <div class="sd-orgstats"><span><b>${locations.length}</b> ${locations.length === 1 ? 'location' : 'locations'}</span><span><b>${nBiz}</b> ${nBiz === 1 ? 'business' : 'businesses'}</span><span><b>${nClub}</b> ${nClub === 1 ? 'club' : 'clubs'}</span><span><b>${active.reduce((n, u) => n + (u.kind === 'site' ? (u.people || 0) : 0), 0) + loose.reduce((n, u) => n + (u.people || 0), 0)}</b> people</span></div>
-      ${isOrgAdmin() ? `<a class="sd-orglink" href="#/organisation">Organisation admins, address, code and security ${svg('chev', 14, 2.6)}</a>` : ''}
-    </section>` : ''}
-    <div class="sd-wrap ${single ? 'is-single' : ''} ${structView.sel ? 'has-sel' : ''}">
-      ${single ? '' : `<aside class="glass sd-dir" aria-label="Locations">
-        <div class="sd-dirtop"><label class="sd-search">${svg('search', 16, 2.4)}<input type="search" id="sxq" placeholder="Search names, codes, suburbs" value="${esc(structView.q)}" autocomplete="off"></label>
-          ${locations.length > 1 ? `<div class="sd-groupby"><span>Group</span>${[['region', 'Region'], ['state', 'State'], ['none', 'None']].map(([v, lab]) => `<button type="button" class="${structView.group === v ? 'on' : ''}" data-group-by="${v}">${lab}</button>`).join('')}</div>` : ''}</div>
-        <div id="sddir">${directory()}</div></aside>`}
-      <section class="glass sd-detail" id="sddetail">${detail()}</section>
-    </div>
+      <div class="sh-acts"><button class="btn ghost sh-ic" id="sguide" aria-label="What do these mean?" title="What do these mean?">${svg('i', 17, 2.4)}<span>What do these mean?</span></button><button class="btn ghost sh-ic" id="chartpdf2" aria-label="Download the structure chart" title="Structure chart (PDF)">${svg('down', 17, 2.6)}<span>Chart</span></button>${isOrgAdmin() ? `<button class="btn sh-add" data-addloc>${svg('plus', 16, 2.6)} Location</button>` : ''}</div></div>
+    ${tree.orgLevel ? `<button type="button" class="glass sl-org" data-open="__org">
+      <span class="sl-ic k-org">${svg('tree', 18, 2.1)}</span><span class="grow sl-main"><b>${esc(currentOrg().name)}</b>${tree.orgCode ? `<span class="sx-code">${esc(tree.orgCode)}</span>` : ''}
+        <span class="sl-sub">Organisation · ${locations.length} ${locations.length === 1 ? 'location' : 'locations'} · ${nBiz} ${nBiz === 1 ? 'business' : 'businesses'} · ${nClub} ${nClub === 1 ? 'club' : 'clubs'}</span></span>
+      <span class="sl-go">${svg('chev', 16, 2.4)}</span></button>` : ''}
+    <section class="glass sl-card">
+      ${big || loose.length + locations.length > 8 ? `<div class="sl-tools"><label class="sd-search">${svg('search', 16, 2.4)}<input type="search" id="sxq" placeholder="Search names, codes, suburbs" value="${esc(structView.q)}" autocomplete="off"></label>
+        ${locations.length > 1 ? `<div class="sd-groupby"><span>Group</span>${[['region', 'Region'], ['state', 'State'], ['none', 'None']].map(([v, lab]) => `<button type="button" class="${structView.group === v ? 'on' : ''}" data-group-by="${v}">${lab}</button>`).join('')}</div>` : ''}</div>` : ''}
+      <div id="sllist">${list()}</div>
+    </section>
     ${archived.length ? `<details class="glass panel" style="margin-top:14px"><summary class="title" style="cursor:pointer">Archived (${archived.length})</summary>
-      <ul class="olist">${archived.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow">${esc(u.path)}</div>${manage ? `<button class="link" data-restore="${esc(u.id)}">Restore</button>` : ''}</li>`).join('')}</ul></details>` : ''}
-    <p class="small muted" style="margin-top:14px">Location admins see everyone working at that location. Business and club admins see only their people. <a href="#/setup">Setup guide</a></p>`;
-  const wrap = main.querySelector('.sd-wrap');
-  const show = (id) => { structView.sel = id; wrap.classList.toggle('has-sel', !!id); document.getElementById('sddetail').innerHTML = detail(); refreshDir(); bindStruct(); if (!wide) window.scrollTo({ top: wrap.offsetTop - 70, behavior: 'smooth' }); };
-  const refreshDir = () => { const d = document.getElementById('sddir'); if (d) d.innerHTML = directory(); };
-  document.getElementById('sxq')?.addEventListener('input', (e) => { structView.q = e.target.value; refreshDir(); bindStruct(); });
-  main.querySelectorAll('[data-group-by]').forEach((b) => b.onclick = () => { structView.group = b.dataset.groupBy; structView.open = {}; main.querySelectorAll('[data-group-by]').forEach((x) => x.classList.toggle('on', x === b)); refreshDir(); bindStruct(); });
+      <ul class="olist">${archived.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow">${esc(u.path)}</div>${manage ? `<button class="link" data-restore="${esc(u.id)}">Restore</button>` : ''}</li>`).join('')}</ul></details>` : ''}`;
+  const refresh = () => { document.getElementById('sllist').innerHTML = list(); bindList(); };
+  document.getElementById('sxq')?.addEventListener('input', (e) => { structView.q = e.target.value; refresh(); });
+  main.querySelectorAll('[data-group-by]').forEach((b) => b.onclick = () => { structView.group = b.dataset.groupBy; structView.open = {}; main.querySelectorAll('[data-group-by]').forEach((x) => x.classList.toggle('on', x === b)); refresh(); });
   document.getElementById('sguide').onclick = structureGuide;
-  bindStruct();
-  function bindStruct() {
-    main.querySelectorAll('details.sd-group').forEach((d) => d.ontoggle = () => { structView.open[d.dataset.group] = d.open; });
-    main.querySelectorAll('[data-sel]').forEach((b) => b.onclick = () => show(b.dataset.sel));
-    main.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => show(null));
+  bindList();
+  function bindList() {
+    main.querySelectorAll('details.sl-group').forEach((d) => d.ontoggle = () => { structView.open[d.dataset.group] = d.open; });
+    main.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => (b.dataset.open === '__org' ? (location.hash = '#/organisation') : unitDetail(b.dataset.open)));
     main.querySelectorAll('[data-addloc]').forEach((b) => b.onclick = () => unitForm('site', null, tree, reload));
-    for (const b of main.querySelectorAll('#sddetail [data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
-    for (const b of main.querySelectorAll('#sddetail [data-addteam]')) b.onclick = () => teamForm(b.dataset.addteam || null, tree, reload);
-    for (const b of main.querySelectorAll('#sddetail [data-more]')) b.onclick = () => unitOptions(b.dataset.more);
-    for (const b of main.querySelectorAll('#sddetail [data-rmteam]')) b.onclick = () => removeAdmin(b.dataset.rmteam, b.dataset.name, reload);
   }
   const reload = (msg) => { fresh(); flash(msg); render(); };
   document.getElementById('chartpdf2')?.addEventListener('click', (e) => downloadChart(e.currentTarget));
-  // Options for a part: rename, address, archive
-  function unitOptions(id) {
-    const u = tree.units.find((x) => x.id === id);
-    const dr = modal(`<div class="meta">${KIND[u.kind]}</div><h2>${esc(u.name)}</h2><ul class="olist pick-list">
-      ${u.kind !== 'site' ? `<li><button type="button" class="orow" data-o="admin"><div class="grow"><div class="title">Add an admin</div><div class="meta">${u.team.length ? `Now: ${esc(u.team.map((t) => t.name || t.email).join(', '))}` : 'They’ll see only the people in this ' + esc(KIND[u.kind].toLowerCase())}</div></div><span class="org-status-go">›</span></button></li>` : ''}
-      ${u.kind === 'sport' ? `<li><button type="button" class="orow" data-o="club"><div class="grow"><div class="title">Add a club inside it</div></div><span class="org-status-go">›</span></button></li>` : ''}
-      ${canEdit(u) ? `<li><button type="button" class="orow" data-o="rename"><div class="grow"><div class="title">${u.kind === 'site' ? 'Edit name, code, region and address' : 'Edit name, code and location'}</div><div class="meta">You’ll see what a move or address change affects before it’s saved</div></div><span class="org-status-go">›</span></button></li>` : ''}
-      <li><button type="button" class="orow" data-o="history"><div class="grow"><div class="title">Change history</div><div class="meta">Who added, edited, moved or archived it</div></div><span class="org-status-go">›</span></button></li>
-      ${u.id !== tree.myUnitId && canEdit(u) ? `<li><button type="button" class="orow" data-o="archive"><div class="grow"><div class="title bad-text">Archive</div><div class="meta">Hide it from new roles. You can restore it later.</div></div><span class="org-status-go">›</span></button></li>` : ''}</ul>`);
-    dr.querySelector('[data-o=rename]')?.addEventListener('click', () => unitForm(u.kind, u.parentId, tree, reload, u));
-    dr.querySelector('[data-o=history]').onclick = () => unitHistory(u);
+  // One location, business or club: what it is, where, who looks after it, and what you can do
+  function unitDetail(id) {
+    const u = tree.units.find((x) => x.id === id), parent = u.parentId ? tree.units.find((x) => x.id === u.parentId) : null;
+    const loc = u.kind === 'site' ? u : parent?.kind === 'site' ? parent : parent ? tree.units.find((x) => x.id === parent.parentId) : null;
+    const kids = kidsOf(u.id);
+    const fact = (k, v) => `<div class="ud-fact"><div class="og-k">${k}</div><div>${v}</div></div>`;
+    const dr = modal(`<div class="meta">${KIND[u.kind]}</div><h2>${esc(u.name)}${u.code ? ` <span class="sx-code">${esc(u.code)}</span>` : ''}</h2>
+      <div class="ud-facts">
+        ${u.kind === 'site' ? fact('Address', u.address ? esc(fmtAddress(u.address)) : '<span class="muted">Not added yet</span>') + (u.region ? fact('Region', esc(u.region)) : '')
+          : fact('Location', loc ? `${esc(loc.name)}${loc.address ? `<div class="small muted">${esc(fmtAddress(loc.address))}</div>` : ''}` : 'Across the organisation') + (parent?.kind === 'sport' ? fact('Part of', esc(parent.name)) : '')}
+        ${fact('People with roles here', `${u.people || 0}`)}
+        ${kids.length ? fact(u.kind === 'site' ? 'Businesses and clubs here' : 'Clubs inside it', kids.map((k) => esc(k.name)).join(', ')) : ''}
+      </div>
+      <div class="og-k" style="margin:16px 0 6px">${u.kind === 'site' ? 'Location admins' : `${KIND[u.kind]} admins`}</div>
+      <div class="og-team">${teamList(u.team, manage)}</div>
+      <p class="small muted" style="margin:6px 0 0">${u.kind === 'site' ? 'They see everyone working at this location.' : `They see only the people in this ${KIND[u.kind].toLowerCase()}.`}</p>
+      <ul class="olist pick-list" style="margin-top:14px">
+        ${manage ? `<li><button type="button" class="orow" data-o="admin"><div class="grow"><div class="title">Add an admin</div></div><span class="org-status-go">›</span></button></li>` : ''}
+        ${manage && u.kind === 'site' ? `<li><button type="button" class="orow" data-o="biz"><div class="grow"><div class="title">Add a business here</div></div><span class="org-status-go">›</span></button></li>
+          <li><button type="button" class="orow" data-o="club"><div class="grow"><div class="title">Add a club here</div></div><span class="org-status-go">›</span></button></li>` : ''}
+        ${manage && u.kind === 'sport' ? `<li><button type="button" class="orow" data-o="club"><div class="grow"><div class="title">Add a club inside it</div></div><span class="org-status-go">›</span></button></li>` : ''}
+        ${canEdit(u) ? `<li><button type="button" class="orow" data-o="edit"><div class="grow"><div class="title">${u.kind === 'site' ? 'Edit name, code, region and address' : 'Edit name, code and location'}</div></div><span class="org-status-go">›</span></button></li>` : ''}
+        <li><button type="button" class="orow" data-o="history"><div class="grow"><div class="title">Change history</div></div><span class="org-status-go">›</span></button></li>
+        ${u.id !== tree.myUnitId && canEdit(u) ? `<li><button type="button" class="orow" data-o="archive"><div class="grow"><div class="title bad-text">Archive</div><div class="meta">Hide it from new roles. You can restore it later.</div></div><span class="org-status-go">›</span></button></li>` : ''}
+      </ul>`);
     dr.querySelector('[data-o=admin]')?.addEventListener('click', () => teamForm(u.id, tree, reload));
+    dr.querySelector('[data-o=biz]')?.addEventListener('click', () => unitForm('sport', u.id, tree, reload));
     dr.querySelector('[data-o=club]')?.addEventListener('click', () => unitForm('club', u.id, tree, reload));
+    dr.querySelector('[data-o=edit]')?.addEventListener('click', () => unitForm(u.kind, u.parentId, tree, reload, u));
+    dr.querySelector('[data-o=history]').onclick = () => unitHistory(u);
+    dr.querySelectorAll('[data-rmteam]').forEach((b) => b.onclick = () => removeAdmin(b.dataset.rmteam, b.dataset.name, reload));
     dr.querySelector('[data-o=archive]')?.addEventListener('click', async () => {
       closeDrawer(true);
       if (!(await confirmBox(`Archive ${u.name}?`, 'It won’t be offered as a place for new roles. You can restore it later. Anything inside it must be archived first, and no one can hold a role there.', 'Archive', true))) return;
@@ -3353,7 +3302,6 @@ function partForm(kind, parentId, tree, reload, existing = null) {
     try {
       if (existing) { if (!(await saveUnit(existing, { ...body, address: {} }))) return; }
       else await api(`/org/${encodeURIComponent(orgId)}/units`, { method: 'POST', body: JSON.stringify({ kind, ...body }) });
-      if (parent) { const l = byId(parent); structView.sel = l?.kind === 'site' ? l.id : l?.parentId || structView.sel; }
       closeDrawer(); reload(existing ? 'Saved' : `${KIND[kind]} added`);
     } catch (err) { d.querySelector('#ufout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };

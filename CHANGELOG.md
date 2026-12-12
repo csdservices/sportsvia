@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.58.0 — 2026-12-12
+- **Structure is a simple list** (it's a settings page): the organisation (tap for the Organisation page), then each location with its businesses and clubs indented under it (clubs inside a business under that). Each row shows just the name, code and a short line (suburb and region, or Business / Club). **No compliance or counts.** Tap any row for its details (address or location, region, part of, people with roles, admins) and actions: add an admin, add a business or club, edit, change history, archive. Search and grouping appear for larger organisations.
+- Phones: tidy header: title, then one row with icon buttons for the guide and the chart and a **+ Location** button.
+
 ## 0.57.0 — 2026-12-12
 - **Safety checks for structure changes.** Who can change what (checked on the server): organisation admins can edit or archive anything; location admins only the businesses and clubs at their location; business and club admins can't change the structure. Before a move or an address change that changes the state, the portal shows what it affects (people with roles there, a state change and its different checks, equipment, parts inside it) and asks to confirm (`409 needsConfirm` + `impact`, then `confirm: true`).
 - **Type CONFIRM for big changes**: after seeing what a move or state change affects, the person types **CONFIRM** to make it (checked on the server: `confirm: "CONFIRM"`).
