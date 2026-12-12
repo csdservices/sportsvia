@@ -222,6 +222,7 @@ let lastPage = null;
 async function render() {
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
   const changed = page !== lastPage; lastPage = page;
+  if (changed && page === 'structure' && !window.matchMedia('(min-width: 900px)').matches) structView.sel = null; // phones start at the list
   await renderPage();
   const main = document.querySelector('main');
   if (changed && main && !main.querySelector(':scope > .spinner')) { main.classList.remove('pg-in'); void main.offsetWidth; main.classList.add('pg-in'); }
@@ -299,6 +300,7 @@ const ICON = {
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>', sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', place: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  back: '<path d="m15 5-7 7 7 7"/>',
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
   brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
   tree: '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="3" y="16" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M6 16v-2h12v2"/>',
@@ -2947,97 +2949,136 @@ async function downloadChart(btn) {
   } catch (err) { flash(err.message, 'bad'); }
   btn.disabled = false;
 }
-// Structure, built around locations: each location lists the businesses and clubs that run there.
-// Works for one location with one business, and for 50+ locations with hundreds of businesses and clubs:
-// search, group by region or state, collapse groups, and filter to businesses or clubs.
-let structView = { q: '', group: null, show: 'all', open: {} };
+// Structure: a directory of locations on the left, the chosen location on the right.
+// Each location shows the businesses and clubs that run there as tiles. Scales from one location to 50+:
+// search, group by region or state, and on phones the list and the location open one after the other.
+let structView = { q: '', group: null, sel: null, open: {} };
 function drawStructure(tree) {
   const manage = canManage();
   const active = tree.units.filter((u) => !u.archived), archived = tree.units.filter((u) => u.archived);
-  const locations = active.filter((u) => u.kind === 'site');
+  const locations = active.filter((u) => u.kind === 'site').sort((a, b) => a.name.localeCompare(b.name));
   const kidsOf = (id) => active.filter((c) => c.parentId === id).sort(byKind);
+  const inside = (id) => { const out = [], walk = (pid) => { for (const c of kidsOf(pid)) { out.push(c); walk(c.id); } }; walk(id); return out; };
   const loose = active.filter((u) => u.kind !== 'site' && (!u.parentId || !active.some((p) => p.id === u.parentId)));
   const nBiz = active.filter((u) => u.kind === 'sport').length, nClub = active.filter((u) => u.kind === 'club').length;
-  const regions = [...new Set(locations.map((l) => l.region).filter(Boolean))].sort();
+  const regions = [...new Set(locations.map((l) => l.region).filter(Boolean))];
   const states = [...new Set(locations.map((l) => l.state).filter(Boolean))];
   if (!structView.group) structView.group = regions.length ? 'region' : states.length > 1 ? 'state' : 'none';
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const peopleWord = (u) => u.people ? plural(u.people, 'person', 'people') : 'No one yet';
-  const kindIcon = (k) => k === 'site' ? 'place' : k === 'club' ? 'flag' : 'brief';
-  // One business or club at a location (clubs inside a business sit just under it)
-  const partRow = (u, depth = 0) => {
-    const kids = kidsOf(u.id);
-    return `<li class="sx-part ${u.kind}" style="--d:${depth}" data-name="${esc(u.name.toLowerCase())}" data-kind="${u.kind}">
-      <span class="sx-ic k-${u.kind}">${svg(kindIcon(u.kind), 16, 2.2)}</span>
-      <div class="grow sx-pmain"><div class="sx-pname">${esc(u.name)} <span class="sx-kind">${KIND[u.kind]}</span>${u.code ? ` <span class="sx-code">${esc(u.code)}</span>` : ''}</div>
-        <div class="meta">${esc(peopleWord(u))}${u.team.length ? ` · ${plural(u.team.length, 'admin', 'admins')}: ${esc(u.team.map((t) => t.name || t.email).slice(0, 2).join(', '))}${u.team.length > 2 ? '…' : ''}` : ''}</div></div>
-      <span class="sx-comp">${compChip(u)}</span>
-      ${manage ? `<button class="sx-more" data-more="${esc(u.id)}" aria-label="Options for ${esc(u.name)}">${svg('dots', 18, 2.4)}</button>` : ''}
-    </li>${kids.map((c) => partRow(c, depth + 1)).join('')}`;
-  };
-  const locCard = (l) => {
-    const kids = kidsOf(l.id);
-    const addr = l.address ? [l.address.suburb, l.address.state].filter(Boolean).join(' ') : '';
-    return `<article class="glass sx-loc" data-loc="${esc(l.id)}">
-      <header class="sx-lhead"><span class="sx-pin">${svg('place', 18, 2.2)}</span>
-        <div class="grow"><h3>${esc(l.name)}${l.code ? ` <span class="sx-code">${esc(l.code)}</span>` : ''}</h3><div class="meta">${esc(addr || 'No address yet')}${l.state && !addr.includes(l.state) ? ` · ${esc(l.state)}` : ''}${l.region ? ` · <span class="sx-region">${esc(l.region)}</span>` : ''}</div></div>
-        ${compChip(l)}</header>
-      <div class="sx-lmeta">${svg('users', 14, 2.2)} ${esc(peopleWord(l))} <span class="sx-dot">·</span> ${l.team.length ? `Admins: ${esc(l.team.map((t) => t.name || t.email).join(', '))}` : '<span class="muted">No location admin</span>'}</div>
-      ${kids.length ? `<ul class="sx-parts">${kids.map((k) => partRow(k)).join('')}</ul>` : `<p class="sx-empty">No businesses or clubs here yet.${manage ? ' Add the ones that run at this location.' : ''}</p>`}
-      ${manage ? `<footer class="sx-lfoot"><button class="chip" data-add="sport" data-parent="${esc(l.id)}">+ Business</button><button class="chip" data-add="club" data-parent="${esc(l.id)}">+ Club</button>
-        <button class="chip" data-addteam="${esc(l.id)}">+ Admin</button><span class="grow"></span><button class="chip ghost-chip" data-more="${esc(l.id)}">Options</button></footer>` : ''}
-    </article>`;
-  };
+  const ini = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  const tone = (u) => !u.people ? 'none' : u.nonCompliant ? 'bad' : 'ok';
+  const LOOSE = '__org';
+  // Which location is open (none chosen yet: the first one on a computer; on a phone, the list)
+  const wide = window.matchMedia('(min-width: 900px)').matches;
+  if (structView.sel && structView.sel !== LOOSE && !locations.some((l) => l.id === structView.sel)) structView.sel = null;
+  if (!structView.sel && wide) structView.sel = locations[0]?.id || (loose.length ? LOOSE : null);
+  const single = locations.length <= 1 && !loose.length;
+  if (single && locations[0]) structView.sel = locations[0].id;
+
+  // ---- the directory (left)
   const groupKey = (l) => structView.group === 'region' ? (l.region || 'No region') : structView.group === 'state' ? (l.state || 'No state') : '';
-  const body = () => {
+  const locRow = (l) => { const k = inside(l.id), nb = k.filter((x) => x.kind === 'sport').length, nc = k.filter((x) => x.kind === 'club').length;
+    return `<button type="button" class="sd-row ${structView.sel === l.id ? 'on' : ''}" data-sel="${esc(l.id)}">
+      <span class="sd-dot t-${tone(l)}" aria-hidden="true"></span>
+      <span class="grow sd-rmain"><b>${esc(l.name)}</b>${l.code ? ` <span class="sx-code">${esc(l.code)}</span>` : ''}
+        <span class="sd-rsub">${[nb ? plural(nb, 'business', 'businesses') : '', nc ? plural(nc, 'club', 'clubs') : '', l.people ? plural(l.people, 'person', 'people') : ''].filter(Boolean).join(' · ') || 'Nothing added yet'}</span></span>
+      <span class="sd-go">›</span></button>`; };
+  const directory = () => {
     const q = structView.q.trim().toLowerCase();
-    const inLoc = (l) => { const out = [], walk = (pid) => { for (const c of active.filter((x) => x.parentId === pid)) { out.push(c); walk(c.id); } }; walk(l.id); return out; };
-    const shown = locations.filter((l) => !q || [l.name, l.code, l.region, l.address?.suburb, l.state, ...inLoc(l).flatMap((x) => [x.name, x.code])].filter(Boolean).join(' ').toLowerCase().includes(q));
+    const match = (l) => !q || [l.name, l.code, l.region, l.address?.suburb, l.state, ...inside(l.id).flatMap((x) => [x.name, x.code])].filter(Boolean).join(' ').toLowerCase().includes(q);
+    const list = locations.filter(match);
     const groups = new Map();
-    for (const l of [...shown].sort((a, b) => a.name.localeCompare(b.name))) { const k = groupKey(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
+    for (const l of list) { const k = groupKey(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
     const keys = [...groups.keys()].sort((a, b) => (a.startsWith('No ') - b.startsWith('No ')) || a.localeCompare(b));
-    const looseShown = loose.filter((u) => !q || [u.name, u.code].filter(Boolean).join(' ').toLowerCase().includes(q));
-    const html = keys.map((k) => {
-      const list = groups.get(k), cards = `<div class="sx-grid">${list.map(locCard).join('')}</div>`;
-      if (!k) return cards;
-      const isOpen = structView.open[k] ?? (keys.length <= 6 || !!q);
-      return `<details class="sx-group" data-group="${esc(k)}" ${isOpen ? 'open' : ''}><summary><span class="sx-gname">${esc(k)}</span><span class="sx-gcount">${plural(list.length, 'location', 'locations')} · ${plural(list.reduce((n, l) => n + inLoc(l).length, 0), 'business or club', 'businesses and clubs')}</span><span class="sx-chev"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></summary>${cards}</details>`;
-    }).join('') + (looseShown.length ? `<section class="glass sx-loc sx-loose"><header class="sx-lhead"><span class="sx-pin">${svg('tree', 18, 2.2)}</span><div class="grow"><h3>Not at one location</h3><div class="meta">Businesses and clubs that run across the organisation</div></div></header>
-      <ul class="sx-parts">${looseShown.map((u) => partRow(u)).join('')}</ul></section>` : '');
-    return html || (q ? `<div class="glass soon-card"><p class="muted" style="margin:0">Nothing matches “${esc(structView.q)}”.</p></div>`
-      : tree.orgLevel ? `<div class="glass soon-card sx-start"><h2 style="margin-top:0">Add your first location</h2><p class="muted">Add each place you operate, then the businesses and clubs that run there. Staff get roles in a business or club, so each one’s admins see just their people. If everything happens in one place, you can skip this.</p>${manage ? `<button class="btn" id="addloc2">${svg('plus', 16, 2.6)} Add a location</button>` : ''}</div>` : '');
+    const looseHit = loose.length && (!q || loose.some((u) => [u.name, u.code].filter(Boolean).join(' ').toLowerCase().includes(q)));
+    return keys.map((k) => { const rows = groups.get(k).map(locRow).join('');
+      if (!k) return `<div class="sd-list">${rows}</div>`;
+      const open = structView.open[k] ?? true;
+      return `<details class="sd-group" data-group="${esc(k)}" ${open || q ? 'open' : ''}><summary><span class="grow">${esc(k)}</span><span class="sd-gn">${groups.get(k).length}</span>
+        <svg class="sd-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="sd-list">${rows}</div></details>`; }).join('')
+      + (looseHit ? `<div class="sd-list sd-loose"><button type="button" class="sd-row ${structView.sel === LOOSE ? 'on' : ''}" data-sel="${LOOSE}"><span class="sd-dot t-info"></span><span class="grow sd-rmain"><b>Across the organisation</b><span class="sd-rsub">${plural(loose.length, 'business or club', 'businesses and clubs')} not tied to one location</span></span><span class="sd-go">›</span></button></div>` : '')
+      || `<p class="sd-none">${q ? `Nothing matches “${esc(structView.q)}”.` : 'No locations yet.'}</p>`;
   };
+
+  // ---- a business or club tile
+  const tile = (u, depth = 0) => {
+    const kids = kidsOf(u.id);
+    return `<div class="sd-tile k-${u.kind}" style="--d:${depth}">
+      <span class="sd-tic">${svg(u.kind === 'club' ? 'flag' : 'brief', 20, 2.1)}</span>
+      <div class="grow sd-tmain">
+        <div class="sd-ttop"><b>${esc(u.name)}</b>${u.code ? `<span class="sx-code">${esc(u.code)}</span>` : ''}</div>
+        <div class="sd-tkind">${KIND[u.kind]}${depth ? ` · inside ${esc(active.find((x) => x.id === u.parentId)?.name || '')}` : ''}</div>
+        <div class="sd-tfacts"><span>${svg('users', 13, 2.2)} ${u.people ? plural(u.people, 'person', 'people') : 'No one yet'}</span>
+          <span>${svg('lock', 13, 2.2)} ${u.team.length ? esc(u.team.map((t) => t.name || t.email).slice(0, 2).join(', ')) + (u.team.length > 2 ? ` +${u.team.length - 2}` : '') : 'No admin'}</span></div>
+      </div>
+      <div class="sd-tside">${compChip(u)}${manage ? `<button class="sx-more" data-more="${esc(u.id)}" aria-label="Options for ${esc(u.name)}">${svg('dots', 18, 2.4)}</button>` : ''}</div>
+    </div>${kids.map((c) => tile(c, depth + 1)).join('')}`;
+  };
+
+  // ---- the chosen location (right)
+  const detail = () => {
+    if (structView.sel === LOOSE) return `<div class="sd-dhead"><button type="button" class="sd-back" data-back>${svg('back', 18, 2.4)} Locations</button>
+        <div class="sd-dtitle"><span class="sd-pin">${svg('tree', 22, 2.1)}</span><div><h2>Across the organisation</h2><div class="meta">Businesses and clubs that aren’t tied to one location</div></div></div></div>
+      <div class="sd-tiles">${loose.map((u) => tile(u)).join('')}</div>`;
+    const l = locations.find((x) => x.id === structView.sel);
+    if (!l) return locations.length ? `<div class="sd-pick">${svg('place', 34, 1.8)}<p>Choose a location to see its businesses and clubs.</p></div>`
+      : `<div class="sd-pick sd-first">${svg('place', 40, 1.8)}<h2>Add your first location</h2><p>Add each place you operate, then the businesses and clubs that run there. Staff get roles in a business or club, so each one’s admins see just their people. If everything happens in one place, you can skip this.</p>${manage ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Add a location</button>` : ''}</div>`;
+    const kids = kidsOf(l.id), all = inside(l.id);
+    const nb = all.filter((x) => x.kind === 'sport').length, nc = all.filter((x) => x.kind === 'club').length;
+    return `<div class="sd-dhead">${single ? '' : `<button type="button" class="sd-back" data-back>${svg('back', 18, 2.4)} Locations</button>`}
+        <div class="sd-dtitle"><span class="sd-pin">${svg('place', 22, 2.1)}</span><div class="grow"><h2>${esc(l.name)}${l.code ? ` <span class="sx-code">${esc(l.code)}</span>` : ''}</h2>
+          <div class="meta">${l.address ? esc(fmtAddress(l.address)) : 'No address yet'}${l.region ? ` · ${esc(l.region)}` : ''}</div></div>
+          ${manage ? `<button class="btn ghost sm" data-more="${esc(l.id)}">Edit</button>` : ''}</div>
+        <div class="sd-stats">
+          <div class="sd-stat"><b>${nb}</b><span>${nb === 1 ? 'Business' : 'Businesses'}</span></div>
+          <div class="sd-stat"><b>${nc}</b><span>${nc === 1 ? 'Club' : 'Clubs'}</span></div>
+          <div class="sd-stat"><b>${l.people || 0}</b><span>People</span></div>
+          <div class="sd-stat t-${tone(l)}"><b>${l.people ? (l.nonCompliant ? l.nonCompliant : '✓') : '–'}</b><span>${l.people ? (l.nonCompliant ? 'Not compliant' : 'All compliant') : 'Compliance'}</span></div>
+        </div>
+        <div class="sd-admins"><span class="sd-alabel">Location admins</span>${l.team.length ? l.team.map((t) => `<span class="sd-chipp"><i>${esc(ini(t.name || t.email))}</i>${esc(t.name || t.email)}</span>`).join('') : '<span class="muted small">None yet: organisation admins look after it</span>'}
+          ${manage ? `<button class="link small" data-addteam="${esc(l.id)}">+ Add</button>` : ''}</div></div>
+      <div class="sd-sect"><h3>Businesses and clubs here</h3>${manage ? `<div class="sd-addbtns"><button class="btn sm" data-add="sport" data-parent="${esc(l.id)}">${svg('plus', 14, 2.6)} Business</button><button class="btn ghost sm" data-add="club" data-parent="${esc(l.id)}">${svg('plus', 14, 2.6)} Club</button></div>` : ''}</div>
+      ${kids.length ? `<div class="sd-tiles">${kids.map((u) => tile(u)).join('')}</div>`
+        : `<div class="sd-emptytiles"><p><b>Nothing here yet.</b> Add the businesses and clubs that run at ${esc(l.name)}, e.g. Learn to Swim, a fitness gym or a swim club.</p></div>`}`;
+  };
+
   const main = document.querySelector('main');
   main.innerHTML = `
-    <div class="page-head struct-head"><div><h1>Structure</h1><div class="muted small">${tree.orgLevel ? `${plural(locations.length, 'location', 'locations')} · ${plural(nBiz, 'business', 'businesses')} · ${plural(nClub, 'club', 'clubs')}` : `You look after ${esc(currentOrg().scopeName)}`}</div></div>
-      <span class="grow"></span><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" id="addloc">${svg('plus', 16, 2.6)} Location</button>` : ''}</div>
+    <div class="page-head struct-head"><div><h1>Structure</h1><div class="muted small">${tree.orgLevel ? 'Where you operate, and the businesses and clubs at each location.' : `You look after ${esc(currentOrg().scopeName)}`}</div></div>
+      <span class="grow"></span><button class="btn ghost" id="chartpdf2" aria-label="Download the structure chart">${svg('down', 16, 2.6)} Chart</button>${isOrgAdmin() ? `<button class="btn" data-addloc>${svg('plus', 16, 2.6)} Location</button>` : ''}</div>
     ${tree.orgLevel && !tree.orgState ? `<div class="glass summary" style="margin-bottom:14px"><div class="grow"><div class="big">Add your organisation’s address</div>
       <div class="small muted">Its state tells SportsVIA which state’s Working with Children Check and other state-based qualifications your roles need. Locations can have their own.</div></div>${isOrgAdmin() ? '<button class="btn" id="orgaddr2">Add address</button>' : ''}</div>` : ''}
-    ${tree.whole ? `<section class="glass sx-whole"><span class="sx-orgmark">${svg('tree', 18, 2.2)}</span><div class="grow"><div class="sx-pname">${esc(currentOrg().name)} <span class="sx-kind">Whole organisation</span>${tree.orgCode ? ` <span class="sx-code">${esc(tree.orgCode)}</span>` : ''}</div>
-      <div class="meta">${tree.orgAddress ? esc(fmtAddress(tree.orgAddress)) : 'No address yet'} · Admins: ${esc(tree.whole.team.map((t) => t.name || t.email).join(', ') || 'none')} (they see everyone)</div></div>
-      ${isOrgAdmin() ? `<span class="sx-acts"><button class="chip sm" data-addteam="">+ Admin</button><button class="chip sm" id="orgaddr">${tree.orgAddress ? 'Address' : '+ Address'}</button><button class="chip sm" id="orgcode">${tree.orgCode ? 'Code' : '+ Code'}</button></span>` : ''}</section>` : ''}
-    ${locations.length + loose.length > 1 ? `<div class="sx-tools">
-      <label class="sx-search">${svg('search', 16, 2.4)}<input type="search" id="sxq" placeholder="Search names, codes, suburbs or regions" value="${esc(structView.q)}" autocomplete="off"></label>
-      ${locations.length > 1 ? `<div class="seg sx-seg" role="group" aria-label="Group locations by">${[['region', 'Region'], ['state', 'State'], ['none', 'No groups']].map(([v, l]) => `<button type="button" class="${structView.group === v ? 'on' : ''}" data-group-by="${v}">${l}</button>`).join('')}</div>` : ''}
-      <div class="seg sx-seg" role="group" aria-label="Show">${[['all', 'All'], ['sport', 'Businesses'], ['club', 'Clubs']].map(([v, l]) => `<button type="button" class="${structView.show === v ? 'on' : ''}" data-show="${v}">${l}</button>`).join('')}</div>
-    </div>` : ''}
-    <div id="sxbody" class="sx-show-${structView.show}">${body()}</div>
+    ${tree.whole ? `<section class="glass sd-org">
+      <div class="sd-orgname"><span class="sd-pin">${svg('tree', 20, 2.1)}</span><div><b>${esc(currentOrg().name)}</b>${tree.orgCode ? ` <span class="sx-code">${esc(tree.orgCode)}</span>` : ''}<div class="meta">${tree.orgAddress ? esc(fmtAddress(tree.orgAddress)) : 'No address yet'}</div></div></div>
+      <div class="sd-orgstats"><span><b>${locations.length}</b> ${locations.length === 1 ? 'location' : 'locations'}</span><span><b>${nBiz}</b> ${nBiz === 1 ? 'business' : 'businesses'}</span><span><b>${nClub}</b> ${nClub === 1 ? 'club' : 'clubs'}</span></div>
+      <div class="sd-orgadm"><span class="sd-alabel">Organisation admins (see everyone)</span>${tree.whole.team.map((t) => `<span class="sd-chipp"><i>${esc(ini(t.name || t.email))}</i>${esc(t.name || t.email)}</span>`).join('') || '<span class="muted small">None</span>'}
+        ${isOrgAdmin() ? `<button class="link small" id="orgadmin">+ Add</button><button class="link small" id="orgaddr">${tree.orgAddress ? 'Address' : '+ Address'}</button><button class="link small" id="orgcode">${tree.orgCode ? 'Code' : '+ Code'}</button>` : ''}</div>
+    </section>` : ''}
+    <div class="sd-wrap ${single ? 'is-single' : ''} ${structView.sel ? 'has-sel' : ''}">
+      ${single ? '' : `<aside class="glass sd-dir" aria-label="Locations">
+        <div class="sd-dirtop"><label class="sd-search">${svg('search', 16, 2.4)}<input type="search" id="sxq" placeholder="Search names, codes, suburbs" value="${esc(structView.q)}" autocomplete="off"></label>
+          ${locations.length > 1 ? `<div class="sd-groupby"><span>Group</span>${[['region', 'Region'], ['state', 'State'], ['none', 'None']].map(([v, lab]) => `<button type="button" class="${structView.group === v ? 'on' : ''}" data-group-by="${v}">${lab}</button>`).join('')}</div>` : ''}</div>
+        <div id="sddir">${directory()}</div></aside>`}
+      <section class="glass sd-detail" id="sddetail">${detail()}</section>
+    </div>
     ${archived.length ? `<details class="glass panel" style="margin-top:14px"><summary class="title" style="cursor:pointer">Archived (${archived.length})</summary>
       <ul class="olist">${archived.map((u) => `<li class="orow" style="cursor:default"><span class="kind ${u.kind}">${KIND[u.kind].toUpperCase()}</span><div class="grow">${esc(u.path)}</div>${manage ? `<button class="link" data-restore="${esc(u.id)}">Restore</button>` : ''}</li>`).join('')}</ul></details>` : ''}
     <p class="small muted" style="margin-top:14px">Location admins see everyone working at that location. Business and club admins see only their people. <a href="#/setup">Setup guide</a></p>`;
-  // Search, grouping and filters redraw just the list
-  const refreshBody = () => { const el = document.getElementById('sxbody'); el.className = `sx-show-${structView.show}`; el.innerHTML = body(); bindStruct(); };
-  document.getElementById('sxq')?.addEventListener('input', (e) => { structView.q = e.target.value; refreshBody(); });
-  main.querySelectorAll('[data-group-by]').forEach((b) => b.onclick = () => { structView.group = b.dataset.groupBy; structView.open = {}; main.querySelectorAll('[data-group-by]').forEach((x) => x.classList.toggle('on', x === b)); refreshBody(); });
-  main.querySelectorAll('[data-show]').forEach((b) => b.onclick = () => { structView.show = b.dataset.show; main.querySelectorAll('[data-show]').forEach((x) => x.classList.toggle('on', x === b)); refreshBody(); });
-  for (const id of ['addloc', 'addloc2']) document.getElementById(id)?.addEventListener('click', () => unitForm('site', null, tree, reload));
+  const wrap = main.querySelector('.sd-wrap');
+  const show = (id) => { structView.sel = id; wrap.classList.toggle('has-sel', !!id); document.getElementById('sddetail').innerHTML = detail(); refreshDir(); bindStruct(); if (!wide) window.scrollTo({ top: wrap.offsetTop - 70, behavior: 'smooth' }); };
+  const refreshDir = () => { const d = document.getElementById('sddir'); if (d) d.innerHTML = directory(); };
+  document.getElementById('sxq')?.addEventListener('input', (e) => { structView.q = e.target.value; refreshDir(); bindStruct(); });
+  main.querySelectorAll('[data-group-by]').forEach((b) => b.onclick = () => { structView.group = b.dataset.groupBy; structView.open = {}; main.querySelectorAll('[data-group-by]').forEach((x) => x.classList.toggle('on', x === b)); refreshDir(); bindStruct(); });
+  document.getElementById('orgadmin')?.addEventListener('click', () => teamForm(null, tree, reload));
   bindStruct();
   function bindStruct() {
-    main.querySelectorAll('details.sx-group').forEach((d) => d.ontoggle = () => { structView.open[d.dataset.group] = d.open; });
-    for (const b of main.querySelectorAll('#sxbody [data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
-    for (const b of main.querySelectorAll('#sxbody [data-addteam]')) b.onclick = () => teamForm(b.dataset.addteam || null, tree, reload);
-    for (const b of main.querySelectorAll('#sxbody [data-more]')) b.onclick = () => unitOptions(b.dataset.more);
-    document.getElementById('addloc2')?.addEventListener('click', () => unitForm('site', null, tree, reload));
+    main.querySelectorAll('details.sd-group').forEach((d) => d.ontoggle = () => { structView.open[d.dataset.group] = d.open; });
+    main.querySelectorAll('[data-sel]').forEach((b) => b.onclick = () => show(b.dataset.sel));
+    main.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => show(null));
+    main.querySelectorAll('[data-addloc]').forEach((b) => b.onclick = () => unitForm('site', null, tree, reload));
+    for (const b of main.querySelectorAll('#sddetail [data-add]')) b.onclick = () => unitForm(b.dataset.add, b.dataset.parent || null, tree, reload);
+    for (const b of main.querySelectorAll('#sddetail [data-addteam]')) b.onclick = () => teamForm(b.dataset.addteam || null, tree, reload);
+    for (const b of main.querySelectorAll('#sddetail [data-more]')) b.onclick = () => unitOptions(b.dataset.more);
   }
   const reload = (msg) => { fresh(); flash(msg); render(); };
   document.getElementById('chartpdf2')?.addEventListener('click', (e) => downloadChart(e.currentTarget));
@@ -3058,7 +3099,6 @@ function drawStructure(tree) {
       try { await api(`/org/${encodeURIComponent(orgId)}/units/${encodeURIComponent(u.id)}/archive`, { method: 'POST', body: '{}' }); reload('Archived'); } catch (err) { flash(err.message, 'bad'); }
     });
   }
-  for (const b of main.querySelectorAll('.sx-whole [data-addteam]')) b.onclick = () => teamForm(null, tree, reload);
   for (const b of main.querySelectorAll('[data-rename]')) b.onclick = () => { const u = tree.units.find((x) => x.id === b.dataset.rename); unitForm(u.kind, u.parentId, tree, reload, u); };
   for (const id of ['orgaddr', 'orgaddr2']) document.getElementById(id)?.addEventListener('click', () => orgAddressForm(tree.orgAddress, reload));
   document.getElementById('orgcode')?.addEventListener('click', () => {
