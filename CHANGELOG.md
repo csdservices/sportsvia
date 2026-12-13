@@ -4,6 +4,14 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.71.0 — 2026-12-13
+- **Role check: scan inside SportsVIA.** Portal › Role check › **Scan their Digital ID** opens the camera in the page (like the equipment scanner); reading their QR code opens their live Digital ID right there, with their photo and compliance for your roles, then **Check someone else**. Backup: **Can’t scan? Enter their code**: their SportsVIA ID and the **6-digit code** now shown on their Digital ID under the QR code (changes every minute with it). Ten tries per 10 minutes, so codes can’t be guessed. (`POST /api/org/:id/id-check`, `pin` on `/api/id/code`)
+- **Members: expiring and expired.** A panel at the top of Members with Expired, Next 30 days, 31–60 and 61–90 days; tap one to list who and what, filter by qualification, search, and tap a person to open them. (The Expiry outlook page is still there too.)
+- Control Centre customer page on phones: the name has room (logo and name on one row, Open their portal full width underneath), the number tiles sit two by two instead of running off the side, and finished setup steps are dark green on pale green in light mode so they can be read.
+- Portal Members on phones: ticking people no longer pushes the page around. The actions (Clear, Send reminder, Add a role…) float in one slim row just above the bottom bar, swipe sideways for more. Long email addresses wrap instead of pushing the status off the edge.
+- Portal header: the small label above the organisation's name shows your role there (Owner, Admin, Approver, plus the place you look after) instead of “Organisation view”. SportsVIA staff looking in see “SportsVIA support view”.
+- **“No connection” instead of “No signal”** everywhere (passport, offline equipment checks, Digital ID, Help and support, Privacy Policy, website), with a crossed-out Wi-Fi symbol on the offline notes and over the Digital ID code when it can’t load.
+
 ## 0.70.0 — 2026-12-13
 - **Forms (Plus plan).** Organisations take important reports in SportsVIA instead of other apps. Portal: Compliance › **Forms**, with an **Inbox** and **Forms** tab. (migration 0049: `org_forms`, `form_reports`, `form_report_events`, `form_report_files`, `form_report_seen`)
   - **Ready-made forms** to add and change: *Incident report* (INC: injuries, near misses, damage, behaviour; questions appear only when they apply, e.g. first aid only if someone was hurt), *Child safety concern* (CSC: can be anonymous, public link on, goes to organisation admins only) and *Maintenance request* (MNT: building, plant, equipment from the register, hazard made safe?). Each has a **Manager's review** (e.g. notifiable to the WHS regulator, reported to police / child protection / Blue Card Services, cost and date fixed); required review questions must be answered before closing.

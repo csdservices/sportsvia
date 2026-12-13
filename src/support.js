@@ -23,7 +23,7 @@ export const TROUBLESHOOTING = [
   { id: 'samsung-contrast', title: 'Text looks green or the colours look wrong (Samsung phones)',
     body: 'Samsung Internet’s High contrast mode recolours websites, which can turn SportsVIA’s text green. In Samsung Internet, open the menu (☰), go to Settings, then Accessibility, and turn off High contrast mode.' },
   { id: 'qr-signal', title: 'My Digital ID QR code won’t load',
-    body: 'A live code is made by SportsVIA each minute, so it needs signal. Move somewhere with signal or Wi-Fi and open your Digital ID again. Your details still show from your last saved copy without signal.' },
+    body: 'A live code is made by SportsVIA each minute, so it needs an internet connection. Connect to Wi-Fi or mobile data and open your Digital ID again. Your details still show from your last saved copy when you’re not connected.' },
   { id: 'sign-in-email', title: 'I didn’t get my sign-in email',
     body: 'Check your junk or spam folder, and that you typed your email address correctly. Sign-in links only work once and for a short time, so ask for a new one if it’s been a while.' },
   { id: 'two-step-phone', title: 'I’ve lost the phone with my authenticator app',

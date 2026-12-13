@@ -1,6 +1,7 @@
 import { openViewer } from '../viewer.js';
 import { qrSVG } from '../qr.js';
 import { mountForm, answersHtml } from '../forms.js';
+import { decodeQR } from '../qrscan.js';
 // SportsVIA organisation app: overview, members, approvals and reports.
 const root = document.getElementById('org');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -165,7 +166,7 @@ function shell(content, active) {
   root.innerHTML = `
     <aside class="glass side org-side" aria-label="Organisation menu">
       <div class="org-phonebar">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="opb-logo">` : `<span class="org-mono opb-logo">${esc(initialsOf(o.name))}</span>`}
-        <div class="grow opb-txt"><span class="opb-tag">${svg('tree', 11, 2.6)} ${o.support ? 'Support view' : 'Organisation view'}</span><b>${esc(o.name)}</b></div>
+        <div class="grow opb-txt"><span class="opb-tag">${svg('tree', 11, 2.6)} ${o.support ? 'SportsVIA support view' : esc([{ owner: 'Owner', admin: 'Admin', approver: 'Approver' }[o.role] || 'Organisation portal', o.scopeName].filter(Boolean).join(' · '))}</span><b>${esc(o.name)}</b></div>
         <button type="button" class="opb-btn" id="opbsearch" aria-label="Search">${svg('search', 18, 2.4)}</button>
         <a class="opb-btn opb-exit" href="${o.support ? `/admin/#/org?id=${encodeURIComponent(o.id)}` : '/'}" aria-label="${o.support ? 'Exit support view' : 'Exit organisation view, back to my passport'}">${svg('exit', 18, 2.4)}<span>Exit</span></a></div>
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
@@ -1154,7 +1155,7 @@ async function inspectionSheet(id) {
   const tone = x.flags ? (x.resolved ? 'info' : 'bad') : 'ok';
   const dr = modal(`<div class="meta">Inspection · ${esc(new Date(x.at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</div>
     <h2 style="display:flex;gap:10px;align-items:center">${orb(tone, 26)} ${esc(x.equipmentName)}</h2>
-    <p class="small muted" style="margin:0 0 12px">Checked by ${esc(x.by)}${x.place ? ` · ${esc(x.place)}` : ''}${x.scanned ? ' · <b class="scan-tag">' + svg('qr', 12, 2.4) + ' scanned at the equipment</b>' : ''}${x.syncedAt ? ` · done with no signal, sent ${esc(new Date(x.syncedAt.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</p>
+    <p class="small muted" style="margin:0 0 12px">Checked by ${esc(x.by)}${x.place ? ` · ${esc(x.place)}` : ''}${x.scanned ? ' · <b class="scan-tag">' + svg('qr', 12, 2.4) + ' scanned at the equipment</b>' : ''}${x.syncedAt ? ` · done with no connection, sent ${esc(new Date(x.syncedAt.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</p>
     ${x.flags ? `<div class="notice ${x.resolved ? '' : 'bad'}">${x.resolved ? `Fixed${x.resolved.by ? ` by ${esc(x.resolved.by)}` : ''}${x.resolved.note ? `: “${esc(x.resolved.note)}”` : ''}` : `${x.flags} problem${x.flags === 1 ? '' : 's'} found${x.equipmentOutOfService ? ' · equipment is out of service' : ''}`}</div>` : '<div class="notice">Everything was as it should be.</div>'}
     <ul class="insp-answers">${x.answers.map((a) => `<li class="${a.ok ? '' : 'wrong'}">${orb(a.ok ? 'ok' : 'bad', 22)}<div class="grow"><div>${esc(a.q)}</div>
       <div class="meta"><b>${answerWord(a)}</b>${a.why && a.kind !== 'yesno' ? ` · ${esc(a.why)}` : ''}${!a.ok && a.kind === 'yesno' ? ` · should be ${a.good === 'yes' ? 'Yes' : 'No'}` : ''}${a.kind === 'number' && a.ok && (a.min != null || a.max != null) ? ` · safe range ${esc(rangeWord(a))}` : ''}</div>
@@ -1741,12 +1742,14 @@ function drawRoleCheck(members) {
     <div class="page-head"><h1>Role check</h1></div>
     <section class="glass panel rc-how">
       <h2>Check someone before they start</h2>
-      <ol>
-        <li>Ask them to open their <b>Digital ID</b> in SportsVIA Passport.</li>
-        <li>Scan the QR code with your phone’s camera, and tap the link.</li>
-        <li>Because you’re signed in, you’ll see whether they’re compliant for their roles at ${esc(currentOrg().name)}, and why not if they aren’t.</li>
-      </ol>
-      <p class="small muted">Works for staff and volunteers. The code changes every minute, so a screenshot won’t work.</p>
+      <p class="muted" style="margin:0 0 14px">Ask them to open their <b>Digital ID</b> in SportsVIA Passport, then scan it. You’ll see their photo and whether they’re compliant for their roles at ${esc(currentOrg().name)}, and why not if they aren’t.</p>
+      <button class="btn block" id="rcscan">${svg('qr', 18, 2.2)} Scan their Digital ID</button>
+      <div id="rcscanbox"></div>
+      <details class="rc-pin"><summary>Can’t scan? Enter their code</summary>
+        <form id="rcpin" class="rc-pinform"><label class="field">Their SportsVIA ID<input name="pid" placeholder="SV-1234-5678" autocomplete="off" autocapitalize="characters" required></label>
+          <label class="field">6-digit code on their Digital ID<input name="pin" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" placeholder="123 456" autocomplete="one-time-code" required></label>
+          <button class="btn ghost block">Check</button><div class="rc-pinout"></div></form></details>
+      <p class="small muted" style="margin:12px 0 0">The code changes every minute, so a screenshot won’t work.</p>
     </section>
     <section class="glass panel" style="margin-top:16px">
       <h2>Or look someone up</h2>
@@ -1767,7 +1770,64 @@ function drawRoleCheck(members) {
     }).join('') || '<p class="muted small">No one matches. They need to accept your invitation first.</p>';
     for (const b of box.querySelectorAll('[data-m]')) b.onclick = () => memberDrawer(active.find((m) => m.membershipId === b.dataset.m));
   };
-  q.oninput = draw; draw(); q.focus();
+  q.oninput = draw; draw();
+  document.getElementById('rcscan').onclick = () => idScanner();
+  document.getElementById('rcpin').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, out = f.querySelector('.rc-pinout'), btn = f.querySelector('button');
+    btn.disabled = true; out.innerHTML = '';
+    try { showIdResult((await (await api(`/org/${encodeURIComponent(orgId)}/id-check`, { method: 'POST', body: JSON.stringify({ publicId: f.pid.value, pin: f.pin.value }) })).json()).path); f.pin.value = ''; }
+    catch (err) { out.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+    btn.disabled = false;
+  };
+}
+
+// Role check: the camera reads their Digital ID QR code, then their live Digital ID page opens here
+// (signed in, so it shows their compliance for this organisation's roles).
+let idScanStop = null;
+async function idScanner() {
+  const box = document.getElementById('rcscanbox');
+  if (!box) return;
+  idScanStop?.();
+  box.innerHTML = `<div class="scan-wrap rc-scan"><video playsinline muted autoplay></video><div class="scan-frame"><i></i><i></i><i></i><i></i><span class="scan-sweep"></span></div></div>
+    <p class="scan-hint">Point your camera at the QR code on their Digital ID.</p><button class="btn ghost block" id="rcstop">Stop scanning</button>`;
+  const video = box.querySelector('video'), hint = box.querySelector('.scan-hint');
+  let stream = null, done = false;
+  const stop = () => { done = true; stream?.getTracks().forEach((t) => t.stop()); idScanStop = null; };
+  idScanStop = () => { stop(); box.innerHTML = ''; };
+  box.querySelector('#rcstop').onclick = () => idScanStop?.();
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+  catch { box.innerHTML = '<div class="error">The camera is needed to scan. Allow camera access for SportsVIA in your browser settings, or use “Can’t scan? Enter their code” below.</div>'; return; }
+  video.srcObject = stream;
+  try { await video.play(); } catch {}
+  let detector = null;
+  try { if ('BarcodeDetector' in window && (await window.BarcodeDetector.getSupportedFormats()).includes('qr_code')) detector = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch { detector = null; }
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const tick = async () => {
+    if (done || !document.body.contains(video)) return stop();
+    if (video.readyState >= 2 && video.videoWidth) {
+      try {
+        let text = null;
+        if (detector) text = (await detector.detect(video))[0]?.rawValue || null;
+        else {
+          const k = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+          canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          text = decodeQR(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        }
+        const m = text && String(text).match(/\/v\/(SV\d{8}\.[a-z0-9]+\.[a-f0-9]+)/i);
+        if (m) { navigator.vibrate?.(40); idScanStop(); showIdResult(`/v/${m[1]}`); return; }
+        if (text) hint.textContent = 'That’s not a SportsVIA Digital ID. Ask them to open their Digital ID in the passport.';
+      } catch {}
+    }
+    setTimeout(tick, detector ? 150 : 220);
+  };
+  tick();
+}
+function showIdResult(path) {
+  const dr = modal(`<div class="meta">Role check</div><iframe class="rc-frame" src="${esc(path)}" title="Their Digital ID"></iframe>
+    <div class="row-btns" style="margin-top:12px"><button class="btn block" id="rcnext">${svg('qr', 16, 2.2)} Check someone else</button></div>`, { wide: true });
+  dr.querySelector('#rcnext').onclick = () => { closeDrawer(true); idScanner(); };
 }
 
 // ------------------------------------------------------------ QLD Blue Cards
@@ -1976,6 +2036,43 @@ function drawBlueCards(bc) {
 
 // ------------------------------------------------------------ members
 const mfilter = { text: '', status: 'all', place: '' };
+// Members: expired and expiring qualifications, so everything about people is on one page.
+// Four tiles (expired, next 30, 31–60, 61–90 days); tap one to list who and what, filter by qualification.
+let xband = null, xqual = '', xtext = '';
+const XBANDS = [['expired', 'Expired', (d) => d < 0], ['30', 'Next 30 days', (d) => d >= 0 && d <= 30], ['60', '31 to 60 days', (d) => d > 30 && d <= 60], ['90', '61 to 90 days', (d) => d > 60 && d <= 90]];
+function expiryPanelHtml(members) {
+  const all = expiryItems(members);
+  if (!all.length) return '';
+  return `<section class="glass panel xpanel"><div class="xp-head"><h2>Expiring and expired</h2><a class="small" href="#/reports?sheets=1">Spreadsheet ›</a></div>
+    <div class="xp-tiles" role="tablist">${XBANDS.map(([id, label, f]) => { const n = all.filter((x) => f(x.days)).length;
+      return `<button type="button" role="tab" class="xp-tile ${id === 'expired' ? (n ? 't-bad' : '') : id === '30' && n ? 't-warn' : ''} ${xband === id ? 'on' : ''}" data-xb="${id}" aria-selected="${xband === id}"><b>${n}</b><span>${label}</span></button>`; }).join('')}</div>
+    <div id="xpbody"></div></section>`;
+}
+function bindExpiryPanel(members) {
+  const panel = document.querySelector('.xpanel');
+  if (!panel) return;
+  const all = expiryItems(members);
+  const body = panel.querySelector('#xpbody');
+  const draw = () => {
+    panel.querySelectorAll('[data-xb]').forEach((b) => { b.classList.toggle('on', b.dataset.xb === xband); b.setAttribute('aria-selected', b.dataset.xb === xband); });
+    if (!xband) { body.innerHTML = '<p class="small muted xp-tip">Tap a box to see who and what.</p>'; return; }
+    const band = XBANDS.find((x) => x[0] === xband);
+    const quals = [...new Set(all.filter((x) => band[2](x.days)).map((x) => x.label))].sort();
+    if (xqual && !quals.includes(xqual)) xqual = '';
+    const t = xtext.trim().toLowerCase();
+    const rows = all.filter((x) => band[2](x.days) && (!xqual || x.label === xqual) && (!t || `${x.m.name} ${x.m.email} ${x.label} ${x.roles.join(' ')}`.toLowerCase().includes(t)));
+    if (band[0] === 'expired') rows.reverse(); // most recently expired first
+    body.innerHTML = `<div class="tools xp-tools">${quals.length > 1 ? `<select id="xpq" aria-label="Qualification"><option value="">All qualifications (${quals.length})</option>${quals.map((q) => `<option ${xqual === q ? 'selected' : ''}>${esc(q)}</option>`).join('')}</select>` : ''}
+        <input type="search" id="xpt" placeholder="Search name or role" value="${esc(xtext)}" aria-label="Search"></div>
+      <ul class="olist">${rows.map((x) => `<li><button class="orow" data-m="${esc(x.m.membershipId)}"><div class="xdate ${x.days < 0 ? 'bad' : x.days <= 30 ? 'warn' : ''}"><b>${dmy(x.expires)}</b><span>${x.days < 0 ? `${-x.days} day${x.days === -1 ? '' : 's'} ago` : x.days === 0 ? 'today' : `in ${x.days} day${x.days === 1 ? '' : 's'}`}</span></div>
+        <div class="grow"><div class="title">${esc(x.m.name)}</div><div class="meta">${esc(x.label)} · ${esc([...new Set(x.roles)].join(', '))}</div></div><span class="org-status-go">›</span></button></li>`).join('') || '<li class="small muted" style="padding:12px 8px">No one matches.</li>'}</ul>`;
+    body.querySelector('#xpq')?.addEventListener('change', (e) => { xqual = e.target.value; draw(); });
+    const st = body.querySelector('#xpt'); st.oninput = () => { xtext = st.value; const pos = st.selectionStart; draw(); const n = body.querySelector('#xpt'); n.focus(); n.setSelectionRange(pos, pos); };
+    body.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => openMember(members, b.dataset.m));
+  };
+  panel.querySelectorAll('[data-xb]').forEach((b) => b.onclick = () => { xband = xband === b.dataset.xb ? null : b.dataset.xb; draw(); });
+  draw();
+}
 function drawMembers(members) {
   const t = mfilter.text.toLowerCase();
   const list = members.filter((m) => (!t || (m.name || '').toLowerCase().includes(t) || m.email.includes(t) || (m.roles || []).some((r) => r.positionName.toLowerCase().includes(t)))
@@ -1999,6 +2096,7 @@ function drawMembers(members) {
       const start = act.filter((m) => (m.roles || []).filter((r) => !r.ended).every((r) => r.upcoming)).length, norole = members.filter((m) => m.status === 'active').length - act.length;
       return `<section class="glass panel mcount"><div class="mc-main"><b>${act.length}</b><span><span class="mc-l">active member${act.length === 1 ? '' : 's'}</span><span class="meta">Linked with a current role${start ? `, including ${start} starting soon` : ''}.${isOrgAdmin() ? ' <a href="#/billing">This is what you’re billed for</a>.' : ''}</span></span></div>
         <div class="mc-side">${inv ? `<span><b>${inv}</b> invited</span>` : ''}${norole ? `<span><b>${norole}</b> with no current role</span>` : ''}</div></section>`; })()}
+    ${expiryPanelHtml(members)}
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
       <select id="mstatus" aria-label="Show">
@@ -2036,6 +2134,7 @@ function drawMembers(members) {
     tr.onkeydown = (e) => { if (e.key === 'Enter' && !e.target.closest('.msel-cell')) open(); };
   }
   bindBulk(members);
+  bindExpiryPanel(members);
 }
 // Not active: left or removed (records kept 7 years), declined invitations, linked with no current role
 let inactiveOpen = false;

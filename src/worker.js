@@ -442,7 +442,7 @@ async function api(request, env, url) {
     const now = Date.now();
     const window = Math.floor(now / ID_WINDOW_MS);
     const code = await idCode(env, person.public_id, window);
-    return json({ code, url: `${url.origin}/v/${code}`, expiresInMs: (window + 1) * ID_WINDOW_MS - now });
+    return json({ code, url: `${url.origin}/v/${code}`, pin: await idPin(env, person.public_id, window), expiresInMs: (window + 1) * ID_WINDOW_MS - now });
   }
 
   // ---- SportsVIA verifier (platform admin) ----
@@ -1108,6 +1108,11 @@ async function idCode(env, publicId, window) {
   return `${publicId.replace(/-/g, '')}.${window.toString(36)}.${sig}`;
 }
 
+// A 6-digit code shown under the QR code, for when it can't be scanned. Changes with the QR code (every minute).
+async function idPin(env, publicId, window) {
+  if (!env.ID_SECRET || String(env.ID_SECRET).length < 20) throw new HttpError(500, 'The Digital ID isn’t set up yet (ID_SECRET is missing).');
+  return String(parseInt((await hmacHex(env.ID_SECRET, `pin|${publicId}|${window}`)).slice(0, 10), 16) % 1e6).padStart(6, '0');
+}
 async function verifyIdPage(request, env, url, code) {
   const html = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
   const parts = code.split('.');
@@ -1265,11 +1270,28 @@ async function orgApi(request, env, person, orgId, p) {
   if (acct.kind === 'suspended' && !support && !(p === '/export' && m === 'GET')) {
     throw new HttpError(403, 'This organisation’s SportsVIA account has been deactivated. Please contact SportsVIA.');
   }
-  if (acct.kind === 'read_only' && m !== 'GET' && !['/reports', '/audit-report', '/spreadsheets', '/notifications/read'].includes(p)) {
+  if (acct.kind === 'read_only' && m !== 'GET' && !['/reports', '/audit-report', '/spreadsheets', '/notifications/read', '/id-check'].includes(p)) {
     throw new HttpError(403, acct.reason === 'leaving'
       ? 'Your organisation is leaving SportsVIA, so the portal is read-only. You can still view and download everything.'
       : acct.reason === 'plan_ended' ? 'Your plan has ended, so the portal is read-only. Contact SportsVIA to renew it.'
       : 'Your free trial has ended, so the portal is read-only. Choose a plan to keep going.');
+  }
+  // Role check without scanning: their SportsVIA ID and the 6-digit code on their Digital ID.
+  // Gives back the same Digital ID page a scan opens. Limited, so codes can't be guessed.
+  if (p === '/id-check' && m === 'POST') {
+    const b = await request.json().catch(() => ({}));
+    const digits = String(b.publicId || '').toUpperCase().replace(/[^0-9]/g, '');
+    const pin = String(b.pin || '').replace(/\D/g, '');
+    if (digits.length !== 8) throw new HttpError(400, 'Enter their SportsVIA ID, like SV-1234-5678');
+    if (pin.length !== 6) throw new HttpError(400, 'Enter the 6-digit code from their Digital ID');
+    await limit(db, `id-pin:${person.id}`, 10, 10, 'Too many codes tried. Please wait 10 minutes, or scan their QR code instead.');
+    const publicId = `SV-${digits.slice(0, 4)}-${digits.slice(4)}`;
+    const who = await first(db, 'SELECT id FROM people WHERE public_id = ?', publicId);
+    const nowWindow = Math.floor(Date.now() / ID_WINDOW_MS);
+    let ok = null;
+    if (who) for (const w of [nowWindow, nowWindow - 1]) if ((await idPin(env, publicId, w)) === pin) { ok = w; break; }
+    if (ok === null) throw new HttpError(400, 'That ID and code don’t match. Codes change every minute, so ask them for the one showing now.');
+    return json({ path: `/v/${await idCode(env, publicId, ok)}` });
   }
   // Opening the portal: who and what it is (and, for support, a record that SportsVIA looked)
   if (p === '/support-info' && m === 'GET') {

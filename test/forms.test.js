@@ -181,3 +181,16 @@ test('document storage is limited by plan: Plus 10 GB, Pro 25 GB, Enterprise 100
   const r = await worker.fetch(new Request(`https://app.test/api/org/${orgId}/documents`, { method: 'POST', headers: { cookie: owner }, body: fd }), env, {});
   assert.equal(r.status, 413); assert.match((await r.json()).error, /10\.0 GB/);
 });
+
+test('role check by code: their SportsVIA ID and the 6-digit code on their Digital ID', async () => {
+  sql("UPDATE organisations SET account_status = 'active', plan = 'plus' WHERE id = ?", orgId);
+  const idc = await get('/api/id/code', lee);
+  assert.match(idc.pin, /^\d{6}$/);
+  const pid = row("SELECT public_id FROM people WHERE email = 'lee@club.test'").public_id;
+  const ok = await post(`/api/org/${orgId}/id-check`, owner, { publicId: pid, pin: idc.pin.slice(0, 3) + ' ' + idc.pin.slice(3) });
+  assert.equal(ok.status, 200);
+  const { path } = await ok.json();
+  assert.equal(path, new URL(idc.url).pathname, 'opens the same Digital ID page a scan would');
+  const bad = await post(`/api/org/${orgId}/id-check`, owner, { publicId: pid, pin: idc.pin === '000000' ? '111111' : '000000' });
+  assert.equal(bad.status, 400);
+});

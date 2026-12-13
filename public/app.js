@@ -26,7 +26,7 @@ const mask = (n) => (n ? '•••• ' + esc(String(n).replace(/\s+/g, '').sli
 let offlineSince = null; // set when showing a saved copy because there's no signal
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 window.addEventListener('online', () => { if (offlineSince !== null) { me = null; render(); } });
-const offlineNote = () => offlineSince === null ? '' : `<div class="offline-note">${icon('clock', 15)} <span>No signal. Showing your passport as it was ${offlineSince ? `at ${esc(new Date(offlineSince).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}` : 'when you were last online'}.</span></div>`;
+const offlineNote = () => offlineSince === null ? '' : `<div class="offline-note">${icon('nowifi', 16, 2.2)} <span>No connection. Showing your passport as it was ${offlineSince ? `at ${esc(new Date(offlineSince).toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}` : 'when you were last online'}.</span></div>`;
 // After an update goes live, an app that was already open reloads itself (once per version),
 // so nobody is left using an old screen against a newer server.
 let svBootVersion = null;
@@ -74,6 +74,7 @@ const I = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
   clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 12.5l2 2 4-4.5"/>',
+  nowifi: '<path d="M12 19.5h.01M8.6 16a5 5 0 0 1 6.8 0M5.2 12.6a10 10 0 0 1 9.3-2.5M18.8 12.6a10 10 0 0 0-1.9-1.4M2 9.2a15 15 0 0 1 6.4-3.6M22 9.2a15 15 0 0 0-9.6-4.1"/><path d="M3 3l18 18"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
 };
 const icon = (name, size = 20, sw = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[name]}</svg>`;
@@ -520,7 +521,7 @@ function installSheet() {
     wrap.innerHTML = `<div class="sheet glass tall" role="dialog" aria-modal="true" aria-labelledby="in-t">
       <div class="label">Get the app</div>
       <h2 id="in-t">Put SportsVIA on your home screen</h2>
-      <p class="muted small">It opens like an app, and your passport still shows when there’s no signal, like on the pool deck. It’s free and there’s nothing to download from an app store.</p>
+      <p class="muted small">It opens like an app, and your passport still shows when there’s no connection, like on the pool deck. It’s free and there’s nothing to download from an app store.</p>
       ${installEvent && k !== 'ios' ? '<button class="btn block" id="in-go" style="margin:12px 0">Install SportsVIA</button><p class="small muted center">Or do it yourself:</p>' : ''}
       <ol class="in-steps">${d.steps.map(([ic, t, x], i) => `<li><span class="in-n">${i + 1}</span><div><div class="in-t">${t}</div>${x ? `<div class="small muted">${x}</div>` : ''}</div></li>`).join('')}</ol>
       ${d.note ? `<p class="small muted">${d.note}</p>` : ''}
@@ -595,7 +596,7 @@ const installCard = () => {
   if (isInstalled()) return '';
   let seen = false; try { seen = localStorage.getItem('sv_install_seen') === '1'; } catch {}
   if (seen) return '';
-  return `<button class="glass card install-card" id="installcard">${icon('plus', 20)}<div class="grow"><div class="title">Get the app</div><div class="meta">Add SportsVIA to your home screen. Works without signal.</div></div>
+  return `<button class="glass card install-card" id="installcard">${icon('plus', 20)}<div class="grow"><div class="title">Get the app</div><div class="meta">Add SportsVIA to your home screen. Works with no connection.</div></div>
     <span class="x" id="installx" aria-label="Not now">×</span></button>`;
 };
 
@@ -1161,7 +1162,7 @@ async function warmChecks() {
   checksWarmed = true;
   for (const c of me.checks) { try { await fetch('/api/me/checks/' + encodeURIComponent(c.id), { credentials: 'same-origin' }); } catch { return; } }
 }
-const queuedNote = () => (queuedIds.size ? `<div class="offline-note queued">${icon('clock', 15)} <span>${queuedIds.size} check${queuedIds.size === 1 ? '' : 's'} saved on your phone. ${queuedIds.size === 1 ? 'It’ll' : 'They’ll'} send when you have signal.</span></div>` : '');
+const queuedNote = () => (queuedIds.size ? `<div class="offline-note queued">${icon(navigator.onLine ? 'clock' : 'nowifi', 15)} <span>${queuedIds.size} check${queuedIds.size === 1 ? '' : 's'} saved on your phone. ${queuedIds.size === 1 ? 'It’ll' : 'They’ll'} send when you’re connected.</span></div>` : '');
 function checksCard(s) {
   const list = s.checks || [];
   if (!list.length) return '';
@@ -1183,7 +1184,7 @@ function viewChecks() {
   show(`
     ${topbar(list.some((c) => c.kind === 'checklist') ? 'Checklists and inspections' : 'Equipment inspections')}
     ${queuedNote()}
-    ${savedHere.length ? `<section class="glass card"><h2>Saved on your phone</h2><ul class="list">${savedHere.map((c) => `<li class="row check-row"><span class="check-thumb">${icon('clock', 20)}</span><div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">Done · waiting for signal to send</div></div></li>`).join('')}</ul></section>` : ''}
+    ${savedHere.length ? `<section class="glass card"><h2>Saved on your phone</h2><ul class="list">${savedHere.map((c) => `<li class="row check-row"><span class="check-thumb">${icon('clock', 20)}</span><div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">Done · waiting for a connection to send</div></div></li>`).join('')}</ul></section>` : ''}
     <p class="small muted" style="margin:0 0 12px">Checks your organisation has asked you to do. Anyone responsible can do each one; once it’s done, it’s done for everyone. Equipment inspections start by scanning the QR code on the equipment: tap + then Inspect equipment.</p>
     ${out.length ? `<section class="glass card out-card"><h2>Out of service</h2><ul class="list">${out.map(item).join('')}</ul></section>` : ''}
     ${due.length ? `<section class="glass card"><h2>To do</h2><ul class="list">${due.map(item).join('')}</ul></section>` : '<div class="glass card center"><p style="margin:0">All done. Nice work.</p></div>'}
@@ -1248,7 +1249,7 @@ async function viewScan() {
       // No signal: match the code against the checks saved on this phone
       const h = await qrHashOf(token);
       id = (me?.checks || []).find((c) => c.qrHash === h)?.id || null;
-      if (!id) { problem('No signal, and this equipment isn’t one of the checks saved on your phone.'); return true; }
+      if (!id) { problem('No connection, and this equipment isn’t one of the checks saved on your phone.'); return true; }
     }
     rememberScan(id, token);
     go(`#/check/${id}`);
@@ -1501,7 +1502,7 @@ async function viewCheck(id) {
   let scanned = new URLSearchParams(qs || location.hash.split('?')[1] || '').get('scanned') === '1';
   let c;
   try { c = await api('/me/checks/' + encodeURIComponent(cid)); } catch (e) {
-    const msg = e instanceof TypeError ? 'No signal, and this check hasn’t been saved on your phone yet. Open the app once with signal and your checks are saved for next time.' : e.message;
+    const msg = e instanceof TypeError ? 'No connection, and this check hasn’t been saved on your phone yet. Open the app once while connected and your checks are saved for next time.' : e.message;
     return show(`${topbar('Check', '#/checks')}<div class="error">${esc(msg)}</div>`);
   }
   const qr = c.needsScan ? scannedToken(c.id) : null;
@@ -1662,11 +1663,11 @@ async function viewCheck(id) {
         answers, note: form.note.value, scanned, qr, outOfService: fd.get('outOfService') === '1', photos, extra }));
       forgetScan(c.id);
       await loadQueued();
-      toast('No signal, so it’s saved on your phone. It’ll send by itself when you’re back online.', 'none');
+      toast('No connection, so it’s saved on your phone. It’ll send by itself when you’re back online.', 'none');
       go('#/checks');
     };
     let r;
-    if (!navigator.onLine) { try { return await saveOnPhone(); } catch { btn.disabled = false; btn.textContent = 'Submit'; return toast('Couldn’t save it on your phone. Try again when you have signal.', 'bad'); } }
+    if (!navigator.onLine) { try { return await saveOnPhone(); } catch { btn.disabled = false; btn.textContent = 'Submit'; return toast('Couldn’t save it on your phone. Try again when you’re connected.', 'bad'); } }
     try { r = await api('/me/checks/' + encodeURIComponent(c.id), { method: 'POST', body: fd }); }
     catch (err) {
       if (err instanceof TypeError) { try { return await saveOnPhone(); } catch { /* fall through */ } }
@@ -1733,6 +1734,7 @@ function idCardHtml() {
           <div style="font-size:15px;font-weight:800">Scan to verify</div>
           <div class="small muted" style="margin-top:4px;line-height:1.45">Shows your live status to a coordinator. The code changes every minute, so screenshots don’t work.</div>
           <div class="live"><i></i><span id="countdown">Live</span></div>
+          <div class="id-pin" id="idpin" hidden><span class="small muted">Can’t scan? Give your ID and this code</span><b></b></div>
         </div>
       </div>
     </article>
@@ -1802,8 +1804,10 @@ async function loadIdCode() {
   try {
     // Reuse a code that's still live, so a refresh doesn't flash a spinner
     const cached = idCodeCache && idCodeCache.until - Date.now() > 5000 ? idCodeCache : null;
-    const d = cached ? { url: cached.url, expiresInMs: cached.until - Date.now() } : await api('/id/code');
-    if (!cached) idCodeCache = { url: d.url, until: Date.now() + d.expiresInMs };
+    const d = cached ? { url: cached.url, pin: cached.pin, expiresInMs: cached.until - Date.now() } : await api('/id/code');
+    if (!cached) idCodeCache = { url: d.url, pin: d.pin, until: Date.now() + d.expiresInMs };
+    const pinBox = document.getElementById('idpin');
+    if (pinBox && d.pin) { pinBox.hidden = false; pinBox.querySelector('b').textContent = `${d.pin.slice(0, 3)} ${d.pin.slice(3)}`; }
     box = document.getElementById('qr');
     if (!box) return;
     box.innerHTML = qrImg(d.url, 2);
@@ -1823,11 +1827,11 @@ async function loadIdCode() {
     clearInterval(idTimer); tick(); idTimer = setInterval(tick, 1000);
   } catch (e) {
     // No signal: a live code can't be made offline (it's signed by SportsVIA), so say so plainly
-    box.innerHTML = `<div class="over">No signal</div>`;
+    box.innerHTML = `<div class="over">${icon('nowifi', 22, 2.2)}<span>No connection</span></div>`;
     const cd = document.getElementById('countdown');
     if (cd) { cd.textContent = 'Not live'; cd.parentElement.classList.add('off'); }
     const hint = box.parentElement.querySelector('.small.muted');
-    if (hint) hint.textContent = 'A live code needs signal. The details above are your last saved copy, not a live check. Move somewhere with signal to show a live code.';
+    if (hint) hint.textContent = 'A live code needs an internet connection. The details above are your last saved copy, not a live check. Connect to Wi-Fi or mobile data to show a live code.';
     setTimeout(() => { if (document.getElementById('qr') && navigator.onLine) loadIdCode(); }, 15000);
   }
 }
