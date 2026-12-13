@@ -28,7 +28,7 @@ export const PLANS = [
     features: ['Everything in Basic', 'Forms: incident, child safety and maintenance reports, and your own', 'Equipment registers and inspections (QR codes)', 'Checklists', 'Document uploads, with who’s read them (10 GB of storage)'] },
   { id: 'pro', name: 'Pro', available: false, monthly: 4.0, annual: 3.33, minimumMonthly: 40,
     tagline: 'Adds a training platform, policies and deeper reporting',
-    features: ['Everything in Plus', '25 GB of document storage', 'A training platform for your people', 'Best-practice policy templates', 'Advanced reporting and insights'] },
+    features: ['Everything in Plus', '25 GB of document storage', 'A training platform for your people', 'Contractor compliance: insurance, licences and inductions before they start', 'Best-practice policy templates', 'Advanced reporting and insights'] },
   { id: 'enterprise', name: 'Enterprise', available: false, contact: true,
     tagline: 'For governing bodies and large groups',
     features: ['Everything in Pro', '100 GB of document storage', 'Roll out across affiliated clubs', 'Integrations and single sign-on', 'Dedicated support and invoicing'] },

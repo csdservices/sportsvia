@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.71.1 — 2026-12-13
+- Passport Settings: the organisation portal buttons no longer disappear when you refresh the page. (On a fresh load, a background lookup filled the list first without drawing the buttons, so the page's own lookup thought nothing had changed.)
+- Pro plan (coming soon) now lists **contractor compliance** (insurance, licences and inductions before contractors start). Idea only; not built yet.
+
 ## 0.71.0 — 2026-12-13
 - **Role check: scan inside SportsVIA.** Portal › Role check › **Scan their Digital ID** opens the camera in the page (like the equipment scanner); reading their QR code opens their live Digital ID right there, with their photo and compliance for your roles, then **Check someone else**. Backup: **Can’t scan? Enter their code**: their SportsVIA ID and the **6-digit code** now shown on their Digital ID under the QR code (changes every minute with it). Ten tries per 10 minutes, so codes can’t be guessed. (`POST /api/org/:id/id-check`, `pin` on `/api/id/code`)
 - **Members: expiring and expired.** A panel at the top of Members with Expired, Next 30 days, 31–60 and 61–90 days; tap one to list who and what, filter by qualification, search, and tap a person to open them. (The Expiry outlook page is still there too.)

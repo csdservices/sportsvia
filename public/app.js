@@ -356,7 +356,7 @@ function show(html, { nav = true, tone = null } = {}) {
       <a href="#/me" class="tab ${meOn ? 'on' : ''}" aria-label="Settings">${icon('gear', 22, 1.9)}<span>Settings</span></a>`;
     document.getElementById('plusbtn').onclick = plusSheet;
     // Fetch what Settings shows ahead of time, so switching to it is instant
-    if (!myOrgsCache && !prefetchedOrgs && me) { prefetchedOrgs = true; api('/my-organisations').then((o) => { myOrgsCache = o; }).catch(() => { prefetchedOrgs = false; }); }
+    if (!myOrgsCache && !prefetchedOrgs && me) { prefetchedOrgs = true; api('/my-organisations').then((o) => { myOrgsCache = o; if (location.hash.startsWith('#/me')) paintPortals(o); }).catch(() => { prefetchedOrgs = false; }); }
   }
   if (!same) window.scrollTo(0, 0);
 }
@@ -2372,9 +2372,9 @@ function viewProfile() {
   };
   if (myOrgsCache) paintPortals(myOrgsCache);
   api('/my-organisations').then((o) => {
-    const changed = JSON.stringify(o) !== JSON.stringify(myOrgsCache);
+    // Always draw them once the list arrives (on a fresh load another lookup may have filled the cache first)
     myOrgsCache = o;
-    if (changed && location.hash.startsWith('#/me')) paintPortals(o);
+    if (location.hash.startsWith('#/me')) paintPortals(o);
   }).catch(() => {});
   document.getElementById('out').onclick = async () => { await api('/auth/logout', { method: 'POST' }); try { await caches.delete('sv-data'); } catch {} me = null; types = null; go('#/login'); };
 }
