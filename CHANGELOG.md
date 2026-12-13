@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.72.0 — 2026-12-13
+- **Website and apps on separate addresses (ready, switched off).** Set `SITE_HOSTS` to the website's own address and: that address shows the website at "/" and keeps the public report pages; app pages (/org/, /admin/, /start/, sign-in, Digital ID checks) are sent to `APP_URL`; the app address sends /site/ and /report/ to the website address. Public report links and QR posters use the website address. This stops the installed passport opening the website inside the app. The website's own copy is deployed with `npx wrangler deploy --name sportsvia-site --var WORKER_ROLE:site` and skips the daily jobs. Nothing changes until `SITE_HOSTS` is set.
+
 ## 0.71.1 — 2026-12-13
 - Passport Settings: the organisation portal buttons no longer disappear when you refresh the page. (On a fresh load, a background lookup filled the list first without drawing the buttons, so the page's own lookup thought nothing had changed.)
 - Pro plan (coming soon) now lists **contractor compliance** (insurance, licences and inductions before contractors start). Idea only; not built yet.

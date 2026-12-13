@@ -423,6 +423,7 @@ export async function personFormsApi(request, env, person, p) {
 }
 
 // ---------------------------------------------------------------- public link (no sign-in) and follow-up codes
+const siteBase = (env) => { const h = (env.SITE_HOSTS || '').split(',').map((x) => x.trim()).filter(Boolean)[0]; return h ? `https://${h}` : ''; };
 const ipOf = (request) => request.headers.get('cf-connecting-ip') || 'local';
 export async function publicFormsApi(request, env, p) {
   const db = env.DB, m = request.method;
@@ -474,7 +475,7 @@ export async function orgFormsApi(ctx) {
   const users = await orgUsers(db, orgId);
   const getForm = async (id) => { const x = await first(db, 'SELECT * FROM org_forms WHERE id = ? AND org_id = ? AND archived_at IS NULL', id, orgId); if (!x) throw new HttpError(404, 'Form not found'); return x; };
   const formOut = (x, counts = {}) => ({ id: x.id, template: x.template, title: x.title, description: x.description, prefix: x.prefix, iconEmoji: x.icon_emoji, iconColor: x.icon_color,
-    fields: parseJSON(x.fields, []), anonymous: x.anonymous, publicUrl: x.public_token ? `/report/?f=${x.public_token}` : null, unitId: x.unit_id, place: x.unit_id ? unitPath(units, x.unit_id) : null,
+    fields: parseJSON(x.fields, []), anonymous: x.anonymous, publicUrl: x.public_token ? `${siteBase(env)}/report/?f=${x.public_token}` : null, unitId: x.unit_id, place: x.unit_id ? unitPath(units, x.unit_id) : null,
     positions: parseJSON(x.audience_positions, []) || [], handleMode: x.handle_mode, handlerIds: parseJSON(x.handler_ids, []) || [], handledBy: handleWord(x, users), active: !!x.active,
     open: counts.open || 0, total: counts.total || 0, updatedAt: x.updated_at, canSee: x.handle_mode !== 'people' || (parseJSON(x.handler_ids, []) || []).includes(person.id) });
   const readSettings = (b, base = {}) => {
@@ -530,7 +531,7 @@ export async function orgFormsApi(ctx) {
       const token = b.on ? (b.renew || !x.public_token ? randomToken(18) : x.public_token) : null;
       await run(db, "UPDATE org_forms SET public_token = ?, updated_at = datetime('now') WHERE id = ?", token, x.id);
       await audit(db, person.id, b.on ? (b.renew ? 'form_link_renewed' : 'form_link_on') : 'form_link_off', 'org_form', x.id, { orgId });
-      return json({ publicUrl: token ? `/report/?f=${token}` : null });
+      return json({ publicUrl: token ? `${siteBase(env)}/report/?f=${token}` : null });
     }
     const s = readSettings(b, formOut(x));
     await run(db, `UPDATE org_forms SET title = ?, description = ?, prefix = ?, icon_emoji = ?, icon_color = ?, fields = ?, anonymous = ?, unit_id = ?, audience_positions = ?, handle_mode = ?, handler_ids = ?, active = ?, updated_at = datetime('now') WHERE id = ?`,

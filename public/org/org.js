@@ -3940,7 +3940,7 @@ function formSheet(x) {
   if (!x) return;
   const fs = cache.forms;
   const roles = x.positions.map((id) => fs.positions.find((p) => p.id === id)?.name).filter(Boolean);
-  const url = x.publicUrl ? location.origin + x.publicUrl : null;
+  const url = x.publicUrl ? (x.publicUrl.startsWith('http') ? x.publicUrl : location.origin + x.publicUrl) : null;
   const dr = modal(`<div class="meta">Form · reports numbered ${esc(x.prefix)}-0001</div><div class="fr-formhead">${formIcon(x, true)}<h2>${esc(x.title)}</h2></div>
     ${x.description ? `<p style="margin:0 0 12px">${esc(x.description)}</p>` : ''}
     <div class="fr-facts">

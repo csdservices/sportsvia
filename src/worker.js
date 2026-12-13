@@ -54,6 +54,8 @@ export default {
   },
   // Daily at 7am Brisbane (see [triggers] in wrangler.toml): expiry reminders and organisation summaries
   async scheduled(event, env, ctx) {
+    // The website's own copy (deployed with --var WORKER_ROLE:site) leaves the daily jobs to the app
+    if (env.WORKER_ROLE === 'site') return;
     env = protectEnv(env);
     // Every 15 minutes: due-by times for equipment checks. Once a day (7am Brisbane): everything else.
     if (event.cron === '*/15 * * * *') { ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runInspectionTimers(env); })()); return; }
@@ -80,12 +82,33 @@ async function route(request, env) {
   }
   if (pathname === '/auth/verify') return verifyLogin(request, env, url);
   if (pathname.startsWith('/v/')) return verifyIdPage(request, env, url, decodeURIComponent(pathname.slice(3)));
-  // The public website on its own domain: "/" is the website, not the passport
-  if (pathname === '/' && (env.SITE_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean).includes(url.hostname)) {
-    return env.ASSETS.fetch(new Request(new URL('/site/', url), request));
+  // Website and apps on separate addresses (SITE_HOSTS). The website address shows the website and the
+  // public report pages; anything for the apps is sent to the app address (APP_URL), and the other way round.
+  // Separate addresses stop the installed passport from opening the website inside the app.
+  const sep = addresses(env, url);
+  if (sep) {
+    const to = (origin, path) => Response.redirect(origin + path + url.search, 302);
+    if (sep.onSite) {
+      if (pathname === '/') return env.ASSETS.fetch(new Request(new URL('/site/', url), request));
+      if (pathname === '/site/' || pathname === '/site/index.html') return to(sep.site, '/');
+      if (/^\/(org|admin|start)(\/|$)/.test(pathname) || pathname.startsWith('/auth/') || pathname.startsWith('/v/')) return to(sep.app, pathname);
+    } else {
+      if (pathname === '/site/' || pathname === '/site/index.html') return to(sep.site, '/');
+      if (/^\/site\/[^/]+\.html$/.test(pathname) || /^\/report(\/|$)/.test(pathname)) return to(sep.site, pathname);
+    }
   }
   return env.ASSETS.fetch(request);
 }
+
+// The website's and the apps' addresses, when they're separate (SITE_HOSTS set). Not on a local test server.
+function addresses(env, url) {
+  const hosts = (env.SITE_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  if (!hosts.length || !env.APP_URL || ['localhost', '127.0.0.1'].includes(url.hostname)) return null;
+  const app = new URL(env.APP_URL).origin;
+  if (hosts.includes(new URL(app).hostname)) return null;
+  return { onSite: hosts.includes(url.hostname), site: `https://${hosts[0]}`, app };
+}
+export const siteOrigin = (env) => { const h = (env.SITE_HOSTS || '').split(',').map((x) => x.trim()).filter(Boolean)[0]; return h ? `https://${h}` : ''; };
 
 // ------------------------------------------------------------------ API
 async function api(request, env, url) {
