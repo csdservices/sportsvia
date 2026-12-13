@@ -211,3 +211,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .fit-why li { display: grid; gap: 2px; padding: 12px 14px 12px 40px; border-radius: 14px; background: rgba(255,255,255,.05); position: relative; }
 .fit-why li::before { content: '✓'; position: absolute; left: 14px; top: 12px; color: var(--lime); font-weight: 900; }
 .fit-why span { color: var(--muted); font-size: 14.5px; line-height: 1.45; }
+/* Hero: the place word that changes */
+.rot { display: inline-block; color: inherit; text-decoration: underline; text-decoration-color: var(--lime); text-decoration-thickness: .08em; text-underline-offset: .14em; transition: opacity .35s ease, transform .35s ease; }
+.rot.out { opacity: 0; transform: translateY(.25em); }

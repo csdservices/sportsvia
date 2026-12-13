@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.72.2 — 2026-12-13
+- Website hero: “Know every person **on deck** is qualified to work” now changes the place every 5 seconds with a soft fade: on deck, in the water, on court, in the office, on the field, in the gym, on the beach, on the mat, behind the bar. Underlined in lime; stays on “on deck” for people who’ve asked their device for less motion, and pauses when the tab isn’t showing.
+
 ## 0.72.1 — 2026-12-13
 - **Website and app separated**: the website is now at sportsvia-site.csdhello.workers.dev (its own Worker, `sportsvia-site`); the passport, portal and Control Centre stay at sportsvia.csdhello.workers.dev. `SITE_HOSTS` set.
 

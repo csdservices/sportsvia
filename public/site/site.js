@@ -118,3 +118,17 @@ function drawFit() {
   };
 }
 drawFit();
+
+// Hero: where people work changes every 5 seconds (stays put for people who prefer less motion)
+(() => {
+  const el = document.getElementById('rot');
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const places = ['on deck', 'in the water', 'on court', 'in the office', 'on the field', 'in the gym', 'on the beach', 'on the mat', 'behind the bar'];
+  let i = 0;
+  setInterval(() => {
+    if (document.hidden) return;
+    i = (i + 1) % places.length;
+    el.classList.add('out');
+    setTimeout(() => { el.textContent = places[i]; el.classList.remove('out'); }, 350);
+  }, 5000);
+})();
