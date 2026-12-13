@@ -24,14 +24,14 @@ export const PLANS = [
     tagline: 'Qualifications and compliance',
     features: ['Roles with required qualifications', 'Every certificate checked by SportsVIA', 'Approvals, reminders and expiry tracking', 'QLD Blue Card register', 'Compliance reports (PDF and spreadsheet)', 'Digital ID and Role check', 'Record your own in-house training', 'Sites, sports and clubs with their own admins'] },
   { id: 'plus', name: 'Plus', available: true, monthly: 3.0, annual: 2.5, minimumMonthly: 30,
-    tagline: 'Adds equipment, checklists and documents',
-    features: ['Everything in Basic', 'Equipment registers and inspections (QR codes)', 'Checklists', 'Document uploads, with who’s read them'] },
+    tagline: 'Adds forms, equipment, checklists and documents',
+    features: ['Everything in Basic', 'Forms: incident, child safety and maintenance reports, and your own', 'Equipment registers and inspections (QR codes)', 'Checklists', 'Document uploads, with who’s read them (10 GB of storage)'] },
   { id: 'pro', name: 'Pro', available: false, monthly: 4.0, annual: 3.33, minimumMonthly: 40,
     tagline: 'Adds a training platform, policies and deeper reporting',
-    features: ['Everything in Plus', 'A training platform for your people', 'Best-practice policy templates', 'Advanced reporting and insights'] },
+    features: ['Everything in Plus', '25 GB of document storage', 'A training platform for your people', 'Best-practice policy templates', 'Advanced reporting and insights'] },
   { id: 'enterprise', name: 'Enterprise', available: false, contact: true,
     tagline: 'For governing bodies and large groups',
-    features: ['Everything in Pro', 'Roll out across affiliated clubs', 'Integrations and single sign-on', 'Dedicated support and invoicing'] },
+    features: ['Everything in Pro', '100 GB of document storage', 'Roll out across affiliated clubs', 'Integrations and single sign-on', 'Dedicated support and invoicing'] },
 ];
 export const planById = (id) => PLANS.find((p) => p.id === id) || null;
 
@@ -39,6 +39,7 @@ export const planById = (id) => PLANS.find((p) => p.id === id) || null;
 export const FEATURES = {
   equipment: { plan: 'plus', name: 'Equipment, inspections and checklists' },
   documents: { plan: 'plus', name: 'Documents' },
+  forms: { plan: 'plus', name: 'Forms' },
 };
 const RANK = { basic: 1, plus: 2, pro: 3, enterprise: 4 };
 const TRIAL_PLAN = 'plus'; // a free trial gets the best plan on sale now
@@ -50,6 +51,9 @@ export function featurePlan(org) {
   if (!org.account_status && !org.plan) return 'enterprise';
   return RANK[org.plan] ? org.plan : 'basic';
 }
+// Document storage by plan (current versions of the organisation's uploaded documents)
+export const STORAGE_GB = { basic: 0, plus: 10, pro: 25, enterprise: 100 };
+export const storageLimit = (org) => STORAGE_GB[featurePlan(org)] * 1024 ** 3;
 export function featuresOf(org) {
   const have = RANK[featurePlan(org)];
   return Object.fromEntries(Object.entries(FEATURES).map(([k, f]) => [k, have >= RANK[f.plan]]));

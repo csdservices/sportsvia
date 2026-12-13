@@ -3,6 +3,7 @@
 import { qrSVG } from './qr.js';
 import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
+import { mountForm, answersHtml } from './forms.js';
 
 const app = document.getElementById('app');
 let myOrgsCache = null, prefetchedOrgs = false; // Settings: organisation portal buttons, kept between visits
@@ -71,6 +72,7 @@ const I = {
   pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
   clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 12.5l2 2 4-4.5"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
 };
@@ -322,6 +324,7 @@ async function render() {
       case 'docs': return viewDocs();
       case 'doc': return viewDoc(parts[1]);
       case 'read': return viewReader(parts[1]);
+      case 'report': return parts[1] === 'new' ? viewReportForm(parts[2]) : parts[1] === 'mine' ? viewMyReport(parts[2]) : viewReports();
       default: return go('#/');
     }
   } catch (e) {
@@ -644,6 +647,7 @@ function plusSheet() {
   const linked = (me?.organisations || []).length || checks.length;
   const actions = [...PLUS_ACTIONS,
     ...(linked ? [{ href: '#/scan', icon: 'qr', title: 'Inspect equipment', meta: 'Scan the QR code on the equipment to start its inspection' }] : []),
+    ...((me?.forms || []).length ? [{ href: '#/report', icon: 'flag', title: 'Make a report', meta: 'An incident, a child safety concern, something broken, and more' }] : []),
     ...(checks.length ? [{ href: '#/checks', icon: 'clip', title: 'Checklists and inspections',
       meta: due.length ? `${due.length} to do${due.some((c) => c.overdue) ? ', including overdue' : ''}` : 'Everything your organisation has asked you to do' }] : [])];
   const wrap = document.createElement('div');
@@ -1320,6 +1324,7 @@ function viewMyOrg() {
         <div class="meta">${esc(d.categoryWord)}${d.place ? ` · ${esc(d.place)}` : ''}</div></div>${pill('warn', 'To read')}</a></li>`).join('')}</ul>${toRead.length > 5 ? `<p class="meta" style="margin:6px 0 0">and ${toRead.length - 5} more to read</p>` : ''}`
         : `<div class="all-done">${dot('ok')}<span>You’ve read everything you need to.</span></div>`}
       <a class="btn ghost block docs-btn" href="#/docs">${icon('doc', 18)} View documents <span class="docs-n">${docs.length}</span></a></section>`; })() : ''}
+    ${reportCard(org)}
     <section class="glass card"><div class="org-sect-h"><h2>Your roles</h2></div>
       ${roles.map((r) => { const [t, l] = rolePill(r); return `<div class="role-line"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc([r.place, r.upcoming ? `starts ${fmt(r.startDate)}` : '', r.endDate ? `ends ${fmt(r.endDate)}` : ''].filter(Boolean).join(' · ') || 'Whole organisation')}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
       <a class="org-foot" href="#/orgs">${icon('link', 16)}<span class="grow">Your link and what they can see</span>${icon('chev', 16)}</a>
@@ -2253,13 +2258,22 @@ function myRoleBadges(orgAccess) {
   return badges.map(([k, t]) => `<span class="role-badge ${k}">${esc(t)}</span>`).join('');
 }
 // Organisation portal buttons and role badges on Settings. Kept from last time so the page appears whole, then refreshed quietly.
+// The portal button in the organisation's own colour, with text dark or light so it can be read
+function portalStyle(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return '';
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const l = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const lum = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+  const light = '#' + c.map((v) => Math.round(v + (255 - v) * 0.55).toString(16).padStart(2, '0')).join('');
+  return `--pb:${hex};--pb-light:${light};--pb-ink:${lum > 0.35 ? '#0b1a10' : '#ffffff'};--pb-glow:${hex}59`;
+}
 function paintPortals(o) {
     const pb = document.getElementById('portalbtn');
     // One button per organisation, each opening that organisation's portal
     if (o.length && pb) {
       const ROLE = { owner: 'Owner', admin: 'Admin', approver: 'Approver' };
       const ini = (n) => n.replace(/\(.*?\)/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-      pb.innerHTML = `${o.length > 1 || me.person.isAdmin || me.person.adminStep ? `<div class="label me-label">Organisation portal${o.length > 1 ? 's' : ''}</div>` : ''}` + o.map((x) => `<a class="portal-btn" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
+      pb.innerHTML = `${o.length > 1 || me.person.isAdmin || me.person.adminStep ? `<div class="label me-label">Organisation portal${o.length > 1 ? 's' : ''}</div>` : ''}` + o.map((x) => `<a class="portal-btn ${x.accent ? 'branded' : ''}" style="${x.accent ? portalStyle(x.accent) : ''}" href="/org/?org=${encodeURIComponent(x.id)}#/overview">
         ${x.logoUrl ? `<img src="${esc(x.logoUrl)}" alt="" class="org-logo-sm big">` : `<span class="portal-ic org-ini" style="${x.accent ? `background:${esc(x.accent)};color:#0b1a10` : ''}">${esc(ini(x.name))}</span>`}
         <div class="grow"><div class="t">${o.length > 1 ? esc(x.name) : 'Open organisation portal'}</div><div class="s">${o.length > 1 ? `${esc(ROLE[x.role] || '')}${x.scopeName ? ` · ${esc(x.scopeName)}` : ''} · open the portal` : `${esc(x.scopeName ? `${x.name} › ${x.scopeName}` : x.name)} · members, approvals and reports`}</div></div>${icon('chev', 20)}</a>`).join('');
     }
@@ -2550,4 +2564,86 @@ async function viewAdmin() {
   if (me.person.adminStep) return viewTwoStep();
   if (!me.person.isAdmin) return go('#/');
   location.href = '/admin/';
+}
+
+// ------------------------------------------------------------ Forms: make a report
+// Staff report incidents, child safety concerns, maintenance and their organisation's own forms.
+// Anonymous reports keep no name: the person gets a private code instead, kept only on this phone.
+const formIco = (x) => `<span class="doc-ico c-${esc(x.iconColor || 'grey')}${x.iconEmoji ? '' : ' txt'}" aria-hidden="true">${x.iconEmoji ? esc(x.iconEmoji) : 'F'}</span>`;
+const frPillP = (s, w) => `<span class="fr-pill s-${esc(s)}">${esc(w)}</span>`;
+const anonKept = () => { try { return JSON.parse(localStorage.getItem('sv-anon-reports') || '[]'); } catch { return []; } };
+const keepAnon = (x) => { try { localStorage.setItem('sv-anon-reports', JSON.stringify([x, ...anonKept()].slice(0, 30))); } catch {} };
+let formsCache = null;
+const loadForms = async (again) => (formsCache && !again ? formsCache : (formsCache = await api('/me/forms')));
+const whenShort = (at) => new Date(String(at).replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+// The Organisation tab's "Report something" card
+function reportCard(org) {
+  const forms = (me.forms || []).filter((x) => x.orgId === org.orgId);
+  if (!forms.length) return '';
+  return `<section class="glass card"><div class="org-sect-h"><h2>Report something</h2><a class="more-link" href="#/report">My reports ${icon('chev', 14)}</a></div>
+    <div class="rep-tiles">${forms.map((x) => `<a class="rep-tile" href="#/report/new/${esc(x.id)}">${formIco(x)}<span>${esc(x.title)}</span></a>`).join('')}</div></section>`;
+}
+
+async function viewReports() {
+  show(`${topbar('Reports')}<div class="glass card"><div class="skel"><div class="skel-line w60"></div><div class="skel-line"></div></div></div>`);
+  let d; try { d = await loadForms(true); } catch (e) { return show(`${topbar('Reports')}<div class="error">${esc(e.message)}</div>`); }
+  const anon = anonKept();
+  const byOrg = [...new Set(d.forms.map((x) => x.orgName))];
+  show(`${topbar('Reports')}
+    ${d.forms.length ? byOrg.map((o) => `<section class="glass card"><h2>Make a report${byOrg.length > 1 ? ` · ${esc(o)}` : ''}</h2><ul class="list">${d.forms.filter((x) => x.orgName === o).map((x) => `<li><a class="row" href="#/report/new/${esc(x.id)}">${formIco(x)}
+      <div class="grow"><div class="title">${esc(x.title)}</div>${x.description ? `<div class="meta">${esc(x.description)}</div>` : ''}${x.anonymous !== 'off' ? `<div class="meta">${icon('lock', 12)} ${x.anonymous === 'always' ? 'Always anonymous' : 'You can stay anonymous'}</div>` : ''}</div>${icon('chev', 18)}</a></li>`).join('')}</ul></section>`).join('')
+      : '<div class="glass card center"><p style="margin:0">Your organisation hasn’t set up any forms yet.</p></div>'}
+    <section class="glass card"><h2>Reports you’ve sent</h2>${d.reports.length ? `<ul class="list">${d.reports.map((r) => `<li><a class="row" href="#/report/mine/${esc(r.id)}">${formIco(r)}<div class="grow"><div class="title">${esc(r.ref)} · ${esc(r.formTitle)}</div>
+      <div class="meta">${esc(r.orgName)} · sent ${esc(whenShort(r.sentAt))}</div><div style="margin-top:4px">${frPillP(r.status, r.statusWord)}${r.lastReply ? ' <span class="pill info">Reply</span>' : ''}</div></div>${icon('chev', 18)}</a></li>`).join('')}</ul>` : '<p class="meta" style="margin:0">None yet.</p>'}</section>
+    <section class="glass card"><h2>Anonymous reports</h2><p class="small muted" style="margin:0 0 10px">These have no name on them. Check for replies with the private code you were given.</p>
+      ${anon.length ? `<ul class="list">${anon.map((a, i) => `<li><button type="button" class="row" data-anon="${i}" style="width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;cursor:pointer">${icon('lock', 18)}<div class="grow"><div class="title">${esc(a.ref)} · ${esc(a.formTitle || 'Report')}</div><div class="meta">${esc(a.orgName || '')} · ${esc(whenShort(a.at))}</div></div>${icon('chev', 18)}</button></li>`).join('')}</ul>` : ''}
+      <a class="btn ghost block" href="/report/?check=1" style="margin-top:10px">Check with a code</a></section>`);
+  for (const b of document.querySelectorAll('[data-anon]')) b.onclick = () => { location.href = `/report/?check=1#${encodeURIComponent(anon[Number(b.dataset.anon)].code)}`; };
+}
+
+async function viewReportForm(id) {
+  let d; try { d = await loadForms(); } catch (e) { return show(`${topbar('Report', '#/report')}<div class="error">${esc(e.message)}</div>`); }
+  const x = d.forms.find((y) => y.id === id);
+  if (!x) return go('#/report');
+  const draftKey = `sv-draft-${x.id}`;
+  let draft = {}; try { draft = JSON.parse(localStorage.getItem(draftKey) || '{}'); } catch {}
+  const places = x.places || [];
+  show(`${topbar(x.title, '#/report')}
+    <section class="glass card fr-intro">${formIco(x)}<div class="grow"><div class="label">${esc(x.orgName)}</div>${x.description ? `<p class="small muted" style="margin:4px 0 0">${esc(x.description)}</p>` : ''}</div></section>
+    ${x.anonymous === 'optional' ? `<section class="glass card"><label class="anon-row"><div class="grow"><div class="title">${icon('lock', 15)} Stay anonymous</div><div class="meta">Your name won’t be stored with this report, not even by SportsVIA. You’ll get a private code to see replies.</div></div><input type="checkbox" class="switch" id="anon"></label></section>`
+      : x.anonymous === 'always' ? `<div class="glass card small">${icon('lock', 15)} This form is always anonymous. Your name isn’t stored with it.</div>` : ''}
+    ${places.length > 1 ? `<section class="glass card"><label class="fm-label" for="fplace">Where?</label><select class="fm-in" id="fplace">${places.map((p) => `<option value="${esc(p.id)}" ${(draft._place || x.defaultPlace) === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></section>` : ''}
+    <section class="glass card"><div class="fm" id="fform"></div></section>
+    <button class="btn block" id="fsend" style="margin:6px 0 8px">Send the report</button>
+    <p class="small muted center" id="fdraft">Saved on this phone as you go, until you send it.</p>`, { nav: false });
+  const fm = mountForm(document.getElementById('fform'), x.fields, { values: draft, equipment: x.equipment || [],
+    onChange: (v) => { try { const keep = Object.fromEntries(Object.entries(v).filter(([k]) => !x.fields.find((q) => q.id === k && q.kind === 'photos'))); keep._place = document.getElementById('fplace')?.value; localStorage.setItem(draftKey, JSON.stringify(keep)); } catch {} } });
+  document.getElementById('fsend').onclick = async (e) => {
+    if (fm.check()) return;
+    const btn = e.currentTarget, anon = x.anonymous === 'always' || !!document.getElementById('anon')?.checked;
+    btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      const out = await api(`/me/forms/${encodeURIComponent(x.id)}`, { method: 'POST', body: JSON.stringify({ unitId: document.getElementById('fplace')?.value || places[0]?.id || null, answers: fm.answers(), anonymous: anon }) });
+      try { localStorage.removeItem(draftKey); } catch {}
+      formsCache = null;
+      if (out.code) keepAnon({ ref: out.ref, code: out.code, formTitle: x.title, orgName: x.orgName, at: new Date().toISOString().replace('T', ' ').slice(0, 19) });
+      show(`<section class="glass card center fr-done">${dot('ok')}<h2 style="margin:12px 0 4px">Report sent</h2><p class="muted" style="margin:0 0 6px">${esc(x.orgName)} has your ${esc(x.title.toLowerCase())}.</p><div class="fr-ref-big">${esc(out.ref)}</div>
+        ${out.code ? `<p class="small" style="margin:14px 0 6px"><b>Your private code.</b> It’s the only way to see replies, because your name isn’t on the report. It’s saved on this phone; write it down too.</p><div class="fr-code">${esc(out.code)}</div>` : '<p class="small muted">You’ll be told when they reply or close it.</p>'}
+        <a class="btn block" href="${out.id ? `#/report/mine/${esc(out.id)}` : '#/report'}" style="margin-top:16px">${out.id ? 'See the report' : 'Done'}</a><a class="btn ghost block" href="#/org" style="margin-top:8px">Back to ${esc(x.orgName)}</a></section>`);
+    } catch (err) { btn.disabled = false; btn.textContent = 'Send the report'; toast(err.message, 'bad'); }
+  };
+}
+
+async function viewMyReport(id) {
+  let r; try { r = await api(`/me/reports/${encodeURIComponent(id)}`); } catch (e) { return show(`${topbar('Report', '#/report')}<div class="error">${esc(e.message)}</div>`); }
+  show(`${topbar(r.ref, '#/report')}
+    <section class="glass card fr-intro">${formIco(r)}<div class="grow"><div class="title">${esc(r.formTitle)}</div><div class="meta">${esc([r.orgName, r.place].filter(Boolean).join(' · '))} · sent ${esc(whenShort(r.sentAt))}</div><div style="margin-top:6px">${frPillP(r.status, r.statusWord)}</div></div></section>
+    <section class="glass card"><h2>Messages</h2><div class="fr-thread">${r.messages.map((m) => m.event ? `<div class="fr-ev">${esc(m.event)} · ${esc(whenShort(m.at))}</div>` : `<div class="fr-msg ${m.from === 'you' ? 'out' : ''}"><div class="who">${esc(m.from === 'you' ? 'You' : m.from)} · ${esc(whenShort(m.at))}</div><p>${esc(m.body)}</p></div>`).join('') || '<p class="meta" style="margin:0">No messages yet. You’ll be told when there’s a reply.</p>'}</div>
+      <textarea class="fm-in" id="rmsg" rows="3" maxlength="3000" placeholder="Add more information" style="margin-top:12px"></textarea><button class="btn ghost block" id="rsend" style="margin-top:8px">Send</button></section>
+    <section class="glass card"><h2>What you reported</h2>${answersHtml(r.fields, r.answers)}</section>`);
+  document.getElementById('rsend').onclick = async (e) => {
+    const t = document.getElementById('rmsg').value; e.currentTarget.disabled = true;
+    try { await api(`/me/reports/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify({ message: t }) }); toast('Sent'); viewMyReport(id); } catch (err) { e.currentTarget.disabled = false; toast(err.message, 'bad'); }
+  };
 }

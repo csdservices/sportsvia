@@ -7,7 +7,7 @@ import { loadUnits, subtree, unitPath } from './structure.js';
 import { notify } from './notify.js';
 import { isAssigned } from './inspections.js';
 import { buildDocumentAudit } from './report.js';
-import { orgsWith } from './plans.js';
+import { orgsWith, storageLimit, featurePlan } from './plans.js';
 
 // Document icons: a colour from this palette and/or one emoji (organisations choose; staff see it in their passport)
 export const ICON_COLORS = ['blue', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'purple', 'teal', 'grey'];
@@ -115,6 +115,19 @@ export async function orgDocumentsApi(ctx) {
     if (!d || !visible(d)) throw new HttpError(404, 'Not found');
     return d;
   };
+  // Storage used by the organisation's documents (current versions), against its plan's limit
+  const storage = async () => {
+    const org = await first(db, 'SELECT id, plan, account_status FROM organisations WHERE id = ?', orgId);
+    const used = (await first(db, 'SELECT coalesce(sum(size), 0) AS n FROM org_documents WHERE org_id = ? AND archived_at IS NULL', orgId)).n;
+    return { used, limit: storageLimit(org), plan: featurePlan(org) };
+  };
+  const roomFor = async (bytes, replacing = 0) => {
+    const s = await storage();
+    if (s.used - replacing + bytes > s.limit) {
+      const gb = (n) => `${(n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1)} GB`;
+      throw new HttpError(413, `Your documents would go over your plan’s ${gb(s.limit)} of storage (${gb(s.used)} used). Remove documents you no longer need${s.plan === 'plus' ? ', or move to Pro for 25 GB' : s.plan === 'pro' ? ', or talk to us about Enterprise (100 GB)' : ''}.`, { storageFull: true });
+    }
+  };
   // Who a document is for, right now: active members matching its audience
   const audienceOf = async (docs) => {
     const mems = await all(db, `SELECT ms.id, ms.person_id, pe.given_name, pe.family_name, pe.email FROM memberships ms JOIN people pe ON pe.id = ms.person_id WHERE ms.org_id = ? AND ms.status = 'active'`, orgId);
@@ -156,7 +169,7 @@ export async function orgDocumentsApi(ctx) {
         addedBy: [d.by_given, d.by_family].filter(Boolean).join(' ') || null, audit: auditState(d),
         fileUrl: `/api/org/${encodeURIComponent(orgId)}/documents/${d.id}/file` };
     });
-    if (p === '/documents' ) return json({ categories: CATEGORIES, positions, documents: list });
+    if (p === '/documents' ) return json({ categories: CATEGORIES, positions, documents: list, storage: await storage() });
     // The audit as a PDF: every document, whether it's current, and who has confirmed reading it
     const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
     const me = await first(db, 'SELECT given_name, family_name, email FROM people WHERE id = ?', ctx.person.id);
@@ -171,6 +184,7 @@ export async function orgDocumentsApi(ctx) {
     const form = await request.formData();
     const meta = readMetaFrom(form), file = fileFrom(form);
     if (!file) throw new HttpError(400, 'Choose a file to upload');
+    await roomFor(file.f.size);
     const id = newId(), key = `org-docs/${orgId}/${id}/1-${Date.now()}`;
     await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: file.type } });
     await run(db, `INSERT INTO org_documents (id, org_id, unit_id, title, category, description, filename, content_type, size, storage_key, audience_positions, must_read, review_date, created_by, icon_color, icon_emoji)
@@ -209,6 +223,7 @@ export async function orgDocumentsApi(ctx) {
       const meta = readMetaFrom(form), file = fileFrom(form);
       let key = d.storage_key, version = d.version, name = d.filename, type = d.content_type, size = d.size;
       if (file) {
+        await roomFor(file.f.size, d.size);
         version = d.version + 1; key = `org-docs/${orgId}/${d.id}/${version}-${Date.now()}`; name = file.name; type = file.type; size = file.f.size;
         await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: type } });
       }

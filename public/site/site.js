@@ -63,3 +63,58 @@ $('#enquiry').addEventListener('submit', async (e) => {
   } catch (err) { out.innerHTML = `<div class="bad-msg">${esc(err.message)}</div>`; }
   btn.disabled = false; btn.textContent = 'Send';
 });
+
+// "Is it for me?": six questions, one at a time, then an honest answer with a plan, a rough price
+// and only the reasons that apply. "Talk to us" fills in the contact form with the answers.
+const FIT = [
+  ['compliant', 'Is your organisation currently compliant?', ['Yes, and I can prove it', 'Mostly, I think', 'I’m honestly not sure', 'No, we have gaps']],
+  ['tracking', 'How do you keep track of qualifications today?', ['Spreadsheet or paper', 'Another app', 'Each person looks after their own', 'We don’t really']],
+  ['people', 'How many staff and volunteers do you have?', ['Under 20', '20–100', '100–500', 'Over 500']],
+  ['children', 'Do any of them work with children?', ['Yes', 'No']],
+  ['equipment', 'Do you have safety equipment or daily routines to check?', ['Yes', 'No']],
+  ['multi', 'Do you run more than one location, business or club?', ['Yes', 'No']],
+];
+const fitAns = {};
+let fitStep = 0;
+const SIZE = { 'Under 20': 15, '20–100': 50, '100–500': 250 };
+function drawFit() {
+  const box = $('#fitbox');
+  if (fitStep < FIT.length) {
+    const [id, q, opts] = FIT[fitStep];
+    box.innerHTML = `<div class="fit-top"><span>Question ${fitStep + 1} of ${FIT.length}</span><div class="fit-bar"><i style="width:${(fitStep / FIT.length) * 100}%"></i></div></div>
+      <h3>${esc(q)}</h3><div class="fit-opts">${opts.map((o) => `<button type="button" class="${fitAns[id] === o ? 'on' : ''}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+      ${fitStep ? '<button type="button" class="fit-back">‹ Back</button>' : ''}`;
+    box.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => { fitAns[id] = b.dataset.o; fitStep++; drawFit(); });
+    box.querySelector('.fit-back')?.addEventListener('click', () => { fitStep--; drawFit(); });
+    return;
+  }
+  const a = fitAns, big = a.people === 'Over 500', plus = a.equipment === 'Yes';
+  const pid = big ? 'enterprise' : plus ? 'plus' : 'basic', p = plans.find((x) => x.id === pid);
+  const price = p && !p.contact ? Math.max(p.monthly * SIZE[a.people], p.minimumMonthly) : null;
+  // Honest: small, already compliant, a system that works, no children or equipment
+  const notYet = a.compliant === 'Yes, and I can prove it' && a.people === 'Under 20' && a.children === 'No' && a.equipment === 'No' && a.tracking !== 'We don’t really';
+  const reasons = [
+    a.compliant !== 'Yes, and I can prove it' ? ['Know where you stand', 'See exactly who is and isn’t compliant for their role, at a glance, and prove it with one report.'] : null,
+    ['Spreadsheet or paper', 'We don’t really'].includes(a.tracking) ? ['No more chasing', 'People keep their own qualifications up to date on their phone. SportsVIA checks every certificate and reminds them before anything expires.'] : null,
+    a.tracking === 'Another app' ? ['Everything in one place', 'Qualifications, compliance and reports together, checked by SportsVIA, not just stored.'] : null,
+    a.children === 'Yes' ? ['Working with Children, sorted', `Checks for every state and the QLD Blue Card register${plus ? ', plus a child safety concern form people can use anonymously' : ''}.`] : null,
+    plus ? ['Equipment you can rely on', 'Inspections and daily checklists with QR codes, so problems are found and fixed, plus incident and maintenance reports.'] : null,
+    a.multi === 'Yes' ? ['Every location covered', 'Locations, businesses and clubs with their own admins, and one view across all of them.'] : null,
+  ].filter(Boolean);
+  $('#fitbox').innerHTML = `<div class="fit-res"><span class="kicker">Our suggestion</span>
+    <h3>${notYet ? 'You might not need us yet' : big ? 'Talk to us about Enterprise' : `${esc(p?.name || pid)} plan`}</h3>
+    ${notYet ? '<p>Honestly, if you’re small, already compliant and your system works, SportsVIA may not be worth it for you yet. It earns its keep when chasing certificates and expiry dates starts eating your time, or when you take on children’s programs or equipment checks. Your staff can still use the free passport.</p>' : ''}
+    ${reasons.length && !notYet ? `<ul class="fit-why">${reasons.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ul>` : ''}
+    ${price != null && !notYet ? `<div class="fit-price"><b>about ${money(price)} a month</b><small>For about ${SIZE[a.people]} active members on ${esc(p.name)}, plus GST. A rough guide: you pay for active members, counted daily.</small></div>` : ''}
+    ${big ? '<div class="fit-price"><b>Priced for your group</b><small>Over 500 people: we’ll set it up and price it with you.</small></div>' : ''}
+    <div class="fit-btns">${big || notYet ? '' : '<a class="btn" href="/start/">Start your free trial</a>'}<button type="button" class="btn ${big ? '' : 'ghost'}" id="fittalk">Talk to us</button><button type="button" class="fit-back" id="fitagain">Start again</button></div></div>`;
+  $('#fitagain').onclick = () => { fitStep = 0; Object.keys(fitAns).forEach((k) => delete fitAns[k]); drawFit(); };
+  $('#fittalk').onclick = () => {
+    const f = $('#enquiry');
+    f.people.value = { 'Under 20': 'Under 20', '20–100': '20–100', '100–500': '100–500', 'Over 500': '500+' }[a.people] || '';
+    f.message.value = `From the “Is SportsVIA right for you?” check (suggested: ${notYet ? 'not yet' : p ? p.name : pid}):\n${FIT.map(([id, q]) => `• ${q} ${a[id]}`).join('\n')}\n\n`;
+    $('#contact').scrollIntoView({ behavior: 'smooth' });
+    setTimeout(() => f.name.focus({ preventScroll: true }), 600);
+  };
+}
+drawFit();

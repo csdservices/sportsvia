@@ -20,6 +20,7 @@ import { resetDemo, DEMO_ORG } from './demo.js';
 import { zip } from './zip.js';
 import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runInspectionTimers } from './inspections.js';
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
+import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
@@ -109,6 +110,8 @@ async function api(request, env, url) {
   if (p === '/billing/webhook' && m === 'POST') return handleWebhook(request, env);
   // The public website: contact form
   if (p.startsWith('/site/')) { const r = await siteApi(request, env, p); if (r) return r; }
+  // Forms: the public report link (no sign-in) and following up with a code
+  if (p.startsWith('/public/')) { const r = await publicFormsApi(request, env, p); if (r) return r; }
   if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
 
   // Organisation logos are public (they appear on Digital ID pages)
@@ -134,13 +137,15 @@ async function api(request, env, url) {
     const unread = await first(db, "SELECT count(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL AND audience IN ('staff','sportsvia')", person.id);
     const sum = await personSummary(db, person);
     if (person.is_platform_admin) { sum.person.adminPerms = await permsOf(db, person); sum.person.adminRole = person.platform_role || 'owner'; }
-    return json({ ...sum, unread: unread.n, checks: await checksFor(db, person.id), documents: await documentsFor(db, person.id) });
+    return json({ ...sum, unread: unread.n, checks: await checksFor(db, person.id), documents: await documentsFor(db, person.id), forms: await formsSummary(db, person.id) });
   }
   // Equipment checks this person is responsible for (site inspections)
   if (p.startsWith('/me/checks')) { const r = await personChecksApi(request, env, person, p); if (r) return r; }
   // Policies and documents shared by their organisations
   // Help and support: your own requests
   if (p === '/support' || p.startsWith('/support/')) { const r = await customerSupportApi(request, env, person, p.slice(8)); if (r) return r; }
+  // Forms: reporting, and their own reports
+  if (p.startsWith('/me/forms') || p.startsWith('/me/reports')) { const r = await personFormsApi(request, env, person, p); if (r) return r; }
   if (p.startsWith('/me/documents')) { const r = await personDocumentsApi(request, env, person, p); if (r) return r; }
   // ---- your data: download everything, or close your account ----
   if (p === '/me/export' && m === 'GET') {
@@ -1284,10 +1289,13 @@ async function orgApi(request, env, person, orgId, p) {
   const lockFor = (f) => { if (!feats[f]) { const need = planById(FEATURES[f].plan); throw new HttpError(403, `${FEATURES[f].name} ${FEATURES[f].name.includes(',') || FEATURES[f].name.endsWith('s') ? 'are' : 'is'} part of the ${need.name} plan`, { needsPlan: need.id, feature: f }); } };
   if (/^\/(equipment|inspections)(\/|$)/.test(p)) lockFor('equipment');
   if (/^\/documents(\/|$)/.test(p)) lockFor('documents');
+  if (/^\/(forms|form-reports)(\/|$)/.test(p)) lockFor('forms');
   // Site inspections: equipment, checklists and inspections
   { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope, scopeUnitId: link.unit_id || null }); if (r) return r; }
   // Working with Children Check state steps and the exemptions register
   { const r = await orgWwccApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
+  // Forms and the reports sent with them
+  { const r = await orgFormsApi({ request, env, person, orgId, p, link, scope, org }); if (r) return r; }
   // Policies and documents for staff
   { const r = await orgDocumentsApi({ request, env, person, orgId, p, canManage, scope, scopeUnitId: link.unit_id }); if (r) return r; }
   // Memberships this person may see: anyone with a role in their part (former

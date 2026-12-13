@@ -755,3 +755,84 @@ export function toCsv(rows) {
   const cell = (v) => { let s = v == null ? '' : String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
+
+// ---------------------------------------------------------------- one form report (Forms, Plus plan)
+// Everything about a report: the answers, photos, the manager's review, what was done and its history.
+const FR_TONE = { urgent: 'bad', high: 'warn', normal: 'info', low: 'none' };
+const answerText = (q, v, photoCount) => {
+  if (q.kind === 'photos') return photoCount ? `${photoCount} photo${photoCount === 1 ? '' : 's'} (below)` : 'None';
+  if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '–';
+  if (q.kind === 'yesno') return v === 'yes' ? 'Yes' : 'No';
+  if (q.kind === 'date') return fmtShort(v);
+  if (q.kind === 'multi') return v.join(', ');
+  if (q.kind === 'priority') return { low: 'Low', normal: 'Medium', high: 'High', urgent: 'Urgent' }[v] || v;
+  if (q.kind === 'equipment') return v.name || '–';
+  if (q.kind === 'declaration') return v ? 'Confirmed' : 'Not confirmed';
+  if (q.kind === 'number') return `${q.unit === '$' ? '$' : ''}${v}${q.unit && q.unit !== '$' ? ' ' + q.unit : ''}`;
+  return String(v);
+};
+const frShown = (q, answers, fields) => { if (!q.showIf) return true; const src = fields.find((y) => y.id === q.showIf.field); if (src && !frShown(src, answers, fields)) return false; const v = answers[q.showIf.field]; return Array.isArray(v) ? v.includes(q.showIf.is) : v === q.showIf.is; };
+export async function buildFormReportPdf({ org, report: r, photos = [], generatedBy, confidential }) {
+  const doc = new PDFDoc({ title: `${org.name} – ${r.ref}`, author: 'SportsVIA' });
+  const stamp = fmtStamp(new Date().toISOString());
+  const sub = `${org.name}${confidential ? ' · CONFIDENTIAL' : ''}`;
+  const newPage = () => { const p = doc.addPage(); brandHeader(p, { title: `${r.ref} · ${r.formTitle}`, sub }); return p; };
+  let page = doc.addPage();
+  brandHeader(page, { title: `${r.ref} · ${r.formTitle}`, sub, first: true, right: [`Generated ${stamp} (Brisbane)`, `by ${generatedBy}`] });
+  let y = 150;
+  const ensure = (h) => { if (y + h > A4.h - 50) { page = newPage(); y = 60; } };
+  // Summary boxes
+  const boxes = [[r.statusWord, 'Status', r.status === 'closed' ? 'ok' : r.status === 'new' ? 'warn' : 'info'], [r.priorityWord, 'Priority', FR_TONE[r.priority] || 'none'],
+    [fmtStamp(r.sentAt), 'Sent', 'none'], [r.closedAt ? fmtStamp(r.closedAt) : '–', 'Closed', r.closedAt ? 'ok' : 'none']];
+  const bw = (W - 3 * 8) / 4;
+  boxes.forEach(([big, small, tone], i) => {
+    const bx = M + i * (bw + 8);
+    page.roundRect(bx, y, bw, 52, 10, { fill: '#f2f6f0', stroke: '#e1e8e3' });
+    drawOrb(page, bx + 15, y + 16, 6, tone, false);
+    page.text(bx + 26, y + 19, small.toUpperCase(), { size: 7, bold: true, color: C.muted });
+    page.text(bx + 10, y + 40, fit(big, 10, bw - 18, true), { size: 10, bold: true });
+  });
+  y += 70;
+  const kv = (label, value) => {
+    const lines = wrap(value || '–', 9.5, W - 170);
+    ensure(14 * lines.length + 6);
+    page.text(M, y, fit(label, 8.5, 158, true), { size: 8.5, bold: true, color: C.muted });
+    lines.forEach((l, k) => page.text(M + 168, y + k * 13, l, { size: 9.5 }));
+    y += 13 * lines.length + 6;
+  };
+  const head = (t) => { ensure(40); y += 8; page.roundRect(M, y, W, 22, 6, { fill: INK }); page.text(M + 10, y + 14.5, t.toUpperCase(), { size: 8, bold: true, color: LIME }); y += 34; };
+  head('Details');
+  kv('Place', r.place || 'Whole organisation');
+  kv('Reported by', r.reporter + (r.reporterContact ? ` (${r.reporterContact})` : '') + (r.source === 'public' ? ' · public link' : r.source === 'portal' ? ` · entered by ${r.loggedBy || 'a manager'}` : ''));
+  kv('Handled by', r.assignedName || 'Not assigned');
+  const sect = (stage, title) => {
+    const qs = r.fields.filter((q) => q.stage === stage);
+    const ans = stage === 'review' ? r.review : r.answers;
+    if (!qs.some((q) => q.kind !== 'heading')) return;
+    head(title);
+    for (const q of qs) {
+      if (!frShown(q, ans, r.fields)) continue;
+      if (q.kind === 'heading') { if (stage === 'report' && q.tone) continue; ensure(22); y += 4; page.text(M, y, fit(q.label, 10, W, true), { size: 10, bold: true }); y += 16; continue; }
+      kv(q.label, answerText(q, ans[q.id], r.files.filter((f) => f.fieldId === q.id).length));
+    }
+  };
+  sect('report', 'What was reported');
+  sect('review', 'Manager’s review');
+  if (r.outcome) { head('Outcome'); for (const l of wrap(r.outcome, 9.5, W)) { ensure(14); page.text(M, y, l, { size: 9.5 }); y += 13; } y += 4; kv('Closed by', `${r.closedBy || '–'}${r.closedAt ? ' · ' + fmtStamp(r.closedAt) : ''}`); }
+  // History
+  const word = (e) => e.kind === 'note' ? 'Note' : e.kind === 'to_reporter' ? 'Message to reporter' : e.kind === 'from_reporter' ? 'From the reporter'
+    : e.kind === 'status' ? ({ in_progress: 'Started', closed: 'Closed', reopened: 'Opened again' }[e.detail?.to] || 'Status changed') : e.kind === 'assigned' ? `Assigned to ${e.detail?.name || 'nobody'}`
+    : e.kind === 'priority' ? `Priority changed to ${({ low: 'Low', normal: 'Medium', high: 'High', urgent: 'Urgent' })[e.detail?.to] || ''}` : e.kind === 'review' ? 'Review updated' : e.kind;
+  head('History');
+  kv(fmtStamp(r.sentAt), 'Report sent');
+  for (const e of r.events) kv(fmtStamp(e.at), `${word(e)}${e.by ? ' · ' + e.by : ''}${e.body ? ': ' + e.body : ''}`);
+  // Photos, two to a row
+  const ids = photos.map((ph) => doc.addJpeg(ph.bytes)).filter(Boolean);
+  if (ids.length) {
+    head('Photos');
+    const pw = (W - 12) / 2, ph = 220;
+    ids.forEach((id, i) => { if (i % 2 === 0) ensure(ph + 12); page.roundRect(M + (i % 2) * (pw + 12), y, pw, ph, 8, { fill: '#f2f6f0' }); page.image(id, M + (i % 2) * (pw + 12) + 6, y + 6, pw - 12, ph - 12); if (i % 2 === 1 || i === ids.length - 1) y += ph + 12; });
+  }
+  brandFooter(doc, `${confidential ? 'Confidential. ' : ''}Generated by SportsVIA for ${org.name} on ${stamp}.`);
+  return doc.toBytes();
+}

@@ -1048,3 +1048,13 @@ body.idcard-open { overflow: hidden; }
 .sup-photo span { display: inline-flex; align-items: center; gap: 8px; }
 .sup-form .row-btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 .sup-form > .btn.block { margin-top: 14px; }
+/* Organisation portal buttons in the organisation's branding colour */
+.portal-btn.branded { background: radial-gradient(circle at 20% 20%, var(--pb-light), var(--pb)); color: var(--pb-ink); box-shadow: 0 10px 26px var(--pb-glow); }
+/* Forms in the passport */
+.rep-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.rep-tile { display: grid; justify-items: start; gap: 10px; padding: 14px; min-height: 96px; border-radius: 20px; background: rgba(var(--tint), .06); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-weight: 800; font-size: 14.5px; line-height: 1.25; }
+.rep-tile:active { transform: scale(.97); }
+.fr-intro { display: flex; gap: 14px; align-items: flex-start; }
+.fr-done { padding: 26px 20px; } .fr-done .dot { width: 44px; height: 44px; margin: 0 auto; }
+.fr-ref-big { font-size: 30px; font-weight: 900; letter-spacing: .02em; margin-top: 6px; }
+.anon-row { display: flex; gap: 14px; align-items: center; cursor: pointer; } .anon-row .title { font-weight: 800; display: flex; gap: 6px; align-items: center; }

@@ -28,10 +28,10 @@ async function api(path, opts = {}) {
 // ------------------------------------------------------------ shared bits
 const ICON = {
   plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="m15 5-7 7 7 7"/>', down: '<path d="M12 4v12M6 11l6 6 6-6M5 20h14"/>',
-  home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  building: '<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4"/>',
-  flow: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
-  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>', key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+  home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-5M13 17V8M18 17v-8"/>',
+  building: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h1.5M13.5 7H15M9 11h1.5M13.5 11H15M9 15h1.5M13.5 15H15M10 21v-3h4v3"/>',
+  flow: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/><path d="M5.5 8h1M11.5 8h1M17.5 8h1M5.5 11.5h1M11.5 11.5h1M5.5 15h1"/>',
+  receipt: '<path d="M5 3h14v18l-2.5-1.6L14 21l-2-1.6-2 1.6-2.5-1.6L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>', key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3M16.5 6.5l3 3M14 9l2.5 2.5"/>',
   check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>', card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5 5h14l3 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>', users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
   mega: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a3 3 0 0 1 0 6M19 6a7 7 0 0 1 0 12"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
@@ -65,7 +65,7 @@ function sheet(html) {
   closeSheet();
   const w = document.createElement('div');
   w.className = 'sheet-backdrop'; w.id = 'ccsheet';
-  w.innerHTML = `<div class="sheet glass cc-sheet" role="dialog" aria-modal="true"><button class="x cc-x" aria-label="Close" data-close>×</button>${html}</div>`;
+  w.innerHTML = `<div class="sheet glass cc-sheet" role="dialog" aria-modal="true"><button class="x cc-x" aria-label="Close" data-close>${svg('x', 18, 2.4)}</button>${html}</div>`;
   w.onclick = (e) => { if (e.target === w || e.target.closest('[data-close]')) closeSheet(); };
   document.body.appendChild(w);
   return w.querySelector('.sheet');
@@ -281,7 +281,7 @@ function shell(content, active) {
       <div class="brand org-brand"><img src="/brand/orb.svg" alt="" class="cc-orb"><div class="grow"><div class="org-name">Control Centre</div><div class="meta">SportsVIA staff only</div>${me.person.twoStepAt ? `<div class="meta cc-auth" title="Your two-step code is asked for again every 2 hours">${svg('lock', 12, 2.4)} Authorised ${esc(agoText(me.person.twoStepAt))}</div>` : ''}</div>
         <button type="button" class="theme-btn" id="themebtn" aria-label="Switch to ${document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'} mode">${document.documentElement.dataset.theme === 'light'
           ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'
-          : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'}</button></div>
+          : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'}</button><a class="theme-btn cc-exit-top" href="/" aria-label="Exit Control Centre, back to my passport" title="Exit Control Centre">${svg('exit', 18, 2.2)}</a></div>
       ${can('customers') ? '' : '<!--'}<button type="button" class="cc-search-btn" id="ccsearch">${svg('search', 16, 2.4)}<span>Search everything</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>${can('customers') ? '' : '-->'}
       <nav class="navlist cc-nav" aria-label="Sections">${navGroups().map(([g, items]) => `<div class="cc-group">${esc(g)}</div>${items.map(([id, label, ic]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${svg(ic, 17, 2)}<span class="grow">${label}</span>${n[id] ? `<span class="badge-n">${n[id]}</span>` : ''}</a>`).join('')}`).join('')}
         ${can('check') ? `<a class="nav" href="/#/catalogue">Qualification list ${svg('ext', 13)}</a>` : ''}
@@ -290,7 +290,7 @@ function shell(content, active) {
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
     <main class="content">${content}</main>
-    <nav class="cc-tabbar" aria-label="Main">${phoneBar().map(([id, label, ic]) => `<a class="${id === active || (id === 'more' && !PHONE_BAR.some((x) => x[0] === active)) ? 'on' : ''}" href="${id === 'search' || id === 'more' ? '#' : '#/' + id}" data-bar="${id}">${svg(ic, 21, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</nav>`;
+    <nav class="cc-tabbar" aria-label="Main">${phoneBar().map(([id, label, ic]) => `<a class="${id === 'search' ? 'cc-raised ' : ''}${id === active || (id === 'more' && !PHONE_BAR.some((x) => x[0] === active)) ? 'on' : ''}" href="${id === 'search' || id === 'more' ? '#' : '#/' + id}" data-bar="${id}">${svg(ic, 21, 2)}<span>${label}</span>${n[id] ? `<i>${n[id]}</i>` : ''}</a>`).join('')}</nav>`;
   const ccs = document.getElementById('ccsearch'); if (ccs) ccs.onclick = openSearch;
   root.querySelector('[data-bar=search]')?.addEventListener('click', (e) => { e.preventDefault(); openSearch(); });
   root.querySelector('[data-bar=more]').onclick = (e) => { e.preventDefault(); openMore(active, n); };
@@ -347,7 +347,7 @@ let qfilter = 'all';
 // Focus: hide the list so the document gets the room (remembered on this computer)
 let qfocus = (() => { try { return localStorage.getItem('cc-qfocus') === '1'; } catch { return false; } })();
 const QKEYS = [['J or N', 'Next submission'], ['K', 'Previous submission'], ['V or A', 'Verify'], ['P', 'Provisional (when allowed)'], ['R', 'Not accepted (write the note first, or press R to jump to it)'],
-  ['1 – 6', 'Add a standard reply'], ['O', 'Open the document larger'], ['F', 'Focus: hide or show the list'], ['U or Z', 'Undo the last decision'], ['?', 'Show these shortcuts']];
+  ['1 – 6', 'Add a standard reply'], ['O', 'Open the document larger'], ['B', 'Blue Card: copy the number and open the validity checker'], ['F', 'Focus: hide or show the list'], ['U or Z', 'Undo the last decision'], ['?', 'Show these shortcuts']];
 function queueShortcuts() {
   if (document.querySelector('.drawer-back')) return;
   const w = document.createElement('div');
@@ -442,7 +442,7 @@ function reviewHtml(r) {
         </tbody></table>
         ${r.autoRead ? (issues.length ? `<ul class="qissues">${issues.map((x) => `<li>${svg('warn', 13)} ${esc(x)}</li>`).join('')}</ul>` : '<p class="small muted" style="margin:6px 0 0">The automated read matches what was entered. It’s a guide only: check the document.</p>') : '<p class="small muted" style="margin:6px 0 0">No automated read for this one.</p>'}
         ${r.approvedProviders ? `<p class="small muted" style="margin:8px 0 0">Approved providers: ${esc(r.approvedProviders.join(', '))}</p>` : ''}
-        ${isBlueCard(r) ? `<label class="check vc"><input type="checkbox" name="vc"><span>I checked this card on the <a href="${BC_CHECKER}" target="_blank" rel="noopener">Blue Card Services validity checker</a> and it’s valid</span></label>` : ''}
+        ${isBlueCard(r) ? bcCheckPanel(r) : ''}
       </div>
     </div>
     <div class="qdecide">
@@ -507,11 +507,53 @@ window.addEventListener('pagehide', () => {
   pending = null;
 });
 
+// Blue Card: one click copies the card number and opens the official validity checker in a new tab;
+// the verifier pastes it, presses Check there, then records what it said here (the date and time are kept).
+function bcCheckPanel(r) {
+  const name = `${r.given_name} ${r.family_name}`.trim(), num = r.licence_number || '';
+  return `<div class="bcc" data-bcc>
+    <div class="bcc-h">${svg('card', 16, 2.2)} <b>Blue Card validity check</b></div>
+    <div class="bcc-rows">
+      <button type="button" class="bcc-copy" data-copy="${esc(name)}"><span class="small muted">Name</span><b>${esc(name)}</b><span class="bcc-c">Copy</span></button>
+      <button type="button" class="bcc-copy" data-copy="${esc(num)}" ${num ? '' : 'disabled'}><span class="small muted">Card number</span><b>${esc(num || 'Not entered')}</b><span class="bcc-c">Copy</span></button>
+    </div>
+    <button type="button" class="btn sm block" data-bcopen="${esc(num)}">${svg('ext', 14, 2.4)} Check on Blue Card site <kbd>B</kbd></button>
+    <div class="bcc-ask" hidden><div class="small">What did the checker say?</div>
+      <div class="bcc-btns"><button type="button" class="btn sm" data-bcres="valid">${svg('ok', 14, 3)} Valid</button><button type="button" class="btn ghost sm danger-text" data-bcres="invalid">Not valid or not found</button></div></div>
+    <div class="bcc-done" hidden></div>
+    <input type="checkbox" name="vc" hidden>
+  </div>`;
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } }
+document.addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-copy]');
+  if (c) { if (await copyText(c.dataset.copy)) { const l = c.querySelector('.bcc-c'); l.textContent = 'Copied'; setTimeout(() => { l.textContent = 'Copy'; }, 1500); } return; }
+  const o = e.target.closest('[data-bcopen]');
+  if (o) {
+    const ok = o.dataset.bcopen && await copyText(o.dataset.bcopen);
+    window.open(BC_CHECKER, '_blank', 'noopener');
+    const box = o.closest('[data-bcc]'); box.querySelector('.bcc-ask').hidden = false;
+    flash(ok ? 'Card number copied. Paste it into the checker with the name, then press Check.' : 'Checker opened. Enter the name and card number, then press Check.', 'none');
+    return;
+  }
+  const res = e.target.closest('[data-bcres]');
+  if (res) {
+    const box = res.closest('[data-bcc]'), f = document.getElementById('qform'), valid = res.dataset.bcres === 'valid';
+    box.querySelector('[name=vc]').checked = valid;
+    const at = new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const done = box.querySelector('.bcc-done');
+    done.hidden = false; done.className = `bcc-done ${valid ? 'ok' : 'bad'}`;
+    done.innerHTML = valid ? `${svg('ok', 14, 3)} Shown as valid on the checker · ${esc(at)}. Now press Verified.` : `${svg('x', 14, 3)} Not valid or not found · ${esc(at)}. Check the name and number were typed right; if so, press Not accepted.`;
+    box.querySelector('.bcc-ask').hidden = true;
+    if (!valid && f && !f.note.value.trim()) f.note.value = 'Blue Card Services’ validity checker didn’t show this card as valid. Check the name and card number match your card exactly, then update it.';
+    return;
+  }
+});
 async function decide(r, decision) {
   const f = document.getElementById('qform');
   const out = f.querySelector('.out');
   if (decision === 'rejected' && !f.note.value.trim()) { out.innerHTML = '<div class="error">Say why it wasn’t accepted (tap a standard reply or write your own) so they can fix it.</div>'; f.note.focus(); return; }
-  if (decision !== 'rejected' && isBlueCard(r) && !f.vc?.checked) { out.innerHTML = '<div class="error">Check the card on the Blue Card Services validity checker first, then tick the box.</div>'; f.vc?.focus(); return; }
+  if (decision !== 'rejected' && isBlueCard(r) && !f.vc?.checked) { out.innerHTML = '<div class="error">Check the card on the Blue Card site first (press B), then record that it’s valid.</div>'; f.querySelector('[data-bcopen]')?.focus(); return; }
   await commitPending();
   const body = { decision, note: f.note.value, issue_date: f.issue_date.value, expiry_date: f.expiry_date.value, validityChecked: !!f.vc?.checked };
   // Move straight on to the next one
@@ -567,6 +609,7 @@ function keys(e) {
   if (k === 'p') { e.preventDefault(); f.querySelector('button[value="provisional"]')?.click(); }
   if (k === 'r') { e.preventDefault(); if (f.note.value.trim()) f.querySelector('button[value="rejected"]')?.click(); else { f.note.focus(); flash('Write a note for them, then press Not accepted', 'none'); } }
   if (k === 'o') { e.preventDefault(); f.querySelector('.qdoc-main, .qt')?.click(); }
+  if (k === 'b') { const b = f.querySelector('[data-bcopen]'); if (b) { e.preventDefault(); b.click(); } }
   if (/^[1-6]$/.test(k)) { e.preventDefault(); f.querySelectorAll('[data-reply]')[Number(k) - 1]?.click(); }
 }
 

@@ -1,5 +1,6 @@
 import { openViewer } from '../viewer.js';
 import { qrSVG } from '../qr.js';
+import { mountForm, answersHtml } from '../forms.js';
 // SportsVIA organisation app: overview, members, approvals and reports.
 const root = document.getElementById('org');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -125,9 +126,10 @@ function applyBrand(accent = currentOrg()?.accent) {
 }
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 // Parts of the portal that depend on the organisation's plan
-const PAGE_FEATURE = { inspections: 'equipment', checklists: 'equipment', documents: 'documents' };
+const PAGE_FEATURE = { inspections: 'equipment', checklists: 'equipment', documents: 'documents', forms: 'forms' };
 const FEATURE_INFO = { equipment: ['Plus', 'Equipment, inspections and checklists', 'Register equipment with QR stickers, run inspections and daily checklists, and see problems as staff find them.'],
-  documents: ['Plus', 'Documents', 'Share policies and documents with your staff and see who’s read them.'] };
+  documents: ['Plus', 'Documents', 'Share policies and documents with your staff and see who’s read them.'],
+  forms: ['Plus', 'Forms', 'Take incident, child safety and maintenance reports, and your own forms, from staff and the public. Work each one through to closed, and keep every report.'] };
 const hasFeature = (f) => { const fs = currentOrg()?.features; return !fs || fs[f] !== false; };
 const pageOn = (id) => !PAGE_FEATURE[id] || hasFeature(PAGE_FEATURE[id]);
 const needOf = (id) => { const f = PAGE_FEATURE[id]; return f && !hasFeature(f) ? (currentOrg()?.featureNeeds?.[f] || { planName: FEATURE_INFO[f]?.[0], available: true }) : null; };
@@ -139,7 +141,7 @@ const NAV = [
   { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
   { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards']] },
-  { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports']] },
+  { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['forms', 'Forms'], ['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports & data']] },
   { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription'], ['support', 'Support']] },
 ];
 // The side menu (tablets in landscape, computers): Home is one item; Role check, Notifications and Expiring are tiles on it
@@ -243,7 +245,7 @@ async function render() {
 async function renderPage() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'support', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'support', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance', 'forms'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell(skeleton(page), navPage);
   if (!pageOn(page)) { shell('', navPage); return drawLocked(PAGE_FEATURE[page]); }
@@ -287,6 +289,7 @@ async function renderPage() {
     if (page === 'manage') { shell('', page); return drawManage(); }
     if (page === 'compliance') { await load('equipment').catch(() => null); shell('', page); return drawComplianceHub(); }
     if (page === 'documents') { await Promise.all([load('documents'), load('units').catch(() => null)]); shell('', page); return drawDocuments(); }
+    if (page === 'forms') { await load('units').catch(() => null); shell('', page); return drawForms(); }
     if (page === 'inspections' || page === 'checklists') { await Promise.all([load('equipment'), load('units').catch(() => null)]); shell('', page); return drawInspections(page); }
     if (page === 'billing') { await load('members').catch(() => {}); shell('', page); return drawBilling(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
@@ -754,9 +757,9 @@ async function drawPersonWork(m) {
 function drawComplianceHub() {
   const probs = cache.equipment?.problems.length || 0;
   const eqProbs = (cache.equipment?.problems || []).filter((x) => cache.equipment.equipment.find((e) => e.id === x.equipmentId)?.kind !== 'checklist').length, clProbs = probs - eqProbs;
-  const items = [['inspections', 'clip', 'Inspections', eqProbs ? `${eqProbs} problem${eqProbs === 1 ? '' : 's'} to fix` : 'Equipment inspections and what staff found'],
+  const items = [['forms', 'flag', 'Forms', 'Incident, child safety and maintenance reports'], ['inspections', 'clip', 'Inspections', eqProbs ? `${eqProbs} problem${eqProbs === 1 ? '' : 's'} to fix` : 'Equipment inspections and what staff found'],
     ['checklists', 'ok', 'Checklists', clProbs ? `${clProbs} task${clProbs === 1 ? '' : 's'} not done` : 'Opening, closing and other flows of tasks'],
-    ['documents', 'doc', 'Policies and documents', 'Shared with your staff, and who’s read them'], ['reports', 'pack', 'Reports', 'Compliance report, evidence packs and spreadsheets']];
+    ['documents', 'doc', 'Policies and documents', 'Shared with your staff, and who’s read them'], ['reports', 'pack', 'Reports & data', 'Compliance report, evidence packs and spreadsheets']];
   document.querySelector('main').innerHTML = `<div class="page-head"><h1>Compliance</h1></div>
     <section class="glass panel"><ul class="olist manage-list">${items.map(([id, ic, t, sub0]) => [id, ic, t, needOf(id) ? (needOf(id).available ? `Part of the ${needOf(id).planName} plan` : `Coming soon with ${needOf(id).planName}`) : sub0]).map(([id, ic, t, sub]) => `<li><a class="orow" href="#/${id}"><span class="rep-ic sm">${svg(ic, 16, 2.2)}</span>
       <div class="grow"><div class="title">${t}${lockTag(id)}</div><div class="meta ${(id === 'inspections' && eqProbs) || (id === 'checklists' && clProbs) ? 'bad-text' : ''}">${sub}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>`;
@@ -787,6 +790,15 @@ const DOC_CATS = [['policy', 'Policy'], ['procedure', 'Procedure'], ['form', 'Fo
 const fileSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const docIcon = (x) => x.iconColor || x.iconEmoji ? `<span class="doc-ico c-${esc(x.iconColor || 'grey')}${x.iconEmoji ? '' : ' txt'}" aria-hidden="true">${x.iconEmoji ? esc(x.iconEmoji) : esc(String(x.type).toUpperCase())}</span>` : typeBadge(x.type);
 const typeBadge = (t) => `<span class="doc-type t-${esc(t)}">${esc(String(t).toUpperCase())}</span>`;
+// How much of the plan's document storage is used
+const gbWord = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${Math.max(0, Math.round(n / 1024))} KB`);
+function storageBar(st) {
+  if (!st?.limit) return '';
+  const pct = Math.min(100, (st.used / st.limit) * 100), tone = pct >= 95 ? 'bad' : pct >= 80 ? 'warn' : 'ok';
+  return `<div class="glass panel store-bar t-${tone}"><div class="store-top"><b>Storage</b><span>${gbWord(st.used)} of ${gbWord(st.limit)} used</span></div>
+    <div class="read-bar"><span style="width:${Math.max(pct, st.used ? 1 : 0).toFixed(1)}%"></span></div>
+    ${tone !== 'ok' ? `<div class="meta">${pct >= 100 ? 'Full.' : 'Nearly full.'} Remove documents you no longer need${st.plan === 'plus' ? ', or move to Pro for 25 GB' : st.plan === 'pro' ? ', or talk to us about Enterprise (100 GB)' : ''}.</div>` : ''}</div>`;
+}
 function drawDocuments() {
   const d = cache.documents, main = document.querySelector('main');
   const docs = d.documents;
@@ -801,6 +813,7 @@ function drawDocuments() {
   main.innerHTML = `
     <div class="page-head insp-head"><div><h1>Policies and documents</h1><div class="muted small">Shared with your staff in their SportsVIA Passport.</div></div>
       <div class="head-btns">${docs.length ? `<button class="btn ghost" id="docaudit">${svg('clip', 16, 2.2)} Audit</button>` : ''}${canManage() ? `<button class="btn" id="adddoc">${svg('plus', 16, 2.6)} Upload a document</button>` : ''}</div></div>
+    ${storageBar(d.storage)}
     ${docs.length ? `<div class="tiles insp-tiles">${[[docs.length, docs.length === 1 ? 'Document' : 'Documents', 'none'], [needRead.length, 'Must be read', 'none'],
       [outstanding, outstanding === 1 ? 'Person still to confirm' : 'Confirmations outstanding', outstanding ? 'warn' : 'ok'], [reviewDue.length, 'Due for review', reviewDue.length ? 'warn' : 'none']]
       .map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
@@ -2617,12 +2630,13 @@ function visiblePeople() {
     (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t)));
 }
 
+let packOpen = false; // the evidence pack builder stays folded away until asked for
 function drawReports() {
   const roles = [...new Set(options.people.flatMap((p) => p.roles))].sort();
   const held = options.qualTypes.filter((q) => q.held > 0), other = options.qualTypes.filter((q) => q.held === 0);
   const formerCount = options.people.filter((p) => p.status === 'ended').length;
   document.querySelector('main').innerHTML = `
-    <div class="page-head rep-pagehead"><div><h1>Reports</h1><div class="muted small">Every report is dated and recorded with your name.</div></div>
+    <div class="page-head rep-pagehead"><div><h1>Reports &amp; data</h1><div class="muted small">Every report is dated and recorded with your name.</div></div>
       <button type="button" class="btn ghost sm" id="histbtn">${svg('cal', 15, 2.2)} Report history</button></div>
     ${(() => { const c = cache.members ? orgCompliance(cache.members) : { tone: 'none', word: 'Compliance', pct: null, sub: '' }; return `
     <section class="glass panel rep-hero ${new URLSearchParams(location.hash.split('?')[1] || '').get('audit') ? 'pulse' : ''}" id="auditbox">
@@ -2654,9 +2668,11 @@ function drawReports() {
       <p class="small muted" id="shnote" hidden style="margin:6px 0 0">You’ll type CONFIRM first${currentOrg()?.requireTwoStep ? ' and enter your two-step code' : ''}. Your organisation’s owners are told when contact details are downloaded.</p>`}
       <div id="shout"></div>
     </section>` : ''}
-    <h2 class="sect" id="pack">Build an evidence pack</h2>
-    <p class="small muted" style="margin:-4px 0 10px">Choose people and qualifications, then download a PDF with a summary and copies of the evidence.</p>
-    <div class="tools" style="margin-top:0">
+    <h2 class="sect" id="pack">Evidence pack</h2>
+    <button type="button" class="glass panel pack-open ${packOpen ? 'on' : ''}" id="packtoggle" aria-expanded="${packOpen}" aria-controls="packbody"><span class="rep-ic">${svg('pack', 20, 2)}</span>
+      <div class="grow"><b>Build an evidence pack</b><div class="meta">Choose people and qualifications, then download a PDF with a summary and copies of the evidence.</div></div><span class="org-status-go">›</span></button>
+    <div id="packbody" ${packOpen ? '' : 'hidden'}>
+    <div class="tools" style="margin-top:12px">
       <span class="small muted" style="align-self:center">Quick start:</span>
       <button class="chip" data-preset="bluecard">All Blue Cards</button>
       <button class="chip" data-preset="firstaid">CPR &amp; First Aid</button>
@@ -2692,6 +2708,7 @@ function drawReports() {
       <button class="btn" id="go">Download PDF</button>
     </section>
     <div id="out"></div>
+    </div>
     ${currentOrg()?.role === 'owner' && !currentOrg()?.support ? `<h2 class="sect">All your data</h2>
     <section class="glass panel sub-data"><div class="grow"><b>Download all data</b><p class="small muted" style="margin:4px 0 0">Everything in one .zip: the compliance report, spreadsheets with contact details, and every certificate. For owners only.</p></div>
       <div class="rep-btns"><button class="btn ghost" id="exportall">${svg('down', 16, 2.6)} Download all data</button></div>
@@ -2711,7 +2728,9 @@ function drawReports() {
     if (new URLSearchParams(location.hash.split('?')[1] || '').get('sheets')) setTimeout(() => document.getElementById('sheets')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
   }
   document.getElementById('chartpdf').onclick = (e) => downloadChart(e.currentTarget);
-  document.getElementById('topack').onclick = (e) => { e.preventDefault(); document.getElementById('pack').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const setPack = (open) => { packOpen = open; const t = document.getElementById('packtoggle'); t.classList.toggle('on', open); t.setAttribute('aria-expanded', open); document.getElementById('packbody').hidden = !open; };
+  document.getElementById('packtoggle').onclick = () => setPack(!packOpen);
+  document.getElementById('topack').onclick = (e) => { e.preventDefault(); setPack(true); document.getElementById('pack').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   document.getElementById('histbtn').onclick = () => {
     modal('<h2>Report history</h2><p class="small muted" style="margin:0 0 12px">The last 10 reports and spreadsheets downloaded, and who downloaded them.</p><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul>');
     drawReportHistory();
@@ -3714,4 +3733,360 @@ function drawReminders(settings, history, members) {
     main.querySelector('#remindall')?.addEventListener('click', remindAll);
   };
   draw();
+}
+
+// ------------------------------------------------------------ Forms (Plus): reports from staff and the public
+// Inbox: every report the person handles, newest first; open one to work on it and close it.
+// Forms: the organisation's forms, ready-made ones from the library, and its own.
+const FORM_COLORS = ['blue', 'green', 'lime', 'amber', 'orange', 'red', 'pink', 'purple', 'teal', 'grey'];
+const FORM_EMOJIS = ['🩹', '🧒', '🔧', '⚠️', '🚨', '🧯', '🏊', '🧹', '💬', '📋', '🔒', '🌡️'];
+const formIcon = (x, big) => `<span class="doc-ico ${big ? 'big' : ''} c-${esc(x.iconColor || 'grey')}${x.iconEmoji ? '' : ' txt'}" aria-hidden="true">${x.iconEmoji ? esc(x.iconEmoji) : 'F'}</span>`;
+const frPill = (r) => `<span class="fr-pill s-${esc(r.status)}">${esc(r.statusWord)}</span>`;
+const priPill = (p, w) => (['urgent', 'high'].includes(p) ? `<span class="fr-pill p-${p}">${esc(w)}</span>` : '');
+let formsView = { status: 'open', form: '', q: '' };
+const fbase = () => `/org/${encodeURIComponent(orgId)}`;
+
+async function drawForms() {
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const tab = params.get('tab') === 'forms' ? 'forms' : 'inbox';
+  const [fs, rs] = await Promise.all([load('forms'), api(`${fbase()}/form-reports`).then((r) => r.json())]);
+  cache.formReports = rs;
+  const main = document.querySelector('main');
+  const c = rs.counts;
+  main.innerHTML = `<div class="page-head insp-head"><div><h1>Forms</h1><div class="muted small">Incident, child safety and maintenance reports, and your own forms.</div></div>
+    <div class="head-btns">${fs.forms.some((x) => x.active) ? `<button class="btn ghost" id="logrep">${svg('plus', 16, 2.6)} Enter a report</button>` : ''}${fs.canSetUp ? `<button class="btn" id="addform">${svg('plus', 16, 2.6)} Add a form</button>` : ''}</div></div>
+    <div class="seg-theme fr-tabs" role="tablist"><a role="tab" href="#/forms" class="${tab === 'inbox' ? 'on' : ''}" aria-selected="${tab === 'inbox'}">Inbox${c.new + c.inProgress ? ` <b class="count-badge">${c.new + c.inProgress}</b>` : ''}</a><a role="tab" href="#/forms?tab=forms" class="${tab === 'forms' ? 'on' : ''}" aria-selected="${tab === 'forms'}">Forms <span class="muted">${fs.forms.length}</span></a></div>
+    <div id="frbody"></div>`;
+  document.getElementById('addform')?.addEventListener('click', () => addFormSheet());
+  document.getElementById('logrep')?.addEventListener('click', () => logReport());
+  if (tab === 'forms') drawFormList(); else drawInboxList();
+  const open = params.get('r');
+  if (open) reportSheet(open);
+}
+
+function drawInboxList() {
+  const fs = cache.forms, rs = cache.formReports, c = rs.counts, box = document.getElementById('frbody');
+  if (!fs.forms.length) {
+    box.innerHTML = `<section class="glass panel insp-empty">${emptyArt('clip')}<h2>Start taking reports in SportsVIA</h2>
+      <p class="muted">Add ready-made forms for incidents, child safety concerns and maintenance, or build your own. Staff fill them in on their phone, and they land here for you to work through and close. Everything is kept, so you can find and download any report later.</p>
+      ${fs.canSetUp ? `<button class="btn" id="addform2">${svg('plus', 16, 2.6)} Add your first forms</button>` : '<p class="small muted">An organisation admin can set up forms.</p>'}</section>`;
+    document.getElementById('addform2')?.addEventListener('click', () => addFormSheet());
+    return;
+  }
+  box.innerHTML = `<div class="tiles insp-tiles">${[[c.new, 'New', c.new ? 'warn' : 'none'], [c.inProgress, 'In progress', 'none'], [c.urgent, 'Urgent or high, still open', c.urgent ? 'bad' : 'ok'], [c.closedThisMonth, 'Closed this month', 'ok']]
+      .map(([n, l, t]) => `<div class="glass tile t-${t}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
+    <div class="tools fr-filters">
+      <div class="seg-theme" role="group" aria-label="Status">${[['open', 'Open'], ['closed', 'Closed'], ['all', 'All']].map(([k, l]) => `<button type="button" data-st="${k}" class="${formsView.status === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <select id="frform" aria-label="Form"><option value="">All forms</option>${fs.forms.map((x) => `<option value="${esc(x.id)}" ${formsView.form === x.id ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
+      <input type="search" id="frq" placeholder="Search number, place or words" value="${esc(formsView.q)}" aria-label="Search reports">
+    </div>
+    <section class="glass panel"><ul class="olist" id="frlist"></ul></section>`;
+  const list = () => {
+    const q = formsView.q.trim().toLowerCase();
+    const rows = rs.reports.filter((r) => (formsView.status === 'all' || (formsView.status === 'open' ? r.status !== 'closed' : r.status === 'closed'))
+      && (!formsView.form || r.formId === formsView.form) && (!q || [r.ref, r.summary, r.place, r.reporter, r.formTitle].join(' ').toLowerCase().includes(q)));
+    const rank = { urgent: 0, high: 1, normal: 2, low: 3 };
+    if (formsView.status === 'open') rows.sort((a, b) => (a.status === 'new' ? 0 : 1) - (b.status === 'new' ? 0 : 1) || rank[a.priority] - rank[b.priority] || b.sentAt.localeCompare(a.sentAt));
+    document.getElementById('frlist').innerHTML = rows.map((r) => `<li><button type="button" class="orow fr-row ${r.seen || r.status === 'closed' ? '' : 'unseen'}" data-rep="${esc(r.id)}">${formIcon(r)}
+      <div class="grow"><div class="title"><span class="fr-ref">${esc(r.ref)}</span> ${esc(r.formTitle)}</div>
+        ${r.summary ? `<div class="fr-sum">${esc(r.summary)}</div>` : ''}
+        <div class="meta">${esc([r.place, r.reporter, ago(r.sentAt), r.assignedName ? `with ${r.assignedName}` : ''].filter(Boolean).join(' · '))}</div>
+        <div class="fr-pills">${frPill(r)}${r.status !== 'closed' ? priPill(r.priority, r.priorityWord) : ''}</div></div><span class="org-status-go">›</span></button></li>`).join('')
+      || `<li class="muted small" style="padding:18px 10px">${formsView.status === 'open' ? 'Nothing open. All caught up.' : 'No reports match.'}</li>`;
+    for (const b of document.querySelectorAll('[data-rep]')) b.onclick = () => reportSheet(b.dataset.rep);
+  };
+  for (const b of box.querySelectorAll('[data-st]')) b.onclick = () => { formsView.status = b.dataset.st; box.querySelectorAll('[data-st]').forEach((y) => y.classList.toggle('on', y === b)); list(); };
+  document.getElementById('frform').onchange = (e) => { formsView.form = e.target.value; list(); };
+  document.getElementById('frq').oninput = (e) => { formsView.q = e.target.value; list(); };
+  list();
+}
+
+function drawFormList() {
+  const fs = cache.forms, box = document.getElementById('frbody');
+  const toAdd = fs.library.filter((t) => !t.added);
+  box.innerHTML = `${fs.forms.length ? `<section class="glass panel"><ul class="olist">${fs.forms.map((x) => `<li><button type="button" class="orow" data-form="${esc(x.id)}">${formIcon(x)}
+      <div class="grow"><div class="title">${esc(x.title)}${x.active ? '' : ' <span class="soon-pill">Turned off</span>'}</div>
+        <div class="meta">${esc([`${x.fields.filter((q) => q.stage === 'report' && q.kind !== 'heading').length} questions`, x.anonymous === 'off' ? '' : x.anonymous === 'always' ? 'always anonymous' : 'can be anonymous', x.publicUrl ? 'public link on' : '', x.place || ''].filter(Boolean).join(' · '))}</div>
+        <div class="meta">Handled by ${esc(x.handledBy)} · ${x.open} open, ${x.total} in all</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul></section>` : ''}
+    ${fs.canSetUp && toAdd.length ? `<h2 class="sect">Ready-made forms</h2><div class="fr-lib">${toAdd.map(libCard).join('')}</div>` : ''}`;
+  for (const b of box.querySelectorAll('[data-form]')) b.onclick = () => formSheet(fs.forms.find((x) => x.id === b.dataset.form));
+  bindLib(box);
+}
+const libCard = (t) => `<div class="glass panel fr-libcard">${formIcon({ iconEmoji: t.emoji, iconColor: t.color }, true)}<div class="grow"><h3>${esc(t.title)}</h3><p class="small muted">${esc(t.description)}</p>
+  <div class="meta">${t.questions} questions · ${t.reviewQuestions} for the manager${t.anonymous !== 'off' ? ' · can be anonymous' : ''}</div></div>
+  <div class="row-btns" style="justify-content:flex-start"><button class="btn sm" data-addt="${esc(t.template)}">Add</button><button class="btn ghost sm" data-prevt="${esc(t.template)}">Preview</button></div></div>`;
+function bindLib(root) {
+  for (const b of root.querySelectorAll('[data-addt]')) b.onclick = async () => {
+    b.disabled = true;
+    try { const x = await (await api(`${fbase()}/forms`, { method: 'POST', body: JSON.stringify({ template: b.dataset.addt }) })).json(); delete cache.forms; closeDrawer(true); flash(`${x.title} added`); location.hash = '#/forms?tab=forms'; await render(); formSheet(cache.forms.forms.find((y) => y.id === x.id)); }
+    catch (e) { b.disabled = false; flash(e.message, 'bad'); }
+  };
+  for (const b of root.querySelectorAll('[data-prevt]')) b.onclick = () => { const t = cache.forms.templates[b.dataset.prevt]; previewForm({ title: t.title, description: t.description, fields: t.fields, iconEmoji: t.emoji, iconColor: t.color }); };
+}
+
+// Add a form: from the library, or start from nothing
+function addFormSheet() {
+  const fs = cache.forms;
+  const toAdd = fs.library.filter((t) => !t.added);
+  const dr = modal(`<div class="meta">Forms</div><h2>Add a form</h2>
+    ${toAdd.length ? `<p class="small muted">Ready-made forms, written for Australian sport and recreation. Add one, then change anything you like.</p><div class="fr-lib one">${toAdd.map(libCard).join('')}</div>` : ''}
+    <div class="glass panel fr-libcard">${formIcon({ iconEmoji: '📋', iconColor: 'grey' }, true)}<div class="grow"><h3>Your own form</h3><p class="small muted">Start with a blank form: anything you need people to report, like a complaint, feedback, a hazard or a lost property log.</p></div>
+      <div class="row-btns" style="justify-content:flex-start"><button class="btn sm" id="blank">Build a form</button></div></div>`, { wide: true });
+  bindLib(dr);
+  dr.querySelector('#blank').onclick = () => formEditor(null);
+}
+
+// One form: what it is, how to share it, and buttons to change it
+function formSheet(x) {
+  if (!x) return;
+  const fs = cache.forms;
+  const roles = x.positions.map((id) => fs.positions.find((p) => p.id === id)?.name).filter(Boolean);
+  const url = x.publicUrl ? location.origin + x.publicUrl : null;
+  const dr = modal(`<div class="meta">Form · reports numbered ${esc(x.prefix)}-0001</div><div class="fr-formhead">${formIcon(x, true)}<h2>${esc(x.title)}</h2></div>
+    ${x.description ? `<p style="margin:0 0 12px">${esc(x.description)}</p>` : ''}
+    <div class="fr-facts">
+      <div><span class="label">Who can report</span><p>${esc(roles.length ? roles.join(', ') : 'Everyone linked to your organisation')}${x.place ? ` at ${esc(x.place)}` : ''}, in their SportsVIA Passport${url ? ', and anyone with the public link' : ''}.</p></div>
+      <div><span class="label">Anonymous</span><p>${x.anonymous === 'off' ? 'No, reports show who sent them' : x.anonymous === 'always' ? 'Always. No names are ever stored' : 'If the reporter chooses. No name is stored when they do'}.</p></div>
+      <div><span class="label">Handled by</span><p>${esc(x.handledBy)}. They’re told about each new report, and only they can see these reports.</p></div>
+    </div>
+    ${fs.canSetUp ? `<div class="opt-group"><label class="opt-row"><div class="grow"><div class="title">Public link and QR poster</div><div class="meta">Lets parents, visitors and anyone without a passport report, without signing in. Put the poster up where people will see it.</div></div>
+      <input type="checkbox" class="switch" id="pubon" ${url ? 'checked' : ''}></label>
+      ${url ? `<div class="opt-row col"><input class="fr-url" readonly value="${esc(url)}" aria-label="Public link"><div class="row-btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn ghost sm" id="copyurl">Copy link</button><button class="btn ghost sm" id="poster">${svg('qr', 14, 2.2)} Print a poster</button><button class="btn ghost sm" id="renew">New link</button></div></div>` : ''}</div>` : ''}
+    <div class="row-btns" style="justify-content:flex-start;flex-wrap:wrap;margin-top:14px"><button class="btn ghost" id="fprev">Preview</button>${fs.canSetUp ? `<button class="btn ghost" id="fedit">Edit questions and settings</button><button class="btn ghost danger-text" id="fdel">Remove</button>` : ''}</div>`, { wide: true });
+  dr.querySelector('#fprev').onclick = () => previewForm(x);
+  dr.querySelector('#fedit')?.addEventListener('click', () => formEditor(x));
+  dr.querySelector('#fdel')?.addEventListener('click', async () => {
+    if (!(await confirmBox(`Remove ${x.title}?`, 'People won’t be able to send it any more and its public link stops working. Reports already sent are kept.', 'Remove', true))) return;
+    await api(`${fbase()}/forms/${x.id}/archive`, { method: 'POST', body: '{}' }); delete cache.forms; closeDrawer(true); flash('Removed'); render();
+  });
+  const setPublic = async (on, renew) => {
+    try { const r = await (await api(`${fbase()}/forms/${x.id}/public`, { method: 'POST', body: JSON.stringify({ on, renew }) })).json(); x.publicUrl = r.publicUrl; delete cache.forms; formSheet(x); flash(on ? (renew ? 'New link made. The old link and posters no longer work.' : 'Public link on') : 'Public link off'); }
+    catch (e) { flash(e.message, 'bad'); }
+  };
+  dr.querySelector('#pubon')?.addEventListener('change', (e) => setPublic(e.target.checked));
+  dr.querySelector('#renew')?.addEventListener('click', async () => { if (await confirmBox('Make a new link?', 'The current link and any posters printed with it will stop working. Use this if the link has been misused.', 'Make a new link', true)) setPublic(true, true); });
+  dr.querySelector('#copyurl')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); flash('Link copied'); } catch { dr.querySelector('.fr-url').select(); } });
+  dr.querySelector('#poster')?.addEventListener('click', () => formPoster(x, url));
+}
+
+// A printable A4 poster with the QR code
+function formPoster(x, url) {
+  const child = x.template === 'child_safe';
+  const head = child ? 'Worried about a child’s safety?' : x.template === 'maintenance' ? 'Something broken or unsafe?' : x.template === 'incident' ? 'Report an incident' : x.title;
+  const sub = child ? 'Tell us. You can stay anonymous. It goes privately to the people here who handle child safety.' : 'Scan the code with your phone camera to tell us. It only takes a minute.';
+  const w = window.open('', '_blank');
+  if (!w) return flash('Allow pop-ups to print the poster', 'bad');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(x.title)} poster</title><style>
+    @page { size: A4; margin: 0; } body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; color: #0b1a10; }
+    .p { width: 210mm; height: 297mm; box-sizing: border-box; padding: 22mm 20mm; display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .org { font-weight: 800; font-size: 18pt; color: #3d4a43; } h1 { font-size: 40pt; line-height: 1.05; margin: 14mm 0 6mm; letter-spacing: -.02em; }
+    p { font-size: 17pt; line-height: 1.35; margin: 0 0 12mm; max-width: 160mm; } .qr { width: 95mm; height: 95mm; padding: 6mm; border: 3px solid #0b1a10; border-radius: 8mm; }
+    .qr svg { width: 100%; height: 100%; display: block; } .em { margin-top: auto; font-size: 15pt; font-weight: 700; padding: 6mm 10mm; border-radius: 6mm; background: ${child ? '#ffe1dd' : '#eef3ec'}; }
+    .foot { margin-top: 8mm; font-size: 10pt; color: #6b7a72; word-break: break-all; }</style></head><body><div class="p">
+    <div class="org">${esc(currentOrg().name)}</div><h1>${esc(head)}</h1><p>${esc(sub)}</p><div class="qr">${qrSVG(url)}</div>
+    <div class="em">${child ? 'If a child is in immediate danger, call 000.' : 'In an emergency, call 000.'}</div><div class="foot">Or go to ${esc(url)} · SportsVIA</div></div>
+    <script>setTimeout(() => print(), 300)<\/script></body></html>`);
+  w.document.close();
+}
+
+// How the form looks to the person filling it in
+function previewForm(x) {
+  const dr = modal(`<div class="meta">Preview · this is what people see</div><div class="fr-formhead">${formIcon(x, true)}<h2>${esc(x.title)}</h2></div>${x.description ? `<p class="muted" style="margin:0 0 6px">${esc(x.description)}</p>` : ''}
+    <div class="fm" id="pvform"></div><p class="small muted" style="margin-top:14px">Nothing is sent from a preview.</p>`, { wide: true });
+  mountForm(dr.querySelector('#pvform'), x.fields.filter((q) => q.stage !== 'review'), { equipment: [] });
+}
+
+// ---- building and changing a form
+function formEditor(x) {
+  const fs = cache.forms;
+  const st = x ? { ...x, fields: x.fields.map((q) => ({ ...q, options: q.options ? [...q.options] : undefined })) }
+    : { title: '', description: '', prefix: '', iconEmoji: '📋', iconColor: 'blue', anonymous: 'off', unitId: null, positions: [], handleMode: 'place', handlerIds: [], active: true,
+      fields: [{ id: 'what', kind: 'longtext', label: 'What happened?', required: true, stage: 'report' }] };
+  let open = null; // the question being edited
+  const dr = modal(`<div class="meta">${x ? 'Edit form' : 'New form'}</div><h2>${x ? esc(x.title) : 'Build a form'}</h2><div id="fed"></div>`, { wide: true });
+  const kindOpts = (k) => Object.entries(fs.kinds).map(([v, l]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const qRow = (q, i, list) => {
+    const n = list.length, earlier = list.slice(0, i).filter((y) => ['yesno', 'choice', 'multi'].includes(y.kind));
+    const src = q.showIf && list.find((y) => y.id === q.showIf.field);
+    if (open !== q) return `<li class="fe-q ${q.kind === 'heading' ? 'is-head' : ''}"><button type="button" class="fe-qbtn" data-open="${i}"><span class="fe-kind">${esc(fs.kinds[q.kind])}</span>
+      <span class="fe-label">${esc(q.label)}${q.required ? ' <b class="fe-req">Required</b>' : ''}</span>${src ? `<span class="fe-if">Only if “${esc(src.label.slice(0, 40))}” is ${esc(q.showIf.is === 'yes' ? 'Yes' : q.showIf.is === 'no' ? 'No' : q.showIf.is)}</span>` : ''}</button>
+      <span class="fe-move"><button type="button" aria-label="Move up" data-up="${i}" ${i ? '' : 'disabled'}>↑</button><button type="button" aria-label="Move down" data-down="${i}" ${i < n - 1 ? '' : 'disabled'}>↓</button></span></li>`;
+    const srcOpts = src ? (src.kind === 'yesno' ? [['yes', 'Yes'], ['no', 'No']] : src.options.map((o) => [o, o])) : [];
+    return `<li class="fe-q editing"><div class="fe-edit">
+      <label class="field">Type<select data-k="kind">${kindOpts(q.kind)}</select></label>
+      <label class="field">${q.kind === 'heading' ? 'Heading' : q.kind === 'declaration' ? 'What they confirm' : 'Question'}<input data-k="label" maxlength="300" value="${esc(q.label)}"></label>
+      <label class="field">${q.kind === 'heading' ? 'Text under it (optional)' : 'Help text (optional)'}<textarea data-k="help" rows="2" maxlength="600">${esc(q.help || '')}</textarea></label>
+      ${['choice', 'multi'].includes(q.kind) ? `<label class="field">Choices, one per line<textarea data-k="options" rows="4">${esc((q.options || []).join('\n'))}</textarea></label>` : ''}
+      ${q.kind === 'number' ? `<label class="field">Unit (optional)<input data-k="unit" maxlength="12" value="${esc(q.unit || '')}" placeholder="e.g. $, kg, °C"></label>` : ''}
+      ${q.kind === 'heading' ? `<label class="field">Style<select data-k="tone"><option value="">Plain heading</option><option value="warn" ${q.tone === 'warn' ? 'selected' : ''}>Amber note</option><option value="bad" ${q.tone === 'bad' ? 'selected' : ''}>Red warning</option></select></label>`
+        : `<label class="toggle"><input type="checkbox" data-k="required" ${q.required ? 'checked' : ''}> Required</label>`}
+      ${earlier.length ? `<div class="fe-ifrow"><label class="field">Show this question<select data-k="ifField"><option value="">Always</option>${earlier.map((y) => `<option value="${esc(y.id)}" ${q.showIf?.field === y.id ? 'selected' : ''}>Only if “${esc(y.label.slice(0, 50))}”…</option>`).join('')}</select></label>
+        ${src ? `<label class="field">is<select data-k="ifIs">${srcOpts.map(([v, l]) => `<option value="${esc(v)}" ${q.showIf.is === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
+      <div class="row-btns" style="justify-content:space-between"><button type="button" class="btn ghost sm danger-text" data-del="${i}">Delete</button><button type="button" class="btn sm" data-done>Done</button></div></div></li>`;
+  };
+  const draw = () => {
+    const rep = st.fields.filter((q) => q.stage !== 'review'), rev = st.fields.filter((q) => q.stage === 'review');
+    const unitsOk = cache.units?.units?.length;
+    dr.querySelector('#fed').innerHTML = `
+      <label class="field">Name<input id="fe-title" maxlength="120" value="${esc(st.title)}" placeholder="e.g. Hazard report"></label>
+      <label class="field">Short description (optional)<textarea id="fe-desc" rows="2" maxlength="600" placeholder="Shown at the top of the form">${esc(st.description || '')}</textarea></label>
+      <div class="field"><span>Icon</span><div class="icon-pick">${formIcon(st, true)}<div class="grow"><div class="swatches">${FORM_COLORS.map((c) => `<button type="button" class="swatch c-${c} ${st.iconColor === c ? 'on' : ''}" data-col="${c}" aria-label="${c}"></button>`).join('')}</div>
+        <div class="emojis">${FORM_EMOJIS.map((e) => `<button type="button" data-em="${e}" class="${st.iconEmoji === e ? 'on' : ''}">${e}</button>`).join('')}</div></div></div></div>
+      <h3 class="fe-h">Questions for the person reporting</h3><ol class="fe-list" data-stage="report">${rep.map((q, i) => qRow(q, i, rep)).join('')}</ol>
+      <button type="button" class="btn ghost sm" data-add="report">${svg('plus', 14, 2.6)} Add a question</button>
+      <h3 class="fe-h">Manager’s review</h3><p class="small muted" style="margin:-4px 0 8px">Questions the people handling the report answer, like who was told and what will stop it happening again. Required ones must be answered before a report can be closed.</p>
+      <ol class="fe-list" data-stage="review">${rev.map((q, i) => qRow(q, i, rev)).join('')}</ol>
+      <button type="button" class="btn ghost sm" data-add="review">${svg('plus', 14, 2.6)} Add a review question</button>
+      <h3 class="fe-h">Settings</h3>
+      <div class="field"><span>Can people report anonymously?</span><div class="seg-theme wrap" role="group">${[['off', 'No'], ['optional', 'If they choose'], ['always', 'Always']].map(([v, l]) => `<button type="button" data-anon="${v}" class="${st.anonymous === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="small muted" style="margin-top:6px">Anonymous reports store no name, not even for SportsVIA. The reporter gets a private code to see replies and add more.</div></div>
+      ${unitsOk ? `<label class="field">Who can report: people with a role at<select id="fe-unit">${placeOptions(st.unitId, { whole: true })}</select></label>` : ''}
+      ${fs.positions.length ? `<div class="field"><span>Only these roles <span class="muted">(leave empty for everyone)</span></span><div class="chips">${fs.positions.map((p) => `<label class="chip"><input type="checkbox" name="fe-pos" value="${esc(p.id)}" ${st.positions.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>` : ''}
+      <div class="field"><span>Who handles the reports</span><div class="fe-handle">${[['place', 'Admins for the place', 'Admins who look after the place it happened, plus organisation admins.'], ['org', 'Organisation admins only', 'Not admins of locations, businesses or clubs.'], ['people', 'Only the people I choose', 'For sensitive reports, like child safety. Nobody else can see them, including other admins.']]
+        .map(([v, t, d]) => `<label class="fe-radio ${st.handleMode === v ? 'on' : ''}"><input type="radio" name="fe-hm" value="${v}" ${st.handleMode === v ? 'checked' : ''}><div><b>${t}</b><div class="meta">${d}</div></div></label>`).join('')}</div>
+        ${st.handleMode === 'people' ? `<div class="chips" style="margin-top:8px">${fs.people.map((p) => `<label class="chip"><input type="checkbox" name="fe-hid" value="${esc(p.personId)}" ${st.handlerIds.includes(p.personId) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>
+          <div class="small muted" style="margin-top:6px">They must have access to this portal (Settings › Organisation › Admins). Changes to this list are shown to the people on it.</div>` : ''}</div>
+      <label class="field">Report numbers start with<input id="fe-prefix" maxlength="4" value="${esc(st.prefix || '')}" placeholder="e.g. HAZ" style="max-width:140px;text-transform:uppercase"></label>
+      ${x ? `<label class="toggle"><input type="checkbox" id="fe-active" ${st.active ? 'checked' : ''}> Turned on (people can send it)</label>` : ''}
+      <button class="btn block" id="fe-save" style="margin-top:14px">${x ? 'Save' : 'Add the form'}</button>`;
+    bind();
+  };
+  const listOf = (stage) => st.fields.filter((q) => (q.stage === 'review') === (stage === 'review'));
+  const readOpen = () => {
+    const ed = dr.querySelector('.fe-edit'); if (!ed || !open) return;
+    const v = (k) => ed.querySelector(`[data-k=${k}]`);
+    open.label = v('label').value; open.help = v('help').value || undefined;
+    if (v('options')) open.options = v('options').value.split('\n').map((o) => o.trim()).filter(Boolean);
+    if (v('unit')) open.unit = v('unit').value || undefined;
+    if (v('tone')) open.tone = v('tone').value || undefined;
+    if (v('required')) open.required = v('required').checked;
+    const ff = v('ifField')?.value;
+    if (ff) { const src = st.fields.find((y) => y.id === ff); const is = v('ifIs')?.value; open.showIf = { field: ff, is: is && (open.showIf?.field === ff) ? is : (src.kind === 'yesno' ? 'yes' : src.options[0]) }; } else delete open.showIf;
+  };
+  const readTop = () => {
+    st.title = dr.querySelector('#fe-title').value; st.description = dr.querySelector('#fe-desc').value; st.prefix = dr.querySelector('#fe-prefix').value;
+    if (dr.querySelector('#fe-unit')) st.unitId = dr.querySelector('#fe-unit').value || null;
+    st.positions = [...dr.querySelectorAll('[name=fe-pos]:checked')].map((y) => y.value);
+    if (st.handleMode === 'people') st.handlerIds = [...dr.querySelectorAll('[name=fe-hid]:checked')].map((y) => y.value);
+    if (dr.querySelector('#fe-active')) st.active = dr.querySelector('#fe-active').checked;
+  };
+  const redraw = () => { readOpen(); readTop(); const y = dr.scrollTop; draw(); dr.scrollTop = y; };
+  const bind = () => {
+    for (const ol of dr.querySelectorAll('.fe-list')) {
+      const list = listOf(ol.dataset.stage);
+      ol.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { readOpen(); open = list[Number(b.dataset.open)]; redraw(); dr.querySelector('.fe-edit [data-k=label]')?.focus(); });
+      const move = (i, d) => { readOpen(); const a = list[i], b = list[i + d]; const ia = st.fields.indexOf(a), ib = st.fields.indexOf(b); st.fields[ia] = b; st.fields[ib] = a; redraw(); };
+      ol.querySelectorAll('[data-up]').forEach((b) => b.onclick = () => move(Number(b.dataset.up), -1));
+      ol.querySelectorAll('[data-down]').forEach((b) => b.onclick = () => move(Number(b.dataset.down), 1));
+      ol.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { const q = list[Number(b.dataset.del)]; st.fields = st.fields.filter((y) => y !== q).map((y) => (y.showIf?.field === q.id ? (delete y.showIf, y) : y)); open = null; redraw(); });
+      ol.querySelectorAll('[data-done]').forEach((b) => b.onclick = () => { readOpen(); open = null; redraw(); });
+      ol.querySelectorAll('[data-k=kind]').forEach((s) => s.onchange = () => { readOpen(); open.kind = s.value; if (['choice', 'multi'].includes(s.value) && !open.options?.length) open.options = ['Option 1', 'Option 2']; redraw(); });
+      ol.querySelectorAll('[data-k=ifField]').forEach((s) => s.onchange = () => redraw());
+    }
+    dr.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { readOpen(); const q = { id: 'q' + Math.random().toString(36).slice(2, 8), kind: 'text', label: '', stage: b.dataset.add }; st.fields.push(q); open = q; redraw(); dr.querySelector('.fe-edit [data-k=label]')?.focus(); });
+    dr.querySelectorAll('[data-col]').forEach((b) => b.onclick = () => { st.iconColor = b.dataset.col; redraw(); });
+    dr.querySelectorAll('[data-em]').forEach((b) => b.onclick = () => { st.iconEmoji = b.dataset.em; redraw(); });
+    dr.querySelectorAll('[data-anon]').forEach((b) => b.onclick = () => { st.anonymous = b.dataset.anon; redraw(); });
+    dr.querySelectorAll('[name=fe-hm]').forEach((r) => r.onchange = () => { readTop(); st.handleMode = r.value; redraw(); });
+    dr.querySelector('#fe-save').onclick = async (e) => {
+      readOpen(); readTop();
+      const btn = e.currentTarget; btn.disabled = true;
+      const body = { title: st.title, description: st.description, prefix: st.prefix, iconEmoji: st.iconEmoji, iconColor: st.iconColor, anonymous: st.anonymous, unitId: st.unitId, positions: st.positions,
+        handleMode: st.handleMode, handlerIds: st.handlerIds, active: st.active, fields: st.fields.filter((q) => q.label.trim()) };
+      try {
+        const saved = await (await api(`${fbase()}/forms${x ? '/' + x.id : ''}`, { method: 'POST', body: JSON.stringify(body) })).json();
+        delete cache.forms; closeDrawer(true); flash(x ? 'Saved' : 'Form added'); location.hash = '#/forms?tab=forms'; await render(); formSheet(cache.forms.forms.find((y) => y.id === saved.id));
+      } catch (err) { btn.disabled = false; flash(err.message, 'bad'); }
+    };
+  };
+  draw();
+}
+
+// ---- one report: read it, work on it, close it
+const evWord = (e) => e.kind === 'status' ? ({ in_progress: 'Started work on it', closed: 'Closed it', reopened: 'Opened it again' }[e.detail?.to] || 'Changed the status')
+  : e.kind === 'assigned' ? (e.detail?.name ? `Gave it to ${e.detail.name}` : 'Unassigned it') : e.kind === 'priority' ? `Changed priority to ${({ low: 'Low', normal: 'Medium', high: 'High', urgent: 'Urgent' })[e.detail?.to]}`
+  : e.kind === 'review' ? 'Updated the manager’s review' : e.kind;
+const fwhen = (at) => new Date(String(at).replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+async function reportSheet(id) {
+  let r;
+  try { r = await (await api(`${fbase()}/form-reports/${encodeURIComponent(id)}`)).json(); } catch (e) { return flash(e.message, 'bad'); }
+  const rv = r.fields.filter((q) => q.stage === 'review');
+  const closed = r.status === 'closed';
+  const thread = [`<div class="fr-ev">Sent ${esc(fwhen(r.sentAt))}${r.source === 'public' ? ' with the public link' : r.source === 'portal' ? ` · entered by ${esc(r.loggedBy || 'a manager')}` : ''}</div>`,
+    ...r.events.map((e) => ['note', 'to_reporter', 'from_reporter'].includes(e.kind) ? `<div class="fr-msg ${e.kind === 'note' ? 'note' : e.kind === 'to_reporter' ? 'out' : ''}"><div class="who">${esc(e.kind === 'note' ? `${e.by} · note, only handlers see this` : e.kind === 'to_reporter' ? `${e.by} to the reporter` : e.by)} · ${esc(fwhen(e.at))}</div><p>${esc(e.body)}</p></div>`
+      : `<div class="fr-ev">${esc(e.by || '')} ${esc(evWord(e).replace(/^./, (c) => (e.by ? c.toLowerCase() : c)))}${e.kind === 'status' && e.body ? `: “${esc(e.body.slice(0, 200))}”` : ''} · ${esc(fwhen(e.at))}</div>`)].join('');
+  const dr = modal(`<div class="meta">${esc(r.formTitle)}${r.place ? ` · ${esc(r.place)}` : ''}</div>
+    <div class="fr-formhead">${formIcon(r, true)}<div><h2 style="margin:0">${esc(r.ref)}</h2><div class="fr-pills">${frPill(r)}${priPill(r.priority, r.priorityWord)}</div></div></div>
+    <div class="fr-who">${r.anonymous ? `${svg('lock', 15, 2.2)} <span><b>Anonymous.</b> No name was stored. ${r.followCode ? 'They can read your messages with their private code.' : ''}</span>` : `<span>From <b>${esc(r.reporter)}</b>${r.reporterContact ? ` · ${esc(r.reporterContact)}` : ''}</span>`}</div>
+    <div class="fr-ctrl">
+      <label class="field">Priority<select id="frpri">${[['low', 'Low'], ['normal', 'Medium'], ['high', 'High'], ['urgent', 'Urgent']].map(([k, l]) => `<option value="${k}" ${r.priority === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field">Handled by<select id="frasg"><option value="">Nobody yet</option>${r.handlers.map((h) => `<option value="${esc(h.personId)}" ${r.assignedTo === h.personId ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</select></label>
+    </div>
+    <details class="fr-sect" open><summary><h3>What was reported</h3></summary>${answersHtml(r.fields, r.answers, { files: r.files })}</details>
+    ${rv.length ? `<details class="fr-sect" ${closed || r.status === 'new' ? '' : 'open'}><summary><h3>Manager’s review</h3>${rv.filter((q) => q.required).length ? `<span class="meta">${rv.filter((q) => q.required && q.kind !== 'heading' && (r.review[q.id] == null || r.review[q.id] === '')).length ? 'Needed before closing' : 'Done'}</span>` : ''}</summary>
+      ${closed ? answersHtml(r.fields, r.review, { stage: 'review', hideEmpty: false }) : `<div class="fm" id="frrev"></div><button class="btn ghost sm" id="frsaverev" style="margin-top:10px">Save the review</button>`}</details>` : ''}
+    ${closed ? `<div class="fr-outcome"><span class="label">Outcome</span><p>${esc(r.outcome)}</p><div class="meta">Closed by ${esc(r.closedBy || '–')} · ${esc(fwhen(r.closedAt))}</div></div>` : ''}
+    <details class="fr-sect" open><summary><h3>History and messages</h3></summary><div class="fr-thread">${thread}</div>
+      <div class="fr-compose"><textarea id="frmsg" rows="3" maxlength="3000" placeholder="${r.canMessage ? 'Add a note, or message the reporter' : 'Add a note for the people handling this'}"></textarea>
+        <div class="row-btns" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn ghost sm" id="frnote">Add a note</button>${r.canMessage ? '<button class="btn ghost sm" id="frsend">Send to the reporter</button>' : ''}</div>
+        ${r.canMessage ? '' : '<div class="small muted">This reporter can’t be messaged in SportsVIA.</div>'}</div></details>
+    <div class="fr-actions">${closed ? '<button class="btn ghost" id="fropen">Open it again</button>' : `${r.status === 'new' ? '<button class="btn ghost" id="frstart">Start</button>' : ''}<button class="btn" id="frclose">Close the report</button>`}
+      <a class="btn ghost fr-pdf" href="/api${fbase()}/form-reports/${encodeURIComponent(r.id)}/pdf" aria-label="Download as PDF">${svg('down', 15, 2.6)} PDF</a></div>`, { wide: true });
+  dr.classList.add('fr-sheet');
+  let rev = null;
+  if (!closed && rv.length) rev = mountForm(dr.querySelector('#frrev'), rv, { values: r.review });
+  const act = async (body, msg, again = true) => {
+    try { await api(`${fbase()}/form-reports/${encodeURIComponent(r.id)}`, { method: 'POST', body: JSON.stringify(body) }); if (msg) flash(msg); delete cache.forms; if (again) { await refreshForms(); reportSheet(r.id); } return true; }
+    catch (e) { flash(e.message, 'bad'); return false; }
+  };
+  dr.querySelector('#frpri').onchange = (e) => act({ action: 'priority', priority: e.target.value }, 'Priority changed');
+  dr.querySelector('#frasg').onchange = (e) => act({ action: 'assign', personId: e.target.value || null }, e.target.value ? 'Assigned' : 'Unassigned');
+  dr.querySelector('#frsaverev')?.addEventListener('click', () => act({ action: 'review', review: rev.answers() }, 'Review saved'));
+  dr.querySelector('#frnote').onclick = () => act({ action: 'note', message: dr.querySelector('#frmsg').value }, 'Note added');
+  dr.querySelector('#frsend')?.addEventListener('click', async () => { if (await confirmBox('Send this to the reporter?', 'They’ll see it with the report. Keep it factual and don’t share details about other people.', 'Send')) act({ action: 'message', message: dr.querySelector('#frmsg').value }, 'Sent to the reporter'); });
+  dr.querySelector('#frstart')?.addEventListener('click', () => act({ action: 'status', status: 'in_progress' }, 'Marked as in progress'));
+  dr.querySelector('#fropen')?.addEventListener('click', () => act({ action: 'status', status: 'in_progress', why: 'Opened again' }, 'Opened again'));
+  dr.querySelector('#frclose')?.addEventListener('click', async () => {
+    // Save the review first if anything was filled in, then ask what was done
+    if (rev && Object.keys(rev.answers()).length && !(await act({ action: 'review', review: rev.answers() }, null, false))) return;
+    const missing = rv.filter((q) => q.required && q.kind !== 'heading' && shownInForm(q, rev ? rev.values : r.review, rv) && (() => { const v = (rev ? rev.values : r.review)[q.id]; return v == null || v === '' || (Array.isArray(v) && !v.length); })());
+    if (missing.length) { rev?.check(); return flash('Fill in the manager’s review before closing', 'bad'); }
+    const w = document.createElement('div'); w.className = 'drawer-back center-box';
+    w.innerHTML = `<div class="glass confirm"><h2>Close ${esc(r.ref)}</h2><label class="field">What was done?<textarea id="cl-out" rows="4" maxlength="3000" placeholder="e.g. First aid given, parent told, wet floor signs added to the store room door."></textarea></label>
+      ${r.canMessage ? `<label class="field">Message to the reporter (optional)<textarea id="cl-msg" rows="2" maxlength="3000" placeholder="e.g. Thanks for letting us know. This has been fixed."></textarea></label>` : ''}
+      <div class="row-btns"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Close the report</button></div></div>`;
+    document.body.appendChild(w); w.querySelector('#cl-out').focus();
+    w.querySelector('[data-x]').onclick = () => w.remove();
+    w.querySelector('[data-ok]').onclick = async () => { if (await act({ action: 'status', status: 'closed', outcome: w.querySelector('#cl-out').value, message: w.querySelector('#cl-msg')?.value || '' }, 'Closed')) w.remove(); };
+  });
+}
+const shownInForm = (q, answers, fields) => { if (!q.showIf) return true; const v = answers[q.showIf.field]; return Array.isArray(v) ? v.includes(q.showIf.is) : v === q.showIf.is; };
+async function refreshForms() {
+  const rs = await (await api(`${fbase()}/form-reports`)).json(); cache.formReports = rs;
+  if (document.getElementById('frlist')) drawInboxList();
+}
+
+// A manager enters a report someone gave them (by phone, in person or on paper)
+async function logReport(formId = null) {
+  const fs = cache.forms, active = fs.forms.filter((x) => x.active);
+  if (!formId && active.length > 1) {
+    const dr = modal(`<div class="meta">Enter a report</div><h2>Which form?</h2><p class="small muted">For a report someone gave you by phone, in person or on paper.</p><ul class="olist">${active.map((x) => `<li><button type="button" class="orow" data-pick="${esc(x.id)}">${formIcon(x)}<div class="grow"><div class="title">${esc(x.title)}</div></div><span class="org-status-go">›</span></button></li>`).join('')}</ul>`);
+    dr.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => logReport(b.dataset.pick));
+    return;
+  }
+  const x = active.find((y) => y.id === (formId || active[0]?.id)); if (!x) return;
+  const unitsOk = cache.units?.units?.length;
+  const dr = modal(`<div class="meta">Enter a report</div><div class="fr-formhead">${formIcon(x, true)}<h2>${esc(x.title)}</h2></div>
+    <div class="fr-ctrl"><label class="field">Who reported it<input id="lg-name" maxlength="120" placeholder="Name"></label><label class="field">Their phone or email (optional)<input id="lg-contact" maxlength="160"></label></div>
+    ${unitsOk ? `<label class="field">Where<select id="lg-unit">${placeOptions(currentOrg().unitId || x.unitId)}</select></label>` : ''}
+    <div class="fm" id="lgform"></div><button class="btn block" id="lgsend" style="margin-top:14px">Save the report</button>`, { wide: true });
+  const fm = mountForm(dr.querySelector('#lgform'), x.fields.filter((q) => q.stage !== 'review' && q.kind !== 'equipment'));
+  dr.querySelector('#lgsend').onclick = async (e) => {
+    if (fm.check()) return;
+    e.currentTarget.disabled = true;
+    try {
+      const out = await (await api(`${fbase()}/form-reports`, { method: 'POST', body: JSON.stringify({ formId: x.id, unitId: dr.querySelector('#lg-unit')?.value || null, answers: fm.answers(), reporterName: dr.querySelector('#lg-name').value, reporterContact: dr.querySelector('#lg-contact').value }) })).json();
+      delete cache.forms; closeDrawer(true); flash(`${out.ref} saved`); location.hash = `#/forms?r=${out.id}`;
+    } catch (err) { e.currentTarget.disabled = false; flash(err.message, 'bad'); }
+  };
 }
