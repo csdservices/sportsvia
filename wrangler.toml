@@ -34,7 +34,7 @@ PILOT_EMAILS = "dippcal@gmail.com, bp_k@ymail.com"
 # report pages, and sends app pages to APP_URL; the app address sends the website there. This keeps the
 # installed passport from opening the website inside the app. Leave unset until the website's own
 # Worker is running (deployed with: npx wrangler deploy --name sportsvia-site --var WORKER_ROLE:site).
-# SITE_HOSTS = "sportsvia-site.csdhello.workers.dev"
+SITE_HOSTS = "sportsvia-site.csdhello.workers.dev"
 # Online billing: "off" until the business is set up, then "test", then "live" (see README, Billing).
 BILLING_MODE = "off"
 
