@@ -68,7 +68,7 @@ async function customers(db) {
     if (od[o.id]) flags.push('Invoice overdue');
     return { id: o.id, name: o.name, stage: st, plan: o.plan || null, planName: o.plan ? planById(o.plan)?.name || o.plan : null, cycle: o.billing_cycle || null,
       members, invited: e.invited || 0, roles: e.roles || 0, membersMonthAgo: was[o.id] ?? null, health, flags, lastAdminAt: e.lastAdmin || null, daysQuiet,
-      trialEndsAt: o.account_status === 'trial' ? o.trial_ends_at : null, planEndsAt: o.plan_ends_at || null, createdAt: o.created_at, owners: e.owners || '',
+      trialEndsAt: o.account_status === 'trial' ? o.trial_ends_at : null, planEndsAt: o.plan_ends_at || null, createdAt: o.created_at, owners: e.owners || '', industry: o.industry || '', contactEmail: o.contact_email || '', contactPhone: o.contact_phone || '', teamSize: o.team_size || '',
       state: o.address_state || null, monthly: ['paying', 'managed'].includes(st) && o.plan ? monthlyValue(o, members) : st === 'trial' ? null : null,
       potential: st === 'trial' ? monthlyValue({ plan: 'basic' }, members) : null, overdue: od[o.id] ? { count: od[o.id].n, total: od[o.id].c / 100 } : null, openTasks: tk[o.id] || 0,
       referredBy: o.referred_by || null };

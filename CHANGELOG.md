@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.73.0 — 2026-12-16
+- **Free trial sign-up in two short steps**: first your name and the organisation's name (checked straight away if it's already taken), then a few details about it. Back keeps what you typed. A trust line under the buttons: free for 14 days, no card needed, nothing charged unless you choose a plan.
+- **Free trial sign-up asks about the organisation**: industry (chosen from a list), state or territory, how many staff and volunteers, contact email (filled with theirs), contact number (checked as an Australian number), and how they heard about SportsVIA (optional). Saved on the organisation; the state also sets which state's checks apply.
+- New people starting a trial are now asked their date of birth on the same form (it is required for a passport and was stopping new sign-ups).
+- Portal Organisation page: new “About” row so owners and admins can change industry, size and contact details.
+- Control Centre: an “About them” panel on each customer page (email and number tap to contact), industry on the Customers list and in search, and the new details in the Customers spreadsheet.
+- Digital ID card: no longer touches the top of the screen, sits clear of the status bar, and the hard-edged highlight that looked like an off-centre banner is now a soft glow.
+- Website hero: the changing place (“on deck”, “in the water” …) now works on iPad and on devices set to reduce motion (it fades without sliding), and changes every 2.5 seconds instead of 5.
+
 ## 0.72.2 — 2026-12-13
 - Website hero: “Know every person **on deck** is qualified to work” now changes the place every 5 seconds with a soft fade: on deck, in the water, on court, in the office, on the field, in the gym, on the beach, on the mat, behind the bar. Underlined in lime; stays on “on deck” for people who’ve asked their device for less motion, and pauses when the tab isn’t showing.
 

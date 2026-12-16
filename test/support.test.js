@@ -75,7 +75,7 @@ test('a person asks for help, SportsVIA replies, they reply back, and it is reso
 
 test('organisation requests: admins and approvers see them, staff don’t', async () => {
   const owner = await signIn('owner@club.test');
-  const orgId = (await (await post('/api/start/organisations', owner, { name: 'Wattle Swim Club', agree: true })).json()).id;
+  const orgId = (await (await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Wattle Swim Club', agree: true })).json()).id;
   const r = await post(`/api/org/${orgId}/support`, owner, { topic: 'billing', subject: 'Invoice address', message: 'Please change our invoice address.' });
   assert.equal(r.status, 201);
   const list = await get(`/api/org/${orgId}/support`, owner);

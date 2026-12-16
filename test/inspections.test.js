@@ -41,7 +41,7 @@ test('periods: daily, weekly (from Monday) and monthly', () => {
 let owner, staff, other, orgId, eqId, inspId;
 test('an organisation sets up equipment with a checklist, for a role', async () => {
   owner = await signIn('boss@pool.test');
-  orgId = (await (await post('/api/start/organisations', owner, { name: 'Pool Club', agree: true })).json()).id;
+  orgId = (await (await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Pool Club', agree: true })).json()).id;
   sql("INSERT INTO positions (id, org_id, department, name) VALUES ('lg', ?, 'Aquatics', 'Lifeguard')", orgId);
   // Staff member linked with the Lifeguard role; another linked with no role
   staff = await signIn('lee@pool.test'); other = await signIn('kim@pool.test');

@@ -39,7 +39,7 @@ const show = (html, { wide = false } = {}) => { root.className = wide ? 'wide' :
 const top = (right = '') => `<div class="st-top"><img src="/brand/orb.svg" alt=""><span class="grow">SportsVIA</span>${right}</div>`;
 const foot = () => `<p class="st-foot"><a href="/privacy.html">Privacy Policy</a> · Prices in Australian dollars, plus GST${config.version ? ` · v${esc(config.version)}` : ''}</p>`;
 const params = () => new URLSearchParams(location.hash.split('?')[1] || '');
-const steps = (n) => `<div class="st-steps" aria-label="Step ${n} of 3">${[1, 2, 3].map((i) => `<span class="${i <= n ? 'on' : ''}"></span>`).join('')}</div>`;
+const steps = (n) => `<div class="st-steps" aria-label="Step ${n} of 4">${[1, 2, 3, 4].map((i) => `<span class="${i <= n ? 'on' : ''}"></span>`).join('')}</div>`;
 
 window.addEventListener('hashchange', render);
 boot();
@@ -131,31 +131,77 @@ function viewSignIn() {
 }
 
 // ------------------------------------------------------------ create the organisation
+// Two short steps: who and which organisation (an easy first yes), then a few details about it.
+// Nothing is created until the second step, and what they typed is kept if they go back.
+const trust = () => `<ul class="st-trust"><li>${svgTick}Free for ${info.trialDays} days</li><li>${svgTick}No card needed</li><li>${svgTick}Nothing charged unless you choose a plan</li></ul>`;
+const svgTick = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+let draft = {};
 async function viewCreate() {
   const me = await api('/me');
   const p = me.person;
-  const needName = !p.givenName || !p.familyName;
+  const needName = !p.givenName || !p.familyName || !p.dateOfBirth;
+  if (params().get('step') === '2' && draft.name) return createDetails(p);
   show(`${top(`<span class="small muted">${esc(p.email)}</span>`)}${steps(2)}
-    <div class="st-hero" style="margin-top:20px"><h1>About your organisation</h1><p class="muted">You can add sites, sports, clubs and your logo in the setup guide next.</p></div>
+    <div class="st-hero" style="margin-top:20px"><h1>Start your free trial</h1><p class="muted">Two quick steps, then you’re in your portal.</p></div>
     <form class="glass card" id="f">
       ${needName ? `<div class="two">
-        <label class="field">Your first name<input name="g" autocomplete="given-name" required value="${esc(p.givenName || '')}"></label>
-        <label class="field">Last name<input name="fam" autocomplete="family-name" required value="${esc(p.familyName || '')}"></label></div>` : ''}
-      <label class="field">Organisation name<input name="name" required maxlength="100" placeholder="e.g. Riverside Swim Club" autocomplete="organization"></label>
-      <label class="st-check"><input type="checkbox" name="agree" required>
-        <span>I’m authorised to set this up for my organisation, and I agree to the <a href="/privacy.html" target="_blank">Privacy Policy</a>. The trial is free for ${info.trialDays} days and up to ${info.trialMemberCap} people; nothing is charged unless we choose a plan.</span></label>
-      <button class="btn block" style="margin-top:18px">Start our free trial</button>
+        <label class="field">Your first name<input name="g" autocomplete="given-name" required value="${esc(draft.g ?? p.givenName ?? '')}"></label>
+        <label class="field">Last name<input name="fam" autocomplete="family-name" required value="${esc(draft.fam ?? p.familyName ?? '')}"></label></div>
+      <label class="field">Your date of birth<input name="dob" type="date" required autocomplete="bday" max="${new Date().toISOString().slice(0, 10)}" value="${esc(draft.dob ?? p.dateOfBirth ?? '')}">
+        <span class="hint">Your SportsVIA passport needs it, as Working with Children Checks are matched to it.</span></label>` : ''}
+      <label class="field">Organisation name<input name="name" required maxlength="100" placeholder="e.g. Riverside Swim Club" autocomplete="organization" value="${esc(draft.name || '')}"></label>
+      <button class="btn block" style="margin-top:18px">Continue</button>
       <div id="out"></div>
+      ${trust()}
     </form>${foot()}`);
   const f = document.getElementById('f');
+  if (!needName) f.name.focus();
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = f.querySelector('button'); btn.disabled = true;
     try {
-      if (needName) await post('/profile', { givenName: f.g.value, familyName: f.fam.value, phone: p.phone || '' });
+      if (needName) {
+        await post('/profile', { givenName: f.g.value, familyName: f.fam.value, dateOfBirth: f.dob.value, phone: p.phone || '' });
+        Object.assign(draft, { g: f.g.value, fam: f.fam.value, dob: f.dob.value });
+      }
+      await post('/start/name-check', { name: f.name.value });
+      draft.name = f.name.value.trim();
+      location.hash = '#/create?step=2';
+    } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; }
+  };
+}
+
+function createDetails(p) {
+  const d = draft;
+  const opts = (list, v, ph) => `<option value="">${ph}</option>${list.map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
+  show(`${top(`<span class="small muted">${esc(p.email)}</span>`)}${steps(3)}
+    <div class="st-hero" style="margin-top:20px"><h1>About ${esc(d.name)}</h1><p class="muted">So we can set up the right checks for your state and know who to contact.</p></div>
+    <form class="glass card" id="f">
+      <label class="field">Industry<select name="industry" required>${opts(info.industries, d.industry, 'Choose the closest match')}</select></label>
+      <div class="two">
+        <label class="field">State or territory<select name="state" required>${opts(info.states, d.state, 'Choose')}</select></label>
+        <label class="field">Staff and volunteers<select name="size" required>${opts(info.teamSizes, d.size, 'How many?')}</select></label></div>
+      <label class="field">Contact email<input name="cemail" type="email" required maxlength="160" autocomplete="email" value="${esc(d.cemail ?? p.email ?? '')}"></label>
+      <label class="field">Contact number<input name="cphone" type="tel" required autocomplete="tel" inputmode="tel" placeholder="e.g. 0412 345 678" value="${esc(d.cphone ?? p.phone ?? '')}"></label>
+      <label class="field">How did you hear about SportsVIA? <span class="muted">(optional)</span><select name="heard">${opts(info.heardFrom, d.heard, 'Choose one')}</select></label>
+      <label class="st-check"><input type="checkbox" name="agree" required ${d.agree ? 'checked' : ''}>
+        <span>I’m authorised to set this up for my organisation, and I agree to the <a href="/privacy.html" target="_blank">Privacy Policy</a>. The trial is for up to ${info.trialMemberCap} people.</span></label>
+      <button class="btn block" style="margin-top:18px">Start our free trial</button>
+      <div id="out"></div>
+      ${trust()}
+      <a class="st-back" href="#/create">‹ Back</a>
+    </form>${foot()}`);
+  const f = document.getElementById('f');
+  const keep = () => Object.assign(draft, { industry: f.industry.value, state: f.state.value, size: f.size.value, cemail: f.cemail.value, cphone: f.cphone.value, heard: f.heard.value, agree: f.agree.checked });
+  f.oninput = keep; f.onchange = keep;
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = f.querySelector('button'); btn.disabled = true;
+    try {
       let ref = null; try { ref = localStorage.getItem('sv-ref'); } catch {}
-      const org = await post('/start/organisations', { name: f.name.value, agree: f.agree.checked, ref });
+      const org = await post('/start/organisations', { name: d.name, industry: f.industry.value, state: f.state.value, teamSize: f.size.value, contactEmail: f.cemail.value, contactPhone: f.cphone.value, heardFrom: f.heard.value, agree: f.agree.checked, ref });
       sessionStorage.removeItem('sv_start_next');
+      draft = {};
       location.hash = `#/ready?org=${encodeURIComponent(org.id)}`;
     } catch (e) { document.getElementById('out').innerHTML = `<div class="error">${esc(e.message)}</div>`; btn.disabled = false; }
   };
@@ -164,7 +210,7 @@ async function viewCreate() {
 async function viewReady() {
   const id = params().get('org');
   const s = await api(`/start/organisations/${encodeURIComponent(id)}`);
-  show(`${top()}${steps(3)}
+  show(`${top()}${steps(4)}
     <div class="st-hero" style="margin-top:20px"><img src="/brand/orb.svg" alt="" width="84" height="84" style="filter:drop-shadow(0 12px 28px rgba(184,242,58,.35))">
       <h1 style="margin-top:12px">You’re in</h1>
       <p class="muted">${esc(s.name)}’s free trial runs until <b>${esc(date(s.account.trialEndsAt))}</b>.</p></div>

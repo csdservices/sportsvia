@@ -25,7 +25,7 @@ let owner, orgId;
 
 test('locations with regions and codes; businesses and clubs at each', async () => {
   owner = await signIn('owner@llg.test');
-  orgId = (await (await post('/api/start/organisations', owner, { name: 'Lumen Leisure Group', agree: true })).json()).id;
+  orgId = (await (await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Lumen Leisure Group', agree: true })).json()).id;
   const base = `/api/org/${orgId}`;
   const nl = (await (await post(`${base}/units`, owner, { kind: 'site', name: 'Riverbend', region: 'Northern', code: 'RB 01', address: { suburb: 'Riverbend', state: 'QLD', postcode: '4509' } })).json()).id;
   const lts = (await (await post(`${base}/units`, owner, { kind: 'sport', name: 'Learn to Swim', parentId: nl, code: 'RB-LTS' })).json()).id;

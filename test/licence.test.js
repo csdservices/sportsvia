@@ -30,7 +30,7 @@ test('setup: a SportsVIA admin and a trial organisation', async () => {
   const secret = (await (await post('/api/two-step/setup', admin)).json()).secret;
   await post('/api/two-step/enable', admin, { code: await totp(unbase32(secret), Math.floor(Date.now() / 30000)) });
   owner = await signIn('owner@club.test');
-  orgId = (await (await post('/api/start/organisations', owner, { name: 'Bayside Swim', agree: true })).json()).id;
+  orgId = (await (await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Bayside Swim', agree: true })).json()).id;
   assert.equal(accountState(row('SELECT * FROM organisations WHERE id = ?', orgId)).kind, 'trial');
 });
 

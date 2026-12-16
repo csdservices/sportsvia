@@ -7,11 +7,18 @@ import { limit } from './security.js';
 import { sendEmails, emailLayout } from './email.js';
 import { notify } from './notify.js';
 import { redeemLicence } from './licences.js';
+import { cleanOrgDetails, detailLists } from './orgdetails.js';
 import { buildInvoicePdf } from './report.js';
 import { billingOn, billingMode, startCheckout, portalLink, usageSummary, cleanBillingDetails, billedQuantity } from './billing.js';
 import { PLANS, planById, priceFor, accountState, publicAccount, trialColumns, addDays, TRIAL_DAYS, TRIAL_MEMBER_CAP, READ_ONLY_DAYS } from './plans.js';
 
-export const plansInfo = () => ({ trialDays: TRIAL_DAYS, trialMemberCap: TRIAL_MEMBER_CAP, readOnlyDays: READ_ONLY_DAYS, currency: 'AUD', gst: 'plus GST', plans: PLANS });
+async function checkNewName(db, name) {
+  if (name.length < 2) throw new HttpError(400, 'Please enter your organisation’s name');
+  if (await first(db, "SELECT 1 AS x FROM organisations WHERE lower(name) = lower(?) AND ifnull(account_status, '') != 'closed'", name)) {
+    throw new HttpError(409, 'There’s already an organisation with this name on SportsVIA. If it’s yours, ask its owner to give you access.');
+  }
+}
+export const plansInfo = () => ({ ...detailLists(), trialDays: TRIAL_DAYS, trialMemberCap: TRIAL_MEMBER_CAP, readOnlyDays: READ_ONLY_DAYS, currency: 'AUD', gst: 'plus GST', plans: PLANS });
 
 // People who count towards the price: linked, holding a current role
 export async function billableMembers(db, orgId) {
@@ -33,27 +40,34 @@ export async function startApi(request, env, person, p, { uniqueId }) {
   let match;
 
   // Start a trial: a new organisation with this person as its owner
+  // Step one of the sign-up: is the name OK and free? (nothing is created yet)
+  if (p === '/name-check' && m === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    await limit(db, `namecheck:${person.id}`, 30, 60, 'Please wait a little before trying again.');
+    await checkNewName(db, String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 100));
+    return json({ ok: true });
+  }
   if (p === '/organisations' && m === 'POST') {
     const body = await request.json().catch(() => ({}));
     const name = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
     if (name.length < 2) throw new HttpError(400, 'Please enter your organisation’s name');
     if (!body.agree) throw new HttpError(400, 'Please agree to the trial terms and privacy policy');
+    const details = cleanOrgDetails({ ...body, contactEmail: body.contactEmail ?? person.email }, { required: true });
     await limit(db, `trial:${person.id}`, 3, 60 * 24, 'You’ve started a few trials today. Please contact SportsVIA if you need another.');
     const already = await first(db, `SELECT o.id, o.name FROM organisations o JOIN org_users u ON u.org_id = o.id
       WHERE u.person_id = ? AND u.role = 'owner' AND o.account_status IN ('trial','leaving') LIMIT 1`, person.id);
     if (already && accountState(await first(db, 'SELECT * FROM organisations WHERE id = ?', already.id)).kind === 'trial') {
       throw new HttpError(409, `You already have a free trial running for ${already.name}.`);
     }
-    if (await first(db, "SELECT 1 AS x FROM organisations WHERE lower(name) = lower(?) AND ifnull(account_status, '') != 'closed'", name)) {
-      throw new HttpError(409, 'There’s already an organisation with this name on SportsVIA. If it’s yours, ask its owner to give you access.');
-    }
+    await checkNewName(db, name);
     const id = await uniqueId(name);
     const cols = trialColumns(person.id);
     // Shared by a passport holder? (their public ID came with the website link)
     const ref = /^[A-Z0-9-]{4,20}$/i.test(String(body.ref || '')) ? await first(db, 'SELECT id FROM people WHERE public_id = ?', String(body.ref).toUpperCase()) : null;
     await run(db, 'INSERT INTO organisations (id, name, account_status, trial_ends_at, signup_by, referred_by) VALUES (?, ?, ?, ?, ?, ?)', id, name, cols.account_status, cols.trial_ends_at, cols.signup_by, ref && ref.id !== person.id ? ref.id : null);
+    await run(db, `UPDATE organisations SET ${Object.keys(details).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(details), id);
     await run(db, "INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, 'owner')", id, person.id);
-    await audit(db, person.id, 'trial_started', 'organisation', id, { name, trialEndsAt: cols.trial_ends_at });
+    await audit(db, person.id, 'trial_started', 'organisation', id, { name, trialEndsAt: cols.trial_ends_at, industry: details.industry, state: details.address_state, teamSize: details.team_size });
     return json({ id, name, account: publicAccount({ ...cols }) }, 201);
   }
 

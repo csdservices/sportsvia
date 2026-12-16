@@ -28,7 +28,7 @@ test('setup', async () => {
   const secret = (await (await post('/api/two-step/setup', admin)).json()).secret;
   await post('/api/two-step/enable', admin, { code: await totp(unbase32(secret), Math.floor(Date.now() / 30000)) });
   owner = await signIn('owner@club.test');
-  orgId = (await (await post('/api/start/organisations', owner, { name: 'Coral Coast Aquatics', agree: true })).json()).id;
+  orgId = (await (await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Coral Coast Aquatics', agree: true })).json()).id;
 });
 
 test('business tools are for SportsVIA only', async () => {

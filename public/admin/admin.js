@@ -962,9 +962,9 @@ async function drawCustomers(params) {
   const sorters = { health: (a, b) => b.health - a.health, members: (a, b) => b.members - a.members, value: (a, b) => (b.monthly ?? b.potential ?? 0) - (a.monthly ?? a.potential ?? 0), name: (a, b) => a.name.localeCompare(b.name), quiet: (a, b) => (b.daysQuiet ?? 9999) - (a.daysQuiet ?? 9999), newest: (a, b) => (a.createdAt < b.createdAt ? 1 : -1) };
   const draw = () => {
     const t = custQ.toLowerCase();
-    const rows = list.filter(pick).filter((c) => !t || c.name.toLowerCase().includes(t) || (c.owners || '').toLowerCase().includes(t)).sort(sorters[custSort]);
+    const rows = list.filter(pick).filter((c) => !t || c.name.toLowerCase().includes(t) || (c.owners || '').toLowerCase().includes(t) || (c.industry || '').toLowerCase().includes(t) || (c.contactEmail || '').toLowerCase().includes(t)).sort(sorters[custSort]);
     document.getElementById('custbody').innerHTML = rows.map((c) => `<tr data-o="${esc(c.id)}" tabindex="0">
-      <td><div class="title">${esc(c.name)}</div><div class="meta">${c.state ? esc(c.state) + ' · ' : ''}${c.owners ? esc(c.owners.split(',')[0]) : 'No owner'}</div>${c.flags.length ? `<div class="flags">${flagPills(c.flags)}</div>` : ''}</td>
+      <td><div class="title">${esc(c.name)}</div><div class="meta">${c.industry ? esc(c.industry) + ' · ' : ''}${c.state ? esc(c.state) + ' · ' : ''}${c.owners ? esc(c.owners.split(',')[0]) : 'No owner'}</div>${c.flags.length ? `<div class="flags">${flagPills(c.flags)}</div>` : ''}</td>
       <td>${stagePill(c.stage)}<div class="meta">${c.planName ? esc(c.planName) : ''}${c.trialEndsAt ? ` ends ${day(c.trialEndsAt)}` : c.planEndsAt ? ` to ${day(c.planEndsAt)}` : ''}</div></td>
       <td class="num">${c.members}${c.membersMonthAgo !== null && c.members !== c.membersMonthAgo ? `<div class="meta ${c.members > c.membersMonthAgo ? 'ok-text' : 'bad-text'}">${c.members > c.membersMonthAgo ? '+' : ''}${c.members - c.membersMonthAgo} in 30d</div>` : ''}<div class="meta">${c.invited ? `${c.invited} invited` : ''}</div></td>
       <td class="num hide-sm">${c.monthly != null ? aud(c.monthly) : c.potential != null ? `<span class="muted">${aud(c.potential)}</span><div class="meta">if they buy</div>` : '—'}</td>
@@ -987,8 +987,8 @@ async function drawCustomers(params) {
   document.getElementById('custsort').onchange = (e) => { custSort = e.target.value; draw(); };
   document.getElementById('newlic2').onclick = () => licenceForm();
   document.getElementById('custcsv').onclick = () => {
-    const rows = [['Name', 'Stage', 'Plan', 'Members', 'Invited', 'Per month (est.)', 'Health', 'Admin last signed in', 'Trial ends', 'Plan ends', 'Owners', 'Flags'],
-      ...list.map((c) => [c.name, (STAGE[c.stage] || [, c.stage])[1], c.planName || '', c.members, c.invited, c.monthly ?? '', c.health, c.lastAdminAt || '', (c.trialEndsAt || '').slice(0, 10), (c.planEndsAt || '').slice(0, 10), c.owners, c.flags.join('; ')])];
+    const rows = [['Name', 'Stage', 'Plan', 'Members', 'Invited', 'Per month (est.)', 'Health', 'Admin last signed in', 'Trial ends', 'Plan ends', 'Owners', 'Industry', 'Staff and volunteers', 'Contact email', 'Contact number', 'Flags'],
+      ...list.map((c) => [c.name, (STAGE[c.stage] || [, c.stage])[1], c.planName || '', c.members, c.invited, c.monthly ?? '', c.health, c.lastAdminAt || '', (c.trialEndsAt || '').slice(0, 10), (c.planEndsAt || '').slice(0, 10), c.owners, c.industry, c.teamSize, c.contactEmail, c.contactPhone, c.flags.join('; ')])];
     const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `SportsVIA customers ${new Date().toISOString().slice(0, 10)}.csv`; a.click();
   };
@@ -1466,6 +1466,16 @@ async function drawLicences() {
     try { await api(`/admin/licences/${b.dataset.revoke}/revoke`, { method: 'POST', body: '{}' }); flash('Cancelled'); render(); } catch (err) { flash(err.message, 'bad'); }
   });
 }
+// What they told us when their trial started (or changed since on their Organisation page)
+function aboutOrg(x) {
+  if (!x || !(x.industry || x.contactEmail || x.contactPhone)) return '';
+  const row = (k, v) => v ? `<div><div class="meta">${k}</div><div>${v}</div></div>` : '';
+  return `<h2 class="sect">About them</h2><section class="glass panel about-org">
+    ${row('Industry', esc(x.industry || ''))}${row('Staff and volunteers', esc(x.teamSize || ''))}
+    ${row('Contact email', x.contactEmail ? `<a href="mailto:${esc(x.contactEmail)}">${esc(x.contactEmail)}</a>` : '')}
+    ${row('Contact number', x.contactPhone ? `<a href="tel:${esc(x.contactPhone.replace(/[^0-9+]/g, ''))}">${esc(x.contactPhone)}</a>` : '')}
+    ${row('Heard about us from', esc(x.heardFrom || ''))}</section>`;
+}
 async function drawOrg(id) {
   const d = await api('/admin/organisations/' + encodeURIComponent(id));
   const o = d.org, s = d.setup, c = d.compliance;
@@ -1482,6 +1492,7 @@ async function drawOrg(id) {
       <div class="glass tile ${d.waitingOnOrg ? 'warn' : 'ok'}"><div class="n">${d.waitingOnOrg}</div><div class="l">waiting for them to approve</div></div>
       <div class="glass tile"><div class="n">${s.roles}</div><div class="l">roles</div><div class="s">${s.places} places</div></div>
     </div>
+    ${aboutOrg(o.details)}
     <h2 class="sect">Setup</h2>
     <section class="glass panel"><div class="steps">${steps.map(([l, done]) => `<span class="stepchip ${done ? 'done' : ''}">${done ? svg('ok', 13, 3) : ''}${esc(l)}</span>`).join('')}</div></section>
     <div class="cc-pair org-pair"><div><h2 class="sect">Subscription</h2><section class="glass panel" id="subbox">${subPanel(d)}

@@ -3,6 +3,23 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => '$' + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '');
 
+// Hero: where people work changes every 5 seconds. With "reduce motion" on (common on iPads) it still
+// changes, as a plain fade with no movement. Runs first, so nothing later on the page can stop it.
+(() => {
+  const el = document.getElementById('rot');
+  if (!el) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (still) el.classList.add('still');
+  const places = ['on deck', 'in the water', 'on court', 'in the office', 'on the field', 'in the gym', 'on the beach', 'on the mat', 'behind the bar'];
+  let i = 0;
+  setInterval(() => {
+    if (document.hidden) return;
+    i = (i + 1) % places.length;
+    el.classList.add('out');
+    setTimeout(() => { el.textContent = places[i]; el.classList.remove('out'); }, 350);
+  }, 2500);
+})();
+
 $('#yr').textContent = new Date().getFullYear();
 // Shared by someone with a SportsVIA Passport: remember who, for when this organisation starts a trial
 try { const ref = new URLSearchParams(location.search).get('ref'); if (ref && /^[A-Z0-9-]{4,20}$/i.test(ref)) localStorage.setItem('sv-ref', ref); } catch {}
@@ -119,16 +136,3 @@ function drawFit() {
 }
 drawFit();
 
-// Hero: where people work changes every 5 seconds (stays put for people who prefer less motion)
-(() => {
-  const el = document.getElementById('rot');
-  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const places = ['on deck', 'in the water', 'on court', 'in the office', 'on the field', 'in the gym', 'on the beach', 'on the mat', 'behind the bar'];
-  let i = 0;
-  setInterval(() => {
-    if (document.hidden) return;
-    i = (i + 1) % places.length;
-    el.classList.add('out');
-    setTimeout(() => { el.textContent = places[i]; el.classList.remove('out'); }, 350);
-  }, 5000);
-})();

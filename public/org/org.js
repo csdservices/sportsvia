@@ -3476,6 +3476,26 @@ function orgCodeForm(tree, reload) {
   const f = d.querySelector('#ocf'); f.code.focus();
   f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/org/${encodeURIComponent(orgId)}/code`, { method: 'POST', body: JSON.stringify({ code: f.code.value }) }); closeDrawer(); reload('Code saved'); } catch (err) { d.querySelector('#ocout').innerHTML = `<div class="error">${esc(err.message)}</div>`; } };
 }
+function aboutLine(x) {
+  if (!x || !x.industry) return '<span class="muted">Not added yet</span>';
+  return [x.industry, x.teamSize ? `${x.teamSize} staff and volunteers` : '', [x.contactEmail, x.contactPhone].filter(Boolean).join(' · ')].filter(Boolean).map(esc).join('<br>');
+}
+function orgAboutForm(tree, reload) {
+  const x = tree.orgDetails || {}, L = tree.detailLists;
+  const sel = (name, list, v, ph) => `<select name="${name}" required><option value="">${ph}</option>${list.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  const d = modal(`<h2>About ${esc(currentOrg().name)}</h2><p class="muted small">SportsVIA uses the contact details for your account, trial and billing messages.</p>
+    <form id="oaf"><label class="field">Industry${sel('industry', L.industries, x.industry, 'Choose the closest match')}</label>
+      <label class="field">Staff and volunteers${sel('size', L.teamSizes, x.teamSize, 'Roughly how many?')}</label>
+      <label class="field">Contact email<input name="email" type="email" required maxlength="160" value="${esc(x.contactEmail || '')}"></label>
+      <label class="field">Contact number<input name="phone" type="tel" inputmode="tel" required value="${esc(x.contactPhone || '')}" placeholder="e.g. 0412 345 678"></label>
+      <button class="btn block" style="margin-top:12px">Save</button><div class="out"></div></form>`);
+  const f = d.querySelector('#oaf');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api(`/org/${encodeURIComponent(orgId)}/details`, { method: 'POST', body: JSON.stringify({ industry: f.industry.value, teamSize: f.size.value, contactEmail: f.email.value, contactPhone: f.phone.value }) }); closeDrawer(); reload('Saved'); }
+    catch (err) { d.querySelector('.out').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  };
+}
 // Setup → Organisation: the organisation itself (admins who see everyone, address, code, sign-in security)
 function drawOrganisation(tree) {
   const main = document.querySelector('main'), o = currentOrg(), admin = isOrgAdmin();
@@ -3504,6 +3524,8 @@ function drawOrganisation(tree) {
         <div class="og-h"><h2>Details</h2></div>
         <div class="og-row"><div class="grow"><div class="og-k">Address</div><div>${tree.orgAddress ? esc(fmtAddress(tree.orgAddress)) : '<span class="muted">Not added yet</span>'}</div>
           <div class="small muted">Its state is used for anything not at a location with its own address.</div></div>${admin ? `<button class="btn ghost sm" id="ogaddr">${tree.orgAddress ? 'Edit' : 'Add'}</button>` : ''}</div>
+        <div class="og-row"><div class="grow"><div class="og-k">About</div><div>${aboutLine(tree.orgDetails)}</div>
+          <div class="small muted">Industry, size and who SportsVIA contacts about your account.</div></div>${admin ? `<button class="btn ghost sm" id="ogabout">${tree.orgDetails?.industry ? 'Edit' : 'Add'}</button>` : ''}</div>
         <div class="og-row"><div class="grow"><div class="og-k">Code</div><div>${tree.orgCode ? `<span class="sx-code">${esc(tree.orgCode)}</span>` : '<span class="muted">None</span>'}</div>
           <div class="small muted">Your own ID for the organisation, e.g. an account or member number.</div></div>${admin ? `<button class="btn ghost sm" id="ogcode">${tree.orgCode ? 'Edit' : 'Add'}</button>` : ''}</div>
       </section>
@@ -3512,6 +3534,7 @@ function drawOrganisation(tree) {
   document.getElementById('ogadd')?.addEventListener('click', () => teamForm(null, tree, reload));
   document.getElementById('ogaddr')?.addEventListener('click', () => orgAddressForm(tree.orgAddress, reload));
   document.getElementById('ogcode')?.addEventListener('click', () => orgCodeForm(tree, reload));
+  document.getElementById('ogabout')?.addEventListener('click', () => orgAboutForm(tree, reload));
   for (const b of main.querySelectorAll('[data-rmteam]')) b.onclick = () => removeAdmin(b.dataset.rmteam, b.dataset.name, reload);
   drawSecurity();
 }

@@ -56,8 +56,8 @@ test('signing in from the sign-up pages comes back to them, and only to them', a
 });
 
 test('starting a trial makes an organisation with you as owner, for 14 days', async () => {
-  assert.equal((await post('/api/start/organisations', owner, { name: 'Riverside Swim Club' })).status, 400, 'must agree');
-  const r = await post('/api/start/organisations', owner, { name: 'Riverside Swim Club', agree: true });
+  assert.equal((await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Riverside Swim Club' })).status, 400, 'must agree');
+  const r = await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Riverside Swim Club', agree: true });
   assert.equal(r.status, 201);
   const body = await r.json();
   orgId = body.id;
@@ -67,9 +67,36 @@ test('starting a trial makes an organisation with you as owner, for 14 days', as
   assert.equal(mine[0].role, 'owner');
   assert.equal(mine[0].account.kind, 'trial');
   // One trial at a time, and no duplicate names
-  assert.equal((await post('/api/start/organisations', owner, { name: 'Another Club', agree: true })).status, 409);
+  assert.equal((await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Another Club', agree: true })).status, 409);
   const other = (await signIn('other@club.test')).cookie;
-  assert.equal((await post('/api/start/organisations', other, { name: 'riverside swim club', agree: true })).status, 409);
+  assert.equal((await post('/api/start/organisations', other, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'riverside swim club', agree: true })).status, 409);
+});
+
+test('a trial asks about the organisation, and admins can change it later', async () => {
+  const c = (await signIn('details@club.test')).cookie;
+  const base = { name: 'Detail Club', agree: true, industry: 'Community sports club', state: 'NSW', teamSize: 'Under 20', contactEmail: 'Office@Detail.test', contactPhone: '+61 2 9876 5432', heardFrom: 'Social media' };
+  for (const [k, v] of [['industry', 'Knitting'], ['state', 'XX'], ['teamSize', ''], ['contactPhone', '12345'], ['contactEmail', 'nope']]) {
+    assert.equal((await post('/api/start/organisations', c, { ...base, [k]: v })).status, 400, k);
+  }
+  const id = (await (await post('/api/start/organisations', c, base)).json()).id;
+  const o = row('SELECT * FROM organisations WHERE id = ?', id);
+  assert.equal(o.industry, 'Community sports club');
+  assert.equal(o.contact_email, 'office@detail.test');
+  assert.equal(o.contact_phone, '(02) 9876 5432');
+  assert.equal(o.address_state, 'NSW');
+  assert.equal(o.heard_from, 'Social media');
+  const tree = await get(`/api/org/${id}/units`, c);
+  assert.equal(tree.orgDetails.teamSize, 'Under 20');
+  assert.ok(tree.detailLists.industries.includes('Other'));
+  assert.equal((await post(`/api/org/${id}/details`, c, { industry: 'Other', teamSize: '20–100', contactEmail: 'a@b.test', contactPhone: '0412345678' })).status, 200);
+  assert.equal(row('SELECT contact_phone FROM organisations WHERE id = ?', id).contact_phone, '0412 345 678');
+  assert.equal((await post(`/api/org/${id}/details`, c, { contactPhone: 'x' })).status, 400);
+  // Step one checks the name before anything is created
+  assert.equal((await post('/api/start/name-check', c, { name: 'Detail Club' })).status, 409);
+  assert.equal((await post('/api/start/name-check', c, { name: 'x' })).status, 400);
+  assert.equal((await post('/api/start/name-check', c, { name: 'Brand New Club' })).status, 200);
+  // The sign-up lists come with the plans
+  assert.ok((await get('/api/start/plans')).industries.length > 5);
 });
 
 test('organisations set up by SportsVIA are not affected', async () => {
@@ -121,7 +148,7 @@ test('choosing Basic ends the trial and lifts the cap; coming-soon plans can’t
 
 test('when a trial ends without a plan, the portal is read-only and the owner is told once', async () => {
   const c = (await signIn('second@club.test')).cookie;
-  const id = (await (await post('/api/start/organisations', c, { name: 'Hilltop Netball', agree: true })).json()).id;
+  const id = (await (await post('/api/start/organisations', c, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Hilltop Netball', agree: true })).json()).id;
   // 7 days left: one reminder
   sql("UPDATE organisations SET trial_ends_at = ? WHERE id = ?", new Date(Date.now() + 6.5 * 86400e3).toISOString(), id);
   await runAccountJobs(env);
@@ -146,7 +173,7 @@ test('when a trial ends without a plan, the portal is read-only and the owner is
 
 test('download and leave: read-only for 30 days with a full download, then it closes', async () => {
   const c = (await signIn('third@club.test')).cookie;
-  const id = (await (await post('/api/start/organisations', c, { name: 'Bayside Athletics', agree: true })).json()).id;
+  const id = (await (await post('/api/start/organisations', c, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Bayside Athletics', agree: true })).json()).id;
   await post(`/api/org/${id}/invitations`, c, { email: 'third@club.test', positionIds: [] });
   const mem = row("SELECT id FROM memberships WHERE org_id = ?", id);
   await post('/api/data-notice', c, {});
@@ -176,9 +203,9 @@ test('a trial started from a passport holder’s shared link remembers who share
   await post('/api/profile', sharer, { givenName: 'Sha', familyName: 'Rer', dateOfBirth: '1990-01-01' });
   const pub = row("SELECT public_id FROM people WHERE email = 'sharer@club.test'").public_id;
   const boss = (await signIn('boss@newclub.test')).cookie;
-  const r = await (await post('/api/start/organisations', boss, { name: 'Newtown Aquatics', agree: true, ref: pub })).json();
+  const r = await (await post('/api/start/organisations', boss, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Newtown Aquatics', agree: true, ref: pub })).json();
   assert.equal(row('SELECT referred_by FROM organisations WHERE id = ?', r.id).referred_by, row("SELECT id FROM people WHERE email = 'sharer@club.test'").id);
   const other = (await signIn('x2@other.test')).cookie;
-  const r2 = await (await post('/api/start/organisations', other, { name: 'Other Club', agree: true, ref: 'nonsense!!' })).json();
+  const r2 = await (await post('/api/start/organisations', other, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Other Club', agree: true, ref: 'nonsense!!' })).json();
   assert.equal(row('SELECT referred_by FROM organisations WHERE id = ?', r2.id).referred_by, null);
 });

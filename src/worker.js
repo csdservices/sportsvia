@@ -21,6 +21,7 @@ import { zip } from './zip.js';
 import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runInspectionTimers } from './inspections.js';
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
+import { cleanOrgDetails, detailsOut, detailLists } from './orgdetails.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
@@ -673,7 +674,7 @@ async function api(request, env, url) {
       return json({
         subscription: await subscriptionInfo(db, org),
         referredBy: org.referred_by ? await first(db, 'SELECT given_name, family_name, public_id FROM people WHERE id = ?', org.referred_by).then((r) => r && { name: `${r.given_name} ${r.family_name}`.trim(), publicId: r.public_id }) : null,
-        org: { id: org.id, name: org.name, createdAt: org.created_at, isDemo: !!org.is_demo, address: addrOut(org), ...brand(org) },
+        org: { id: org.id, name: org.name, createdAt: org.created_at, isDemo: !!org.is_demo, address: addrOut(org), details: detailsOut(org), ...brand(org) },
         team: team.map((t) => ({ personId: t.id, name: `${t.given_name} ${t.family_name}`.trim() || t.email, email: t.email, role: t.role, place: t.unit_id ? unitPath(units, t.unit_id) : null })),
         setup: { address: !!org.address_state, places: unitsN[0].n, roles: roles[0].n, members: active.length, invited: mems.filter((x) => x.status === 'invited').length, owner: team.some((t) => t.role === 'owner') },
         compliance: { withRoles: withRoles.length, compliant: withRoles.filter((x) => ['cleared', 'cleared_due_soon'].includes(x.overall)).length },
@@ -1778,7 +1779,7 @@ async function orgApi(request, env, person, orgId, p) {
       orgLevel, myUnitId: link.unit_id || null, canManage,
       me: person.id,
       whole: orgLevel ? { ...stats(null), team: team.filter((t) => !t.unit_id).map(teamOut) } : null,
-      orgAddress: addrOut(org), orgState: org.address_state || null, orgCode: org.code || null,
+      orgAddress: addrOut(org), orgState: org.address_state || null, orgCode: org.code || null, orgDetails: detailsOut(org), detailLists: detailLists(),
       units: visible.map((u) => ({ id: u.id, parentId: u.parent_id, kind: u.kind, name: u.name, region: u.region || null, code: u.code || null, archived: !!u.archived_at, path: unitPath(units, u.id),
         address: addrOut(u), state: u.effective_state || org.address_state || null, stateFrom: u.address_state ? 'own' : u.effective_state ? 'above' : org.address_state ? 'organisation' : null,
         ...stats(subtree(units, u.id)), team: team.filter((t) => t.unit_id === u.id).map(teamOut) })),
@@ -1971,6 +1972,16 @@ async function orgApi(request, env, person, orgId, p) {
     if (!addr || addr.error) throw new HttpError(400, addr?.error || 'Enter the address');
     await run(db, 'UPDATE organisations SET address_street = ?, address_suburb = ?, address_state = ?, address_postcode = ? WHERE id = ?', addr.street, addr.suburb, addr.state, addr.postcode, orgId);
     await audit(db, person.id, 'org_address', 'organisation', orgId, { state: addr.state });
+    return json({ ok: true });
+  }
+  // About the organisation: industry, contact email and number, size
+  if (p === '/details' && m === 'POST') {
+    needOrgAdmin();
+    const b = await request.json().catch(() => ({}));
+    const d = cleanOrgDetails({ industry: b.industry, contactEmail: b.contactEmail, contactPhone: b.contactPhone, teamSize: b.teamSize ?? '' });
+    if (!Object.keys(d).length) throw new HttpError(400, 'Nothing to change');
+    await run(db, `UPDATE organisations SET ${Object.keys(d).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(d), orgId);
+    await audit(db, person.id, 'org_details', 'organisation', orgId, { industry: d.industry, teamSize: d.team_size });
     return json({ ok: true });
   }
   // Getting started checklist: finish it (hides it for every admin) or bring it back

@@ -214,3 +214,4 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 /* Hero: the place word that changes */
 .rot { display: inline-block; color: inherit; text-decoration: underline; text-decoration-color: var(--lime); text-decoration-thickness: .08em; text-underline-offset: .14em; transition: opacity .35s ease, transform .35s ease; }
 .rot.out { opacity: 0; transform: translateY(.25em); }
+.rot.still, .rot.still.out { transform: none; }

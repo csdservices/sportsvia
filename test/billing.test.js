@@ -80,7 +80,7 @@ test('the website is at /site/, and at / on its own domain', async () => {
 
 test('billing off: details save, choosing a plan activates without payment', async () => {
   owner = await signIn('owner@pool.test');
-  orgId = (await (await post('/api/start/organisations', owner, { name: 'Northside Pool', agree: true })).json()).id;
+  orgId = (await (await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Northside Pool', agree: true })).json()).id;
   addMembers(orgId, 4, { endedFor: 1 });
   const s = await get(`/api/start/organisations/${orgId}`, owner);
   assert.equal(s.members, 3, 'people whose roles have all ended are not counted');

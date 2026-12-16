@@ -42,7 +42,7 @@ test('questions are checked: types, choices, show-if and required', () => {
 let owner, lee, kim, orgId, incId, csId, mntId;
 test('an organisation adds the ready-made forms; staff see them', async () => {
   owner = await signIn('boss@club.test');
-  orgId = (await (await post('/api/start/organisations', owner, { name: 'Swim Club', agree: true })).json()).id;
+  orgId = (await (await post('/api/start/organisations', owner, { industry: 'Swim school or aquatic centre', state: 'QLD', teamSize: '20–100', contactPhone: '0412 345 678',  name: 'Swim Club', agree: true })).json()).id;
   lee = await signIn('lee@club.test'); kim = await signIn('kim@club.test');
   for (const [email, c] of [['lee@club.test', lee], ['kim@club.test', kim]]) {
     await post(`/api/org/${orgId}/invitations`, owner, { email, positionIds: [] });
