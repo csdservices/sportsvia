@@ -2080,13 +2080,16 @@ async function viewAdd(typeId, replacesId = null) {
   const readPhoto = async (file) => {
     readStarted = true;
     const box = document.getElementById('readbox');
-    box.innerHTML = `<div class="readnote busy"><span class="spin"></span> Reading your photo…</div>`;
+    box.innerHTML = `<div class="readnote busy"><span class="spin"></span> Reading your ${/pdf/i.test(file.type + (file.name || '')) ? 'certificate' : 'photo'}…</div>`;
     try {
       const fd = new FormData();
       fd.append('qualTypeId', t.id);
-      fd.append('file', await toJpeg(file, 1280));
+      const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+      const img = pdf ? file : await toJpeg(file, 1600);
+      if (!pdf && !/^image\/(jpeg|png|webp)$/.test(img.type)) { box.innerHTML = ''; readStarted = false; return; } // a photo the phone couldn't convert (e.g. some HEIC)
+      fd.append('file', img, pdf ? (file.name || 'certificate.pdf') : 'photo.jpg');
       const r = await api('/records/read', { method: 'POST', body: fd });
-      if (!r.available) { box.innerHTML = ''; return; }
+      if (!r.available) { box.innerHTML = r.reason === 'limit' ? '<div class="readnote"><p class="small">You’ve used today’s automatic reads. Please type the details in.</p></div>' : ''; return; }
       const filled = [];
       const put = (name, value) => {
         const el = f.elements[name];
@@ -2110,16 +2113,23 @@ async function viewAdd(typeId, replacesId = null) {
         check();
       }
       const flags = (r.flags || []).map((x) => `<li>${esc(x.text)}</li>`).join('');
-      box.innerHTML = filled.length || flags ? `<div class="readnote ${flags ? 'warn' : ''}">
+      if (!filled.length && !flags) {
+        // Nothing usable: say so (and let a clearer photo be tried) rather than doing nothing
+        readStarted = false;
+        box.innerHTML = `<div class="readnote"><p class="small">${r.fields ? 'Your details are already filled in, or we couldn’t find them on this file.' : 'We couldn’t read the details from this file.'} Please type them in${r.fields ? '' : ', or add a clearer, straight-on photo'}.</p></div>`;
+        return;
+      }
+      box.innerHTML = `<div class="readnote ${flags ? 'warn' : ''}">
         ${filled.length ? `<p>${icon('check', 15)} <span>We filled in ${filled.length === 1 ? 'a detail' : 'some details'} from your photo (highlighted). <b>Please check they’re right</b> before you submit.</span></p>` : ''}
-        ${flags ? `<ul>${flags}</ul><p class="small">If that looks wrong, check you’ve chosen the right photo. You can still submit, and SportsVIA will look at it.</p>` : ''}</div>` : '';
-    } catch { box.innerHTML = ''; }
+        ${flags ? `<ul>${flags}</ul><p class="small">If that looks wrong, check you’ve chosen the right photo. You can still submit, and SportsVIA will look at it.</p>` : ''}</div>`;
+    } catch { readStarted = false; box.innerHTML = '<div class="readnote"><p class="small">We couldn’t read this file just now. Please type the details in.</p></div>'; }
   };
   for (const input of f.querySelectorAll('[data-pick]')) input.onchange = () => {
     const before = chosen.length;
     chosen = [...chosen, ...input.files].slice(0, 3);
-    const firstPhoto = chosen.find((x) => /^image\//.test(x.type));
-    if (firstPhoto && !readStarted) readPhoto(firstPhoto);
+    // Read the newest photo or PDF (a PDF certificate works too, if it has real text)
+    const toRead = [...input.files].find((x) => /^image\//.test(x.type) || x.type === 'application/pdf' || /\.pdf$/i.test(x.name || ''));
+    if (toRead && !readStarted) readPhoto(toRead);
     if (before + input.files.length > 3) toast('Up to 3 files per qualification', 'warn');
     input.value = '';
     drawFiles();

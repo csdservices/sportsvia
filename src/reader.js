@@ -1,8 +1,10 @@
-// Reads a certificate or card photo with an automated assistant (Cloudflare Workers AI,
-// Llama 3.2 Vision). It suggests the details to fill in and flags anything that looks
+// Reads a certificate or card photo (or a PDF certificate) with an automated assistant
+// (Cloudflare Workers AI). It suggests the details to fill in and flags anything that looks
 // wrong. A person always makes the final decision: staff check the details before
 // submitting, and a SportsVIA reviewer verifies the record.
-export const READER_MODEL = '@cf/meta/llama-3.2-11b-vision-instruct';
+// Llama 4 Scout reads text in photos far better than Llama 3.2 Vision; 3.2 is kept as a fallback.
+export const READER_MODELS = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-11b-vision-instruct'];
+export const READER_MODEL = READER_MODELS[0];
 export const READS_PER_DAY = 25;
 
 const PROMPT = `You are reading a photo of an Australian sport, first aid or working-with-children qualification (a certificate, licence or card).
@@ -23,17 +25,30 @@ function toBase64(bytes) {
 }
 
 const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+// Models sometimes give Australian dates (30/06/2025 or 30-06-2025) despite being asked for YYYY-MM-DD
+export function toIsoDate(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  if (isDate(t)) return t;
+  const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (!m) return null;
+  const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return isDate(iso) && Number(m[2]) <= 12 ? iso : null;
+}
 const clean = (v, n = 120) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
 
 // Pulls the first {...} out of the model's reply
 export function parseReply(text) {
-  const m = String(text || '').match(/\{[\s\S]*\}/);
-  if (!m) return null;
+  let j = text && typeof text === 'object' ? text : null;
+  if (!j) {
+    const m = String(text || '').replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { j = JSON.parse(m[0]); } catch { return null; }
+  }
   try {
-    const j = JSON.parse(m[0]);
     return {
       holderName: clean(j.holder_name, 100), qualification: clean(j.qualification), number: clean(j.number, 60),
-      issued: isDate(j.issued) ? j.issued : null, expires: isDate(j.expires) ? j.expires : null,
+      issued: toIsoDate(j.issued), expires: toIsoDate(j.expires),
       provider: clean(j.provider), readable: j.readable !== false,
     };
   } catch { return null; }
@@ -55,19 +70,48 @@ export function flagsFor(fields, { person, today }) {
   return flags;
 }
 
+// Runs one model, accepting its licence the first time if the account hasn't yet
+async function runModel(env, model, input) {
+  try { return await env.AI.run(model, input); }
+  catch (e) {
+    if (!/agree|licen[cs]e/i.test(String(e.message || e))) throw e;
+    await env.AI.run(model, { prompt: 'agree' });
+    return env.AI.run(model, input);
+  }
+}
+const replyOf = (out) => out?.response ?? out?.result?.response ?? out?.choices?.[0]?.message?.content ?? '';
+
+// Returns { fields, model } or throws with what went wrong (kept for SportsVIA to see)
 export async function readCertificate(env, bytes, contentType) {
   if (!env.AI) return null;
-  const image = `data:${contentType};base64,${toBase64(bytes)}`;
-  const ask = () => env.AI.run(READER_MODEL, { messages: [{ role: 'user', content: PROMPT }], image, max_tokens: 300, temperature: 0 });
-  let out;
-  try { out = await ask(); }
-  catch (e) {
-    // The first use of this model needs Meta's licence accepted once for the account
-    if (!/agree|licen[cs]e/i.test(String(e.message || e))) throw e;
-    await env.AI.run(READER_MODEL, { prompt: 'agree' });
-    out = await ask();
+  let text = null;
+  // A PDF certificate: turn it into text first (works for PDFs with real text, not scans)
+  if (contentType === 'application/pdf') {
+    if (typeof env.AI.toMarkdown !== 'function') return null;
+    const res = await env.AI.toMarkdown([{ name: 'certificate.pdf', blob: new Blob([bytes], { type: 'application/pdf' }) }]);
+    text = String((Array.isArray(res) ? res[0] : res)?.data || '').slice(0, 12000);
+    if (text.replace(/\s/g, '').length < 20) return { fields: null, model: 'toMarkdown' };
   }
-  return parseReply(out?.response ?? out?.result?.response ?? '');
+  const image = text ? null : `data:${contentType};base64,${toBase64(bytes)}`;
+  const errors = [];
+  for (const model of READER_MODELS) {
+    const input = text
+      ? { messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: `Here is the text of the certificate:\n\n${text}` }], max_tokens: 400, temperature: 0 }
+      : model.includes('llama-4')
+        ? { messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: [{ type: 'text', text: 'Read this document and reply with the JSON.' }, { type: 'image_url', image_url: { url: image } }] }], max_tokens: 400, temperature: 0 }
+        : { messages: [{ role: 'user', content: PROMPT }], image, max_tokens: 400, temperature: 0 };
+    try {
+      const fields = parseReply(replyOf(await runModel(env, model, input)));
+      if (fields) return { fields, model };
+      errors.push(`${model}: reply wasn’t JSON`);
+    } catch (e) { errors.push(`${model}: ${String(e.message || e).slice(0, 200)}`); }
+    if (text) break; // text-only: the first model is enough
+  }
+  // Every model answered but none could read it: an unreadable photo, not a fault
+  if (errors.every((e) => e.endsWith('reply wasn’t JSON'))) return { fields: null, model: READER_MODELS[0] };
+  const err = new Error(errors.join(' | '));
+  err.readerErrors = errors;
+  throw err;
 }
 
 // Compares what was read with what the person entered (stored with the record for reviewers)

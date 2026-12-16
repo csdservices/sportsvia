@@ -4,7 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
-## 0.74.1 — 2026-12-16
+## 0.75.0 — 2026-12-16
+- **Automatic reading fixed and improved**: certificate and card photos are now read with **Llama 4 Scout** (much better at reading text), falling back to Llama 3.2 Vision. **PDF certificates are read too** (when they contain real text). Dates written day/month/year are understood. If nothing could be read, the passport now **says so** and lets a clearer photo be tried, instead of doing nothing; same if reading fails or today's reads are used up.
+- Control Centre › System: **Automatic reading** panel: whether it's connected, files read in the last 7 days, and the latest errors (failures are now recorded).
 - Passport: **Start your own organisation** and the share link now open the website in the browser (on its own address, in a new tab), instead of inside the installed app.
 - Trial welcome page: says the trial includes everything in **Plus** (it said Basic).
 - Trial sign-up step one now shows **your email** (with “Not you?”) and asks **your mobile number**, saved to your profile and carried into step two.

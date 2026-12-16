@@ -368,15 +368,27 @@ async function api(request, env, url) {
     if (used.n >= READS_PER_DAY) return json({ available: false, reason: 'limit' });
     const form = await request.formData();
     const f = form.get('file');
-    if (!f || typeof f === 'string' || !/^image\/(jpeg|png|webp)$/.test(f.type)) throw new HttpError(400, 'Choose a photo to read');
-    if (f.size > 3 * 1024 * 1024) throw new HttpError(400, 'Photo is too large to read');
-    let fields;
-    try { fields = await readCertificate(env, new Uint8Array(await f.arrayBuffer()), f.type); }
-    catch (e) { console.error('reader', e); return json({ available: false, reason: 'error' }); }
-    if (!fields) return json({ available: true, fields: null, flags: [{ code: 'unreadable', text: 'We couldn’t read this photo' }] });
+    const qualTypeId = String(form.get('qualTypeId') || '').slice(0, 60) || null;
+    const isPdf = f && typeof f !== 'string' && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''));
+    if (!f || typeof f === 'string' || !(isPdf || /^image\/(jpeg|png|webp)$/.test(f.type))) throw new HttpError(400, 'Choose a photo or PDF to read');
+    if (f.size > (isPdf ? 8 : 3) * 1024 * 1024) throw new HttpError(400, 'That file is too large to read');
+    let got;
+    try { got = await readCertificate(env, new Uint8Array(await f.arrayBuffer()), isPdf ? 'application/pdf' : f.type); }
+    catch (e) {
+      console.error('reader', e);
+      // Kept so SportsVIA can see why reading failed (Control Centre › System)
+      await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', newId(), person.id, qualTypeId, JSON.stringify({ error: String(e.message || e).slice(0, 600) }));
+      return json({ available: true, fields: null, reason: 'error', flags: [] });
+    }
+    if (!got) return json({ available: false });
+    const fields = got.fields;
+    if (!fields) {
+      await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', newId(), person.id, qualTypeId, JSON.stringify({ fields: null, model: got.model }));
+      return json({ available: true, fields: null, flags: [{ code: 'unreadable', text: 'We couldn’t read this file' }] });
+    }
     const flags = flagsFor(fields, { person, today: todayBrisbane() });
     const id = newId();
-    await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', id, person.id, String(form.get('qualTypeId') || '').slice(0, 60) || null, JSON.stringify({ fields, flags }));
+    await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', id, person.id, qualTypeId, JSON.stringify({ fields, flags, model: got.model }));
     return json({ available: true, readId: id, fields, flags });
   }
 
@@ -493,6 +505,13 @@ async function api(request, env, url) {
       return json(r);
     }
     if (p === '/admin/protection/encrypt' && m === 'POST') return json(await encryptExisting(env, 1000));
+    // Automatic reading: is it working? (last 7 days, and the latest problems)
+    if (p === '/admin/reader' && m === 'GET') {
+      const rows = await all(db, "SELECT result, created_at FROM ai_reads WHERE created_at >= datetime('now', '-7 days') ORDER BY created_at DESC LIMIT 500");
+      const parsed = rows.map((r) => ({ at: r.created_at, ...(parseJSON(r.result, {}) || {}) }));
+      return json({ connected: !!env.AI, total: parsed.length, read: parsed.filter((x) => x.fields).length, unreadable: parsed.filter((x) => !x.fields && !x.error).length,
+        failed: parsed.filter((x) => x.error).length, models: [...new Set(parsed.map((x) => x.model).filter(Boolean))], problems: parsed.filter((x) => x.error).slice(0, 5).map((x) => ({ at: x.at, error: x.error })) });
+    }
     if (p === '/admin/demo/reset' && m === 'POST') {
       const r = await resetDemo(db, { ownerId: person.id, today: todayBrisbane() });
       await audit(db, person.id, 'demo_reset', 'organisation', DEMO_ORG, { people: r.people });

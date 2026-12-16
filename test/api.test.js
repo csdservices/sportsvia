@@ -876,6 +876,34 @@ test('the assistant reads a certificate photo, flags problems, and the reviewer 
   assert.equal((await (await call('/api/records/read', { cookie: reader, method: 'POST', form: fd })).json()).available, false);
 });
 
+test('the reader uses Llama 4 first, falls back to Llama 3.2, reads Australian dates and PDFs, and keeps failures', async () => {
+  const reader = await signIn('reader2@example.com', 'Ali', 'Khan');
+  const read = async (file) => { const fd = new FormData(); fd.append('qualTypeId', 'cpr'); fd.append('file', file || jpg()); return (await call('/api/records/read', { cookie: reader, method: 'POST', form: fd })).json(); };
+  const seen = [];
+  env.AI = { run: async (model, input) => {
+    seen.push([model, input]);
+    if (model.includes('llama-4')) throw new Error('3010: Invalid input');
+    return { response: '{"holder_name":"Ali Khan","number":"C-77","issued":"05/03/2026","expires":null,"provider":"St John","readable":true}' };
+  } };
+  try {
+    const r = await read();
+    assert.equal(r.fields.issued, '2026-03-05', 'day/month/year becomes 2026-03-05');
+    assert.equal(seen[0][0], '@cf/meta/llama-4-scout-17b-16e-instruct');
+    assert.equal(seen[0][1].messages[1].content[1].type, 'image_url', 'Llama 4 gets the photo as an image part');
+    assert.ok(seen[1][0].includes('llama-3.2'), 'then falls back');
+    // Both fail: the person is told, and SportsVIA can see why
+    env.AI = { run: async () => { throw new Error('4006: daily free allocation used up'); } };
+    const bad = await read();
+    assert.equal(bad.reason, 'error');
+    assert.match(JSON.parse(env.DB._raw.prepare("SELECT result FROM ai_reads WHERE result LIKE '%allocation%' LIMIT 1").get().result).error, /allocation/);
+    // A PDF certificate: its text is read
+    env.AI = { toMarkdown: async () => [{ data: 'Certificate of completion. Ali Khan. HLTAID009 Provide CPR. Date 05/03/2026. Certificate number C-88. St John Ambulance.' }],
+      run: async (model, input) => { assert.match(input.messages[1].content, /HLTAID009/); return { response: { holder_name: 'Ali Khan', number: 'C-88', issued: '2026-03-05', readable: true } }; } };
+    const pdf = await read(new File([new Uint8Array([37, 80, 68, 70])], 'cpr.pdf', { type: 'application/pdf' }));
+    assert.equal(pdf.fields.number, 'C-88', 'a reply that is already an object is fine too');
+  } finally { delete env.AI; }
+});
+
 // ---------------------------------------------------------------- cropping evidence
 test('a photo can be cropped while waiting, and by SportsVIA; the original is kept', async () => {
   const p = await signIn('cropper@example.com', 'Cara', 'Cropper');

@@ -711,11 +711,17 @@ async function drawSystem() {
         <ul class="alist" id="pilotlist"><li class="muted small">Loading…</li></ul>
         <form id="pilotadd" class="inline-form"><input type="email" name="email" required placeholder="tester@example.com" aria-label="Email address"><button class="btn sm">Add</button></form></section>
     </div>
+    <section class="glass panel" style="margin-top:16px"><h2>Automatic reading</h2><div id="readerbox"><p class="small muted">Loading…</p></div></section>
     <section class="glass panel" style="margin-top:16px"><div class="todo-head"><h2>Data protection</h2><button class="btn ghost sm" id="backupnow">Make a backup now</button></div>
       <div id="protect"><p class="small muted">Loading…</p></div></section>
     <section class="glass panel" style="margin-top:16px"><div class="todo-head"><h2>Emails</h2><button class="btn ghost sm" id="runrem">Run today’s reminders now</button></div>
       <p class="small muted" id="emailstate">Loading…</p><ul class="alist" id="emaillist"></ul></section>`;
   const drawPilot = async () => {
+    api('/admin/reader').then((x) => {
+      document.getElementById('readerbox').innerHTML = !x.connected ? '<p class="small bad-text">Not connected: the app has no Workers AI binding (AI), so photos aren’t read.</p>'
+        : `<p class="small">Last 7 days: <b>${x.total}</b> files sent · <b>${x.read}</b> read · ${x.unreadable} couldn’t be read · <span class="${x.failed ? 'bad-text' : ''}">${x.failed} failed</span>${x.models.length ? ` · ${esc(x.models.map((mm) => mm.split('/').pop()).join(', '))}` : ''}</p>
+          ${x.problems.length ? `<ul class="small">${x.problems.map((pr) => `<li><span class="muted">${esc(pr.at)}</span> ${esc(pr.error)}</li>`).join('')}</ul>` : ''}`;
+    }).catch(() => {});
     const pl = await api('/admin/pilot');
     document.getElementById('pilotlist').innerHTML = [...pl.fixed.map((e) => `<li class="arow"><div class="grow"><div class="title">${esc(e)}</div><div class="meta">Set in the app’s settings</div></div></li>`),
       ...pl.added.filter((e) => !pl.fixed.includes(e)).map((e) => `<li class="arow"><div class="grow"><div class="title">${esc(e)}</div></div><button class="btn ghost sm" data-unpilot="${esc(e)}">Remove</button></li>`)].join('');
