@@ -64,3 +64,5 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .st-trust svg { color: #a8e336; flex-shrink: 0; }
 [data-theme="light"] .st-trust svg { color: #5d8f00; }
 .st-back { display: block; text-align: center; margin-top: 14px; font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.st-me { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 16px; border-radius: 16px; background: rgba(var(--tint, 255,255,255), .06); color: var(--text, #fff); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.st-notyou { flex: none; background: none; border: 0; padding: 4px 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

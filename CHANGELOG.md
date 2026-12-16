@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.74.1 — 2026-12-16
+- Passport: **Start your own organisation** and the share link now open the website in the browser (on its own address, in a new tab), instead of inside the installed app.
+- Trial welcome page: says the trial includes everything in **Plus** (it said Basic).
+- Trial sign-up step one now shows **your email** (with “Not you?”) and asks **your mobile number**, saved to your profile and carried into step two.
+- **Unfinished sign-ups show as leads** in the Control Centre Pipeline (name, email, mobile, organisation name), so SportsVIA can follow up; the lead moves to Trial when they finish.
+
 ## 0.74.0 — 2026-12-16
 - **Contractor compliance (Pro)**: People › **Contractors**. List what contractors need (starts with public liability insurance at $20 million, workers’ compensation, a trade licence for licensed trades, and a 12-month site induction; all editable, can be limited to trades or turned off). Add contractors with their trade and place; each gets a **private upload link** (no account) to upload certificates of currency and licences with dates, cover and numbers. Admins view, approve or reject (with a reason emailed to them), or add items themselves, e.g. record the induction they ran. Each contractor shows **Cleared to start**, **To check**, **Expiring soon** or **Not cleared** with what's missing. Daily: the contractor and admins hear 30 days before anything expires and when it does. New link (old one stops working), archive, history. Admins of a place see their place's contractors. Pro is still “coming soon”, so trials and Plus see it locked; organisations set up by SportsVIA have it. Migration 0051.
 

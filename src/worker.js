@@ -138,7 +138,7 @@ async function api(request, env, url) {
   // Forms: the public report link (no sign-in) and following up with a code
   if (p.startsWith('/public/contractor/')) { const r = await publicContractorApi(request, env, p); if (r) return r; }
   if (p.startsWith('/public/')) { const r = await publicFormsApi(request, env, p); if (r) return r; }
-  if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
+  if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME, siteUrl: siteOrigin(env) || null });
 
   // Organisation logos are public (they appear on Digital ID pages)
   let lm;

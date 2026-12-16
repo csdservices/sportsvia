@@ -12,6 +12,15 @@ import { buildInvoicePdf } from './report.js';
 import { billingOn, billingMode, startCheckout, portalLink, usageSummary, cleanBillingDetails, billedQuantity } from './billing.js';
 import { PLANS, planById, priceFor, accountState, publicAccount, trialColumns, addDays, TRIAL_DAYS, TRIAL_MEMBER_CAP, READ_ONLY_DAYS } from './plans.js';
 
+// Step one of the sign-up done: a lead in the Control Centre Pipeline, so SportsVIA can follow up if they don't finish
+async function signupLead(db, person, orgName) {
+  const who = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;
+  const fresh = await first(db, 'SELECT phone FROM people WHERE id = ?', person.id);
+  const msg = `Started a free trial sign-up but hasn’t finished yet.${fresh?.phone ? ` Mobile ${fresh.phone}.` : ''}`;
+  const open = await first(db, "SELECT id FROM enquiries WHERE lower(email) = lower(?) AND message LIKE 'Started a free trial sign-up%' AND stage = 'new'", person.email);
+  if (open) await run(db, 'UPDATE enquiries SET name = ?, organisation = ?, message = ? WHERE id = ?', who, orgName, msg, open.id);
+  else await run(db, 'INSERT INTO enquiries (id, name, email, organisation, message) VALUES (?, ?, ?, ?, ?)', crypto.randomUUID(), who, person.email, orgName, msg);
+}
 async function checkNewName(db, name) {
   if (name.length < 2) throw new HttpError(400, 'Please enter your organisation’s name');
   if (await first(db, "SELECT 1 AS x FROM organisations WHERE lower(name) = lower(?) AND ifnull(account_status, '') != 'closed'", name)) {
@@ -44,7 +53,9 @@ export async function startApi(request, env, person, p, { uniqueId }) {
   if (p === '/name-check' && m === 'POST') {
     const body = await request.json().catch(() => ({}));
     await limit(db, `namecheck:${person.id}`, 30, 60, 'Please wait a little before trying again.');
-    await checkNewName(db, String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 100));
+    const orgName = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+    await checkNewName(db, orgName);
+    await signupLead(db, person, orgName);
     return json({ ok: true });
   }
   if (p === '/organisations' && m === 'POST') {
@@ -67,6 +78,7 @@ export async function startApi(request, env, person, p, { uniqueId }) {
     await run(db, 'INSERT INTO organisations (id, name, account_status, trial_ends_at, signup_by, referred_by) VALUES (?, ?, ?, ?, ?, ?)', id, name, cols.account_status, cols.trial_ends_at, cols.signup_by, ref && ref.id !== person.id ? ref.id : null);
     await run(db, `UPDATE organisations SET ${Object.keys(details).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(details), id);
     await run(db, "INSERT INTO org_users (org_id, person_id, role) VALUES (?, ?, 'owner')", id, person.id);
+    await run(db, "UPDATE enquiries SET stage = 'trial', org_id = ?, organisation = ? WHERE lower(email) = lower(?) AND message LIKE 'Started a free trial sign-up%' AND stage = 'new'", id, name, person.email);
     await audit(db, person.id, 'trial_started', 'organisation', id, { name, trialEndsAt: cols.trial_ends_at, industry: details.industry, state: details.address_state, teamSize: details.team_size });
     return json({ id, name, account: publicAccount({ ...cols }) }, 201);
   }

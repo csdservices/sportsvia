@@ -95,6 +95,10 @@ test('a trial asks about the organisation, and admins can change it later', asyn
   assert.equal((await post('/api/start/name-check', c, { name: 'Detail Club' })).status, 409);
   assert.equal((await post('/api/start/name-check', c, { name: 'x' })).status, 400);
   assert.equal((await post('/api/start/name-check', c, { name: 'Brand New Club' })).status, 200);
+  const lead = row("SELECT * FROM enquiries WHERE email = 'details@club.test' AND stage = 'new'");
+  assert.equal(lead.organisation, 'Brand New Club', 'an unfinished sign-up shows as a lead');
+  assert.equal((await post('/api/start/name-check', c, { name: 'Brand New Club 2' })).status, 200);
+  assert.equal(row("SELECT count(*) AS n FROM enquiries WHERE email = 'details@club.test'").n, 1, 'one lead per person');
   // The sign-up lists come with the plans
   assert.ok((await get('/api/start/plans')).industries.length > 5);
 });

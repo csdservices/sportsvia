@@ -541,7 +541,9 @@ function installSheet() {
 // Staff using the passport on their own are shown how to share it with an organisation, and can send
 // their workplace a link to SportsVIA (with their ID, so SportsVIA can see who brought them in).
 const unlinked = (s) => !s.organisations.length && !(s.invitations || []).length;
-const shareUrl = () => `${location.origin}/site/?ref=${encodeURIComponent(me.person.publicId || '')}`;
+// The marketing website lives on its own address; links to it open in the browser, not inside the installed app
+const siteUrl = () => (config?.siteUrl ? config.siteUrl + '/' : `${location.origin}/site/`);
+const shareUrl = () => `${siteUrl()}?ref=${encodeURIComponent(me.person.publicId || '')}`;
 const shareText = () => `Hi! I keep my qualifications in SportsVIA. If you link me there, you’ll see my verified certificates straight away, and you can track everyone’s compliance in one place. There’s a free 14-day trial: ${shareUrl()}`;
 async function shareSportsVIA() {
   try {
@@ -2331,7 +2333,7 @@ function viewProfile() {
     <section class="glass card"><ul class="list">
       <li><a class="row" href="#/support"><span class="todo-ic">${icon('info', 18)}</span><div class="grow"><div class="title">Help and support</div><div class="meta">Common fixes, and ask SportsVIA for help</div></div>${icon('chev', 16)}</a></li>
     </ul></section>
-    <a class="glass card start-org" href="/start/"><span class="start-org-ic">${icon('building', 22, 2)}</span><div class="grow"><div class="title">Start your own organisation</div>
+    <a class="glass card start-org" href="${esc(siteUrl())}#pricing" target="_blank" rel="noopener"><span class="start-org-ic">${icon('building', 22, 2)}</span><div class="grow"><div class="title">Start your own organisation</div>
       <div class="meta">Run a club, school or business? Try SportsVIA free for 14 days.</div></div>${icon('chev', 16)}</a>
     <button class="btn ghost block" id="out" style="margin-top:14px">Sign out</button>
     <p class="center small muted" style="margin-top:18px">${esc(config.appName || 'SportsVIA Passport')} · v${esc(config.version || '')}</p></div>`);

@@ -92,7 +92,7 @@ function viewWelcome() {
       <p class="muted">Know every coach, instructor and volunteer is qualified for their role, with every certificate checked by SportsVIA.</p></div>
     <div class="glass card">
       <ul class="st-ticks">
-        <li>Everything in the Basic plan, for up to ${info.trialMemberCap} people</li>
+        <li>Everything in the Plus plan, for up to ${info.trialMemberCap} people</li>
         <li>No card needed. Nothing is charged when the trial ends</li>
         <li>Choose a plan at the end, or download your data and leave</li>
         <li>Your people’s passports are free and always theirs</li>
@@ -149,21 +149,23 @@ async function viewCreate() {
         <label class="field">Last name<input name="fam" autocomplete="family-name" required value="${esc(draft.fam ?? p.familyName ?? '')}"></label></div>
       <label class="field">Your date of birth<input name="dob" type="date" required autocomplete="bday" max="${new Date().toISOString().slice(0, 10)}" value="${esc(draft.dob ?? p.dateOfBirth ?? '')}">
         <span class="hint">Your SportsVIA passport needs it, as Working with Children Checks are matched to it.</span></label>` : ''}
+      <div class="field">Your email<div class="st-me">${esc(p.email)} <button type="button" class="st-notyou" id="notyou">Not you?</button></div></div>
+      <label class="field">Your mobile number<input name="phone" type="tel" required autocomplete="tel" inputmode="tel" placeholder="e.g. 0412 345 678" value="${esc(draft.phone ?? p.phone ?? '')}">
+        <span class="hint">So we can help you get set up. We won’t share it.</span></label>
       <label class="field">Organisation name<input name="name" required maxlength="100" placeholder="e.g. Riverside Swim Club" autocomplete="organization" value="${esc(draft.name || '')}"></label>
       <button class="btn block" style="margin-top:18px">Continue</button>
       <div id="out"></div>
       ${trust()}
     </form>${foot()}`);
   const f = document.getElementById('f');
-  if (!needName) f.name.focus();
+  document.getElementById('notyou').onclick = async () => { await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {}); draft = {}; location.hash = '#/signin'; location.reload(); };
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = f.querySelector('button'); btn.disabled = true;
     try {
-      if (needName) {
-        await post('/profile', { givenName: f.g.value, familyName: f.fam.value, dateOfBirth: f.dob.value, phone: p.phone || '' });
-        Object.assign(draft, { g: f.g.value, fam: f.fam.value, dob: f.dob.value });
-      }
+      await post('/profile', needName ? { givenName: f.g.value, familyName: f.fam.value, dateOfBirth: f.dob.value, phone: f.phone.value } : { givenName: p.givenName, familyName: p.familyName, phone: f.phone.value });
+      if (needName) Object.assign(draft, { g: f.g.value, fam: f.fam.value, dob: f.dob.value });
+      draft.phone = f.phone.value;
       await post('/start/name-check', { name: f.name.value });
       draft.name = f.name.value.trim();
       location.hash = '#/create?step=2';
@@ -182,7 +184,7 @@ function createDetails(p) {
         <label class="field">State or territory<select name="state" required>${opts(info.states, d.state, 'Choose')}</select></label>
         <label class="field">Staff and volunteers<select name="size" required>${opts(info.teamSizes, d.size, 'How many?')}</select></label></div>
       <label class="field">Contact email<input name="cemail" type="email" required maxlength="160" autocomplete="email" value="${esc(d.cemail ?? p.email ?? '')}"></label>
-      <label class="field">Contact number<input name="cphone" type="tel" required autocomplete="tel" inputmode="tel" placeholder="e.g. 0412 345 678" value="${esc(d.cphone ?? p.phone ?? '')}"></label>
+      <label class="field">Contact number<input name="cphone" type="tel" required autocomplete="tel" inputmode="tel" placeholder="e.g. 0412 345 678" value="${esc(d.cphone ?? d.phone ?? p.phone ?? '')}"></label>
       <label class="field">How did you hear about SportsVIA? <span class="muted">(optional)</span><select name="heard">${opts(info.heardFrom, d.heard, 'Choose one')}</select></label>
       <label class="st-check"><input type="checkbox" name="agree" required ${d.agree ? 'checked' : ''}>
         <span>I’m authorised to set this up for my organisation, and I agree to the <a href="/privacy.html" target="_blank">Privacy Policy</a>. The trial is for up to ${info.trialMemberCap} people.</span></label>
