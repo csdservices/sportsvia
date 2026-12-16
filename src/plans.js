@@ -40,6 +40,7 @@ export const FEATURES = {
   equipment: { plan: 'plus', name: 'Equipment, inspections and checklists' },
   documents: { plan: 'plus', name: 'Documents' },
   forms: { plan: 'plus', name: 'Forms' },
+  contractors: { plan: 'pro', name: 'Contractor compliance' },
 };
 const RANK = { basic: 1, plus: 2, pro: 3, enterprise: 4 };
 const TRIAL_PLAN = 'plus'; // a free trial gets the best plan on sale now

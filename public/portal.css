@@ -1300,3 +1300,17 @@ html[data-theme=light] .xp-tile.t-bad b { color: #b3261e; } html[data-theme=ligh
 .xp-tile.on { border-color: var(--accent-text); background: var(--accent-soft); }
 .xp-tip { margin: 10px 2px 0; } .xp-tools { margin: 12px 0 4px; }
 @media (max-width: 520px) { .xp-tiles { grid-template-columns: 1fr 1fr; } }
+
+/* Contractors */
+.c-h { margin: 20px 0 8px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.c-contact { margin-top: 4px; color: var(--muted); }
+.c-contact a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.c-reqs { list-style: none; margin: 0; padding: 0; }
+.c-req { padding: 12px 0; border-top: 1px solid rgba(var(--tint), .08); }
+.c-req:first-child { border-top: 0; }
+.c-req-h { display: flex; gap: 10px; align-items: flex-start; }
+.c-review { margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: rgba(76, 195, 255, .08); border: 1px solid rgba(76, 195, 255, .22); }
+.c-trades { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 12px; margin-top: 6px; }
+.c-hist { margin-top: 16px; font-size: 14px; }
+.c-hist summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; border: 0; }

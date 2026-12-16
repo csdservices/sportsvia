@@ -127,9 +127,10 @@ function applyBrand(accent = currentOrg()?.accent) {
 }
 const currentOrg = () => orgs.find((o) => o.id === orgId);
 // Parts of the portal that depend on the organisation's plan
-const PAGE_FEATURE = { inspections: 'equipment', checklists: 'equipment', documents: 'documents', forms: 'forms' };
+const PAGE_FEATURE = { inspections: 'equipment', checklists: 'equipment', documents: 'documents', forms: 'forms', contractors: 'contractors' };
 const FEATURE_INFO = { equipment: ['Plus', 'Equipment, inspections and checklists', 'Register equipment with QR stickers, run inspections and daily checklists, and see problems as staff find them.'],
   documents: ['Plus', 'Documents', 'Share policies and documents with your staff and see who’s read them.'],
+  contractors: ['Pro', 'Contractor compliance', 'Check every contractor’s insurance, licences and inductions before they start. They upload certificates on a private link, you approve them, and everyone hears before anything expires.'],
   forms: ['Plus', 'Forms', 'Take incident, child safety and maintenance reports, and your own forms, from staff and the public. Work each one through to closed, and keep every report.'] };
 const hasFeature = (f) => { const fs = currentOrg()?.features; return !fs || fs[f] !== false; };
 const pageOn = (id) => !PAGE_FEATURE[id] || hasFeature(PAGE_FEATURE[id]);
@@ -141,14 +142,14 @@ const lockTag = (id) => { const n = needOf(id); return n ? ` <span class="lock-t
 const NAV = [
   { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
-  { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards']] },
+  { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards'], ['contractors', 'Contractors']] },
   { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['forms', 'Forms'], ['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports & data']] },
   { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription'], ['support', 'Support']] },
 ];
 // The side menu (tablets in landscape, computers): Home is one item; Role check, Notifications and Expiring are tiles on it
 const HOME_TILES = ['check', 'inbox', 'expiring'];
 const sideNavPages = (g) => (g.id === 'home' ? [['overview', 'Home']] : navPages(g));
-const navPages = (g) => g.pages.filter(([id]) => id !== 'billing' || isOrgAdmin()).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
+const navPages = (g) => g.pages.filter(([id]) => (id !== 'billing' || isOrgAdmin()) && (id !== 'contractors' || canManage())).map(([id, label]) => [id, id === 'settings' && !isOrgAdmin() ? 'Appearance' : label]);
 const groupOf = (page) => NAV.find((g) => g.pages.some(([id]) => id === page)) || (['setup', 'manage'].includes(page) ? NAV[4] : page === 'compliance' ? NAV[3] : NAV[0]);
 // On phones the bottom bar's Setup button opens a page listing the setup pages
 const barHref = (g) => (g.id === 'setup' ? '#/manage' : g.id === 'compliance' ? '#/compliance' : '#/' + navPages(g)[0][0]);
@@ -246,7 +247,7 @@ async function render() {
 async function renderPage() {
   closeDrawer(true);
   const page = (location.hash.slice(2) || 'overview').split('?')[0];
-  if (!['overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'support', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance', 'forms'].includes(page)) { location.hash = '#/overview'; return; }
+  if (!['contractors', 'overview', 'setup', 'check', 'inbox', 'expiring', 'structure', 'organisation', 'members', 'person', 'approvals', 'bluecard', 'wwcc', 'roles', 'training', 'reminders', 'reports', 'support', 'settings', 'manage', 'billing', 'inspections', 'checklists', 'documents', 'compliance', 'forms'].includes(page)) { location.hash = '#/overview'; return; }
   const navPage = page === 'person' ? 'members' : page;
   shell(skeleton(page), navPage);
   if (!pageOn(page)) { shell('', navPage); return drawLocked(PAGE_FEATURE[page]); }
@@ -291,6 +292,7 @@ async function renderPage() {
     if (page === 'compliance') { await load('equipment').catch(() => null); shell('', page); return drawComplianceHub(); }
     if (page === 'documents') { await Promise.all([load('documents'), load('units').catch(() => null)]); shell('', page); return drawDocuments(); }
     if (page === 'forms') { await load('units').catch(() => null); shell('', page); return drawForms(); }
+    if (page === 'contractors') { await Promise.all([load('contractors'), load('units').catch(() => null)]); shell('', page); return drawContractors(); }
     if (page === 'inspections' || page === 'checklists') { await Promise.all([load('equipment'), load('units').catch(() => null)]); shell('', page); return drawInspections(page); }
     if (page === 'billing') { await load('members').catch(() => {}); shell('', page); return drawBilling(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
@@ -4211,4 +4213,192 @@ async function logReport(formId = null) {
       delete cache.forms; closeDrawer(true); flash(`${out.ref} saved`); location.hash = `#/forms?r=${out.id}`;
     } catch (err) { e.currentTarget.disabled = false; flash(err.message, 'bad'); }
   };
+}
+
+// ------------------------------------------------------------ Contractors (Pro): insurance, licences and inductions before they start
+const C_STATE = { cleared: ['ok', 'Cleared to start'], expiring: ['warn', 'Cleared · expiring soon'], waiting: ['info', 'To check'], not_cleared: ['bad', 'Not cleared'] };
+const R_STATE = { ok: ['ok', 'Approved'], soon: ['warn', 'Expiring soon'], pending: ['info', 'To check'], rejected: ['bad', 'Rejected'], expired: ['bad', 'Expired'], missing: ['bad', 'Not uploaded'] };
+const cbase = () => `/org/${encodeURIComponent(orgId)}`;
+const aud0 = (n) => '$' + Number(n).toLocaleString('en-AU');
+let cFilter = 'all', cQ = '';
+function drawContractors() {
+  const d = cache.contractors, main = document.querySelector('main');
+  const live = d.contractors.filter((c) => !c.archived);
+  const n = (st) => live.filter((c) => c.state === st).length;
+  const toCheck = live.filter((c) => c.toReview).length;
+  const filters = [['all', 'All'], ['not_cleared', 'Not cleared'], ['check', 'To check'], ['expiring', 'Expiring'], ['archived', 'Archived']];
+  const pick = (c) => cFilter === 'archived' ? c.archived : !c.archived && (cFilter === 'all' || (cFilter === 'check' ? c.toReview > 0 : c.state === cFilter));
+  main.innerHTML = `
+    <div class="page-head insp-head"><div><h1>Contractors</h1><div class="muted small">Insurance, licences and inductions checked before they start.</div></div>
+      <div class="head-btns">${d.canSetUp ? `<button class="btn ghost" id="creqs">${svg('sliders', 16, 2.2)} What they need</button>` : ''}<button class="btn" id="cadd">${svg('plus', 16, 2.6)} Add a contractor</button></div></div>
+    ${live.length ? `<div class="tiles insp-tiles">${[[n('cleared') + n('expiring'), 'Cleared to start', 'ok', 'all'], [n('not_cleared'), 'Not cleared', n('not_cleared') ? 'bad' : 'none', 'not_cleared'],
+      [toCheck, 'To check', toCheck ? 'info' : 'none', 'check'], [n('expiring'), 'Expiring in 30 days', n('expiring') ? 'warn' : 'none', 'expiring']]
+      .map(([v, l, t, f]) => `<button type="button" class="glass tile t-${t}" data-cf="${f}"><div class="n">${v}</div><div class="l">${l}</div></button>`).join('')}</div>
+    <div class="chips">${filters.map(([f, l]) => `<button class="chip ${cFilter === f ? 'on' : ''}" data-cf="${f}">${l}</button>`).join('')}</div>
+    <div class="tools" style="margin-top:0"><input type="search" id="cq" placeholder="Search name, trade or contact" value="${esc(cQ)}"></div>
+    <section class="glass panel"><ul class="olist" id="clist"></ul></section>`
+    : `<section class="glass panel insp-empty">${emptyArt('brief')}<h2>Add your first contractor</h2>
+      <p class="muted">Electricians, cleaners, pool technicians, contracted coaches: anyone who works for you but isn’t staff. Each gets a private link to upload their insurance and licences, without an account. You approve them, and you both hear before anything expires.</p>
+      <button class="btn" id="cadd2">${svg('plus', 16, 2.6)} Add a contractor</button></section>`}`;
+  const list = () => {
+    const t = cQ.toLowerCase();
+    const rows = d.contractors.filter(pick).filter((c) => !t || [c.name, c.trade, c.contactName, c.email].some((v) => (v || '').toLowerCase().includes(t)));
+    const el = document.getElementById('clist'); if (!el) return;
+    el.innerHTML = rows.map((c) => { const [tone, word] = c.archived ? ['none', 'Archived'] : C_STATE[c.state];
+      return `<li><button type="button" class="orow" data-c="${esc(c.id)}"><span class="oavatar">${esc(initialsOf(c.name))}</span>
+        <div class="grow"><div class="title">${esc(c.name)}</div><div class="meta">${esc([c.trade, c.place || 'Whole organisation'].filter(Boolean).join(' · '))}</div>
+        ${!c.archived && c.missing.length ? `<div class="meta bad-text">Needs ${esc(c.missing.join(', ').toLowerCase())}</div>` : !c.archived && c.nextExpiry ? `<div class="meta">Next expiry ${dmy(c.nextExpiry)}</div>` : ''}</div>
+        ${c.toReview && !c.archived ? pill('info', `${c.toReview} to check`) : ''}${pill(tone, word)}<span class="org-status-go">›</span></button></li>`; }).join('') || '<li class="muted small" style="padding:14px">No contractors match.</li>';
+    for (const b of el.querySelectorAll('[data-c]')) b.onclick = () => contractorSheet(b.dataset.c);
+  };
+  list();
+  for (const b of main.querySelectorAll('[data-cf]')) b.onclick = () => { cFilter = b.dataset.cf; main.querySelectorAll('.chip[data-cf]').forEach((x) => x.classList.toggle('on', x.dataset.cf === cFilter)); list(); };
+  document.getElementById('cq')?.addEventListener('input', (e) => { cQ = e.target.value; list(); });
+  for (const id of ['cadd', 'cadd2']) document.getElementById(id)?.addEventListener('click', () => contractorForm());
+  document.getElementById('creqs')?.addEventListener('click', () => requirementsSheet());
+  const open = new URLSearchParams(location.hash.split('?')[1] || '').get('c');
+  if (open && d.contractors.some((c) => c.id === open)) contractorSheet(open);
+}
+const reloadContractors = async (msg) => { delete cache.contractors; if (msg) flash(msg); await render(); };
+
+function contractorForm(x = null) {
+  const d = cache.contractors;
+  const trades = [...new Set([...d.trades, ...(x?.trade && !d.trades.includes(x.trade) ? [x.trade] : [])])];
+  const dr = modal(`<h2>${x ? 'Edit contractor' : 'Add a contractor'}</h2>
+    <form id="cf">
+      <label class="field">Business name<input name="name" required maxlength="120" value="${esc(x?.name || '')}" placeholder="e.g. Bright Sparks Electrical"></label>
+      <label class="field">Trade or service<select name="trade" required><option value="">Choose</option>${trades.map((t) => `<option ${x?.trade === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <span class="hint">Decides what they need, e.g. a trade licence for electricians.</span></label>
+      <label class="field">Where they work<select name="unitId">${placeOptions(x?.unitId || (orgLevel() ? null : currentOrg().unitId))}</select></label>
+      <label class="field">Contact name<input name="contactName" maxlength="80" value="${esc(x?.contactName || '')}" autocomplete="off"></label>
+      <div class="two"><label class="field">Email<input name="email" type="email" maxlength="160" value="${esc(x?.email || '')}" autocomplete="off"></label>
+        <label class="field">Phone<input name="phone" type="tel" inputmode="tel" value="${esc(x?.phone || '')}" autocomplete="off"></label></div>
+      <label class="field">ABN <span class="muted">(optional)</span><input name="abn" inputmode="numeric" maxlength="14" value="${esc(x?.abn || '')}"></label>
+      <label class="field">Notes <span class="muted">(only admins see these)</span><textarea name="notes" rows="2" maxlength="1000">${esc(x?.notes || '')}</textarea></label>
+      ${x ? '' : '<label class="st-check" style="display:flex;gap:10px;margin-top:14px"><input type="checkbox" name="send" checked> <span>Email them their upload link now</span></label>'}
+      <button class="btn block" style="margin-top:16px">${x ? 'Save' : 'Add contractor'}</button><div class="out"></div></form>`);
+  const f = dr.querySelector('#cf');
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = { name: f.name.value, trade: f.trade.value, unitId: f.unitId.value || null, contactName: f.contactName.value, email: f.email.value, phone: f.phone.value, abn: f.abn.value, notes: f.notes.value };
+    if (!x) { body.sendLink = f.send.checked; if (body.sendLink && !body.email) return (dr.querySelector('.out').innerHTML = '<div class="error">Add their email to send the link, or untick it.</div>'); }
+    try {
+      const r = await (await api(`${cbase()}/contractors${x ? '/' + x.id : ''}`, { method: 'POST', body: JSON.stringify(body) })).json();
+      closeDrawer(true); await reloadContractors(x ? 'Saved' : body.sendLink ? 'Added, and their upload link is on its way' : 'Contractor added'); contractorSheet(x ? x.id : r.id);
+    } catch (e) { dr.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+}
+
+function itemFacts(i, req) {
+  if (!i) return '';
+  return [req.kind === 'induction' && i.completedOn ? `Done ${dmy(i.completedOn)}` : '', i.expiresOn ? `Expires ${dmy(i.expiresOn)}` : 'No expiry', i.cover ? `${aud0(i.cover)} cover` : '',
+    i.provider || '', i.reference ? `No. ${i.reference}` : ''].filter(Boolean).map(esc).join(' · ');
+}
+async function contractorSheet(id) {
+  let x;
+  try { x = await (await api(`${cbase()}/contractors/${encodeURIComponent(id)}`)).json(); } catch (e) { return flash(e.message, 'bad'); }
+  const [tone, word] = x.archived ? ['none', 'Archived'] : C_STATE[x.state];
+  const fileBtn = (i) => i?.hasFile ? `<a class="btn ghost sm" href="/api${cbase()}/contractor-items/${esc(i.id)}/file" target="_blank" rel="noopener">${svg('doc', 14, 2.2)} View</a>` : '';
+  const reviewBox = (i) => `<div class="c-review" data-item="${esc(i.id)}"><div class="meta">Uploaded ${ago(i.createdAt)}: ${itemFacts(i, x.requirements.find((r) => r.id === i.requirementId) || {})}${i.note ? ` · “${esc(i.note)}”` : ''}</div>
+    <div class="row-btns" style="justify-content:flex-start;margin-top:8px">${fileBtn(i)}<button class="btn sm" data-ok="${esc(i.id)}">${svg('ok', 14, 2.6)} Approve</button><button class="btn ghost sm" data-no="${esc(i.id)}">Reject</button></div>
+    <div class="c-reject" hidden><label class="field">What’s wrong? <span class="muted">(we email this to them)</span><textarea rows="2" maxlength="600" placeholder="e.g. The certificate has expired, or the cover is under $20 million"></textarea></label>
+      <button class="btn sm danger" data-send-no="${esc(i.id)}" style="margin-top:8px">Reject and ask for a new one</button></div></div>`;
+  const reqRow = (r) => { const [t, w] = R_STATE[r.state];
+    return `<li class="c-req"><div class="c-req-h"><div class="grow"><div class="title">${esc(r.name)}${r.minCover ? ` <span class="muted small">at least ${aud0(r.minCover)}</span>` : ''}</div>
+      ${r.current && r.state !== 'pending' ? `<div class="meta">${itemFacts(r.current, r)}${r.current.source === 'org' ? ' · recorded by your team' : ''}</div>` : ''}
+      ${r.state === 'rejected' && r.current?.reviewNote ? `<div class="meta bad-text">Rejected: ${esc(r.current.reviewNote)}</div>` : ''}</div>${pill(t, r.state === 'soon' && r.daysLeft !== null ? `${r.daysLeft} day${r.daysLeft === 1 ? '' : 's'} left` : w)}</div>
+      ${r.state === 'pending' ? reviewBox(r.current) : r.pending ? `<div class="meta" style="margin-top:6px">A newer one is waiting:</div>${reviewBox(r.pending)}` : ''}
+      ${r.state === 'pending' ? '' : `<div class="row-btns" style="justify-content:flex-start;margin-top:8px">${['ok', 'soon'].includes(r.state) ? fileBtn(r.current) : ''}<button class="btn ghost sm" data-rec="${esc(r.id)}">${svg('plus', 14, 2.4)} ${r.kind === 'induction' ? 'Record induction' : 'Add it yourself'}</button></div>`}</li>`; };
+  const dr = modal(`<div class="meta">${esc([x.trade, x.place || 'Whole organisation'].filter(Boolean).join(' · '))}</div>
+    <h2 style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${esc(x.name)} ${pill(tone, word)}</h2>
+    <div class="c-contact small">${[x.contactName ? esc(x.contactName) : '', x.email ? `<a href="mailto:${esc(x.email)}">${esc(x.email)}</a>` : '', x.phone ? `<a href="tel:${esc(x.phone.replace(/[^0-9+]/g, ''))}">${esc(x.phone)}</a>` : '', x.abn ? `ABN ${esc(x.abn.replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4'))}` : ''].filter(Boolean).join(' · ') || '<span class="muted">No contact details</span>'}</div>
+    ${x.notes ? `<p class="small muted" style="margin:6px 0 0">${esc(x.notes)}</p>` : ''}
+    <div class="c-h">What they need</div>
+    <ul class="c-reqs">${x.requirements.map(reqRow).join('') || '<li class="muted small">Nothing is required for their trade. Change this in What they need.</li>'}</ul>
+    <div class="c-h">Their upload page</div>
+    <p class="small muted" style="margin:0 0 8px">A private link where ${esc(x.contactName || x.name)} uploads certificates. No account needed. ${x.linkSentAt ? `Last emailed ${ago(x.linkSentAt)}.` : 'Not emailed yet.'}${x.lastUploadAt ? ` Last upload ${ago(x.lastUploadAt)}.` : ''}</p>
+    <div class="row-btns" style="justify-content:flex-start">${x.email ? `<button class="btn sm" id="csend">${svg('bell', 14, 2.2)} Email it to them</button>` : ''}<button class="btn ghost sm" id="ccopy">Copy link</button><button class="btn ghost sm" id="cnew">New link</button></div>
+    <div class="row-btns" style="justify-content:flex-start;margin-top:18px;border-top:1px solid rgba(var(--tint),.1);padding-top:14px"><button class="btn ghost sm" id="cedit">Edit details</button><button class="btn ghost sm" id="carch">${x.archived ? 'Restore' : 'Archive'}</button></div>
+    ${x.history.length ? `<details class="c-hist"><summary>History (${x.history.length})</summary><ul class="olist">${x.history.map((i) => `<li class="small" style="padding:8px 0"><b>${esc(i.requirement)}</b> · ${esc(R_STATE[i.status === 'approved' ? 'ok' : i.status]?.[1] || i.status)} · ${dmy(i.createdAt)}${i.reviewedBy ? ` · ${esc(i.reviewedBy)}` : ''}${i.hasFile ? ` · <a href="/api${cbase()}/contractor-items/${esc(i.id)}/file" target="_blank" rel="noopener">file</a>` : ''}</li>`).join('')}</ul></details>` : ''}`, { wide: true });
+  const again = async (msg) => { flash(msg); delete cache.contractors; await load('contractors'); if (document.querySelector('main h1')?.textContent === 'Contractors') drawContractors(); contractorSheet(id); };
+  const review = async (itemId, decision, note) => {
+    try { await api(`${cbase()}/contractor-items/${encodeURIComponent(itemId)}/review`, { method: 'POST', body: JSON.stringify({ decision, note }) }); await again(decision === 'approve' ? 'Approved' : 'Rejected, and we’ve asked them for a new one'); }
+    catch (e) { flash(e.message, 'bad'); }
+  };
+  for (const b of dr.querySelectorAll('[data-ok]')) b.onclick = () => review(b.dataset.ok, 'approve');
+  for (const b of dr.querySelectorAll('[data-no]')) b.onclick = () => { const box = b.closest('.c-review').querySelector('.c-reject'); box.hidden = false; box.querySelector('textarea').focus(); };
+  for (const b of dr.querySelectorAll('[data-send-no]')) b.onclick = () => review(b.dataset.sendNo, 'reject', b.closest('.c-reject').querySelector('textarea').value);
+  for (const b of dr.querySelectorAll('[data-rec]')) b.onclick = () => recordItemForm(x, x.requirements.find((r) => r.id === b.dataset.rec));
+  dr.querySelector('#csend')?.addEventListener('click', async (e) => { e.target.disabled = true; try { await api(`${cbase()}/contractors/${x.id}/send-link`, { method: 'POST', body: '{}' }); await again(`Upload link emailed to ${x.email}`); } catch (err) { flash(err.message, 'bad'); e.target.disabled = false; } });
+  dr.querySelector('#ccopy').onclick = async () => { try { await navigator.clipboard.writeText(x.uploadUrl); flash('Link copied'); } catch { prompt('Copy this link', x.uploadUrl); } };
+  dr.querySelector('#cnew').onclick = async () => {
+    if (!(await confirmBox('Make a new link?', 'The old link stops working straight away. Use this if the link was shared with the wrong person. Then email them the new one.', 'Make a new link'))) return contractorSheet(id);
+    await api(`${cbase()}/contractors/${x.id}/new-link`, { method: 'POST', body: '{}' }); await again('New link made: email it to them');
+  };
+  dr.querySelector('#cedit').onclick = () => contractorForm(x);
+  dr.querySelector('#carch').onclick = async () => { await api(`${cbase()}/contractors/${x.id}/archive`, { method: 'POST', body: JSON.stringify({ archived: !x.archived }) }); closeDrawer(true); await reloadContractors(x.archived ? 'Restored' : 'Archived'); };
+}
+
+// An admin adds an item themselves (approved straight away): the induction they ran, or a certificate emailed to them
+function recordItemForm(c, r) {
+  const ind = r.kind === 'induction', ins = r.kind === 'insurance';
+  const dr = modal(`<div class="meta">${esc(c.name)}</div><h2>${ind ? 'Record their induction' : `Add ${esc(r.name.toLowerCase())}`}</h2>
+    <p class="small muted">It counts as approved, with your name on it.</p>
+    <form id="rif">${ind ? `<label class="field">Date it was done<input type="date" name="completedOn" required max="${new Date().toISOString().slice(0, 10)}"></label>
+      <label class="field">Expires <span class="muted">${r.validMonths ? `(leave blank for ${r.validMonths} months)` : '(optional)'}</span><input type="date" name="expiresOn"></label>`
+      : `<label class="field">${ins ? 'Policy ends' : 'Expires'}<input type="date" name="expiresOn" required></label>`}
+      ${ins ? `<label class="field">Amount covered ($)<input name="cover" inputmode="numeric" placeholder="${r.minCover || 20000000}"></label><label class="field">Insurer<input name="provider" maxlength="100"></label>` : ''}
+      ${ind ? '' : `<label class="field">${ins ? 'Policy number' : 'Licence number'}<input name="reference" maxlength="100"></label>`}
+      <label class="field">${ind ? 'Sign-off sheet or certificate (optional)' : 'Certificate (PDF or photo)'}<input type="file" name="file" accept="application/pdf,image/jpeg,image/png" ${ind ? '' : 'required'}></label>
+      <button class="btn block" style="margin-top:14px">Save</button><div class="out"></div></form>`);
+  const f = dr.querySelector('#rif');
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(f); fd.set('requirementId', r.id);
+    if (!f.file.files.length) fd.delete('file');
+    const btn = f.querySelector('button'); btn.disabled = true;
+    const res = await fetch(`/api${cbase()}/contractors/${encodeURIComponent(c.id)}/items`, { method: 'POST', body: fd, credentials: 'same-origin' });
+    if (!res.ok) { btn.disabled = false; return (dr.querySelector('.out').innerHTML = `<div class="error">${esc((await res.json().catch(() => ({}))).error || 'Couldn’t save')}</div>`); }
+    flash('Saved'); delete cache.contractors; await load('contractors'); drawContractors(); contractorSheet(c.id);
+  };
+}
+
+// What every contractor needs (organisation admins)
+function requirementsSheet() {
+  const d = cache.contractors;
+  const dr = modal(`<h2>What contractors need</h2><p class="small muted">A contractor is cleared to start when everything here that applies to their trade is approved and current.</p>
+    <ul class="olist">${d.requirements.map((r) => `<li class="arow" style="padding:10px 0"><div class="grow"><div class="title">${esc(r.name)}${r.active ? '' : ' <span class="muted small">(off)</span>'}</div>
+      <div class="meta">${esc([r.kindName, r.minCover ? `at least ${aud0(r.minCover)}` : '', r.validMonths ? `lasts ${r.validMonths} months` : '', r.trades.length ? `only ${r.trades.join(', ')}` : 'every contractor'].filter(Boolean).join(' · '))}</div></div>
+      <button class="btn ghost sm" data-er="${esc(r.id)}">Edit</button></li>`).join('')}</ul>
+    <button class="btn block" id="addreq" style="margin-top:12px">${svg('plus', 16, 2.6)} Add a requirement</button>`);
+  dr.querySelector('#addreq').onclick = () => requirementForm();
+  for (const b of dr.querySelectorAll('[data-er]')) b.onclick = () => requirementForm(d.requirements.find((r) => r.id === b.dataset.er));
+}
+function requirementForm(r = null) {
+  const d = cache.contractors;
+  let kind = r?.kind || 'insurance';
+  const dr = modal(`<h2>${r ? 'Edit requirement' : 'Add a requirement'}</h2>
+    <form id="rqf"><div class="field"><span>Kind</span><div class="seg-theme wrap" role="group">${Object.entries(d.kinds).map(([k, l]) => `<button type="button" data-k="${k}" class="${kind === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div></div>
+      <label class="field">Name<input name="name" required maxlength="100" value="${esc(r?.name || '')}" placeholder="e.g. Public liability insurance"></label>
+      <label class="field">What they should upload <span class="muted">(optional)</span><textarea name="description" rows="2" maxlength="600">${esc(r?.description || '')}</textarea></label>
+      <label class="field" data-only="insurance">Least cover accepted ($) <span class="muted">(optional)</span><input name="minCover" inputmode="numeric" value="${esc(r?.minCover || '')}" placeholder="20000000"></label>
+      <label class="field" data-only="induction">Lasts how many months <span class="muted">(optional)</span><input name="validMonths" type="number" min="1" max="120" value="${esc(r?.validMonths || '')}" placeholder="12"></label>
+      <div class="field"><span>Who needs it</span><label class="st-check" style="display:flex;gap:8px"><input type="checkbox" name="all" ${!r || !r.trades.length ? 'checked' : ''}> Every contractor</label>
+        <div class="c-trades" ${!r || !r.trades.length ? 'hidden' : ''}>${d.trades.map((t) => `<label class="st-check" style="display:flex;gap:8px"><input type="checkbox" name="trade" value="${esc(t)}" ${r?.trades.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div></div>
+      <button class="btn block" style="margin-top:14px">Save</button>
+      ${r ? `<button type="button" class="btn ghost block" id="rqoff" style="margin-top:8px">${r.active ? 'Turn off' : 'Turn back on'}</button>` : ''}<div class="out"></div></form>`);
+  const f = dr.querySelector('#rqf');
+  const showKind = () => { for (const el of f.querySelectorAll('[data-only]')) el.hidden = el.dataset.only !== kind; for (const b of f.querySelectorAll('[data-k]')) b.classList.toggle('on', b.dataset.k === kind); };
+  for (const b of f.querySelectorAll('[data-k]')) b.onclick = () => { kind = b.dataset.k; showKind(); };
+  showKind();
+  f.all.onchange = () => { f.querySelector('.c-trades').hidden = f.all.checked; };
+  const done = async (msg) => { delete cache.contractors; await load('contractors'); drawContractors(); flash(msg); requirementsSheet(); };
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const trades = f.all.checked ? [] : [...f.querySelectorAll('[name=trade]:checked')].map((x) => x.value);
+    if (!f.all.checked && !trades.length) return (dr.querySelector('.out').innerHTML = '<div class="error">Tick at least one trade, or Every contractor.</div>');
+    try { await api(`${cbase()}/contractor-requirements${r ? '/' + r.id : ''}`, { method: 'POST', body: JSON.stringify({ kind, name: f.name.value, description: f.description.value, minCover: f.minCover.value, validMonths: f.validMonths.value, trades }) }); await done('Saved'); }
+    catch (e) { dr.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+  dr.querySelector('#rqoff')?.addEventListener('click', async () => { await api(`${cbase()}/contractor-requirements/${r.id}`, { method: 'POST', body: JSON.stringify({ active: !r.active }) }); await done(r.active ? 'Turned off' : 'Turned back on'); });
 }

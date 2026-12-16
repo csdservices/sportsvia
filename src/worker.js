@@ -22,6 +22,7 @@ import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runIn
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
 import { cleanOrgDetails, detailsOut, detailLists } from './orgdetails.js';
+import { publicContractorApi, orgContractorsApi, runContractorJobs } from './contractors.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
 import { handleWebhook, runUsageJob } from './billing.js';
@@ -60,7 +61,7 @@ export default {
     env = protectEnv(env);
     // Every 15 minutes: due-by times for equipment checks. Once a day (7am Brisbane): everything else.
     if (event.cron === '*/15 * * * *') { ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runInspectionTimers(env); })()); return; }
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runUsageJob(env); await encryptExisting(env); await runRetention(env); await runBackup(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runContractorJobs(env); await runUsageJob(env); await encryptExisting(env); await runRetention(env); await runBackup(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -92,7 +93,7 @@ async function route(request, env) {
     if (sep.onSite) {
       if (pathname === '/') return env.ASSETS.fetch(new Request(new URL('/site/', url), request));
       if (pathname === '/site/' || pathname === '/site/index.html') return to(sep.site, '/');
-      if (/^\/(org|admin|start)(\/|$)/.test(pathname) || pathname.startsWith('/auth/') || pathname.startsWith('/v/')) return to(sep.app, pathname);
+      if (/^\/(org|admin|start|contractor)(\/|$)/.test(pathname) || pathname.startsWith('/auth/') || pathname.startsWith('/v/')) return to(sep.app, pathname);
     } else {
       if (pathname === '/site/' || pathname === '/site/index.html') return to(sep.site, '/');
       if (/^\/site\/[^/]+\.html$/.test(pathname) || /^\/report(\/|$)/.test(pathname)) return to(sep.site, pathname);
@@ -135,6 +136,7 @@ async function api(request, env, url) {
   // The public website: contact form
   if (p.startsWith('/site/')) { const r = await siteApi(request, env, p); if (r) return r; }
   // Forms: the public report link (no sign-in) and following up with a code
+  if (p.startsWith('/public/contractor/')) { const r = await publicContractorApi(request, env, p); if (r) return r; }
   if (p.startsWith('/public/')) { const r = await publicFormsApi(request, env, p); if (r) return r; }
   if (p === '/config' && m === 'GET') return json({ devAuth: env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot', pilot: env.AUTH_MODE === 'pilot', version: VERSION, appName: APP_NAME });
 
@@ -1336,10 +1338,13 @@ async function orgApi(request, env, person, orgId, p) {
   if (/^\/(equipment|inspections)(\/|$)/.test(p)) lockFor('equipment');
   if (/^\/documents(\/|$)/.test(p)) lockFor('documents');
   if (/^\/(forms|form-reports)(\/|$)/.test(p)) lockFor('forms');
+  if (/^\/(contractors|contractor-requirements|contractor-items)(\/|$)/.test(p)) lockFor('contractors');
   // Site inspections: equipment, checklists and inspections
   { const r = await orgInspectionsApi({ request, env, person, orgId, p, canManage, scope, scopeUnitId: link.unit_id || null }); if (r) return r; }
   // Working with Children Check state steps and the exemptions register
   { const r = await orgWwccApi({ request, env, person, orgId, p, canManage, scope }); if (r) return r; }
+  // Contractor compliance (Pro)
+  { const r = await orgContractorsApi({ request, env, person, orgId, p, canManage, scope, link, org }); if (r) return r; }
   // Forms and the reports sent with them
   { const r = await orgFormsApi({ request, env, person, orgId, p, link, scope, org }); if (r) return r; }
   // Policies and documents for staff

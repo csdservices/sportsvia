@@ -1,0 +1,28 @@
+/* A contractor's private upload page: no account, works on any phone */
+#cp { max-width: 620px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px 40px; }
+.cp-head { display: flex; align-items: center; gap: 12px; margin: 6px 0 14px; }
+.cp-head img, .cp-head .mono { width: 48px; height: 48px; border-radius: 14px; object-fit: cover; background: #fff; display: grid; place-items: center; font-weight: 900; flex: none; }
+.cp-org { font-size: 14px; font-weight: 700; color: var(--muted); }
+.cp-head h1 { margin: 2px 0 0; font-size: 23px; letter-spacing: -.01em; line-height: 1.2; }
+.cp-card { padding: 16px 18px; border-radius: 24px; margin-bottom: 12px; }
+.cp-state { display: flex; gap: 12px; align-items: center; }
+.cp-state .dot { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; flex: none; font-weight: 900; }
+.cp-state.ok .dot { background: #c8f55a; color: #0b1a10; } .cp-state.warn .dot { background: #ffc24d; color: #2e1e00; }
+.cp-state.bad .dot { background: #ff6b5e; color: #2a0400; } .cp-state.info .dot { background: #b8b6f5; color: #17154a; }
+.cp-state b { display: block; font-size: 16px; } .cp-state span { font-size: 14px; color: var(--muted); }
+.cp-req { display: flex; gap: 10px; align-items: flex-start; }
+.cp-req .grow { flex: 1; min-width: 0; }
+.cp-req h2 { margin: 0; font-size: 16.5px; }
+.cp-req p { margin: 4px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.cp-tag { flex: none; font-size: 12px; font-weight: 800; padding: 5px 10px; border-radius: 999px; white-space: nowrap; }
+.cp-tag.ok { background: rgba(110, 170, 20, .16); color: #3f6d00; } .cp-tag.warn { background: rgba(255, 194, 77, .25); color: #7a4c00; }
+.cp-tag.bad { background: rgba(229, 57, 45, .14); color: #a3201a; } .cp-tag.info { background: rgba(120, 116, 230, .16); color: #3b3799; }
+.cp-why { margin-top: 8px; padding: 8px 12px; border-radius: 12px; background: rgba(229, 57, 45, .08); color: #a3201a; font-size: 14px; }
+.cp-form { margin-top: 12px; display: grid; gap: 10px; }
+.cp-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.cp-form input, .cp-form textarea { font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(0, 0, 0, .14); background: #fff; color: inherit; }
+.cp-form input[type=file] { padding: 10px; }
+.cp-form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 420px) { .cp-form .two { grid-template-columns: 1fr; } }
+.cp-err { color: #a3201a; font-size: 14px; font-weight: 600; }
+.cp-foot { text-align: center; font-size: 12.5px; color: var(--muted); margin-top: 22px; line-height: 1.5; }
