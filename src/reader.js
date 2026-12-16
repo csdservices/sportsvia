@@ -30,6 +30,12 @@ export function toIsoDate(v) {
   if (typeof v !== 'string') return null;
   const t = v.trim();
   if (isDate(t)) return t;
+  // 20-Aug-2029, 20 August 2029 (Queensland Blue Cards and many certificates)
+  const named = t.match(/^(\d{1,2})[\s/.-]+([A-Za-z]{3,9})[\s/.,-]+(\d{4})$/);
+  if (named) {
+    const mon = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(named[2].slice(0, 3).toLowerCase());
+    if (mon >= 0) { const iso = `${named[3]}-${String(mon + 1).padStart(2, '0')}-${named[1].padStart(2, '0')}`; return isDate(iso) ? iso : null; }
+  }
   const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
   if (!m) return null;
   const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;

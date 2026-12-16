@@ -956,7 +956,9 @@ async function createRecord(request, env, person) {
     last_update_date: get('lastUpdateDate'), membership_expiry: get('membershipExpiry'),
   };
   for (const [k, v] of Object.entries(fields)) if (v && !isDate(v)) throw new HttpError(400, 'Please check the date: ' + k);
-  if (!fields.issue_date) throw new HttpError(400, 'Please enter the date you obtained it');
+  // Working with Children cards: only the expiry matters (an approval email, before the card arrives, gives its date instead)
+  if (type.wwcc_state) { if (!fields.expiry_date && !fields.issue_date) throw new HttpError(400, 'Please enter the expiry date on your card'); }
+  else if (!fields.issue_date) throw new HttpError(400, 'Please enter the date you obtained it');
   if (fields.issue_date && fields.issue_date > todayBrisbane()) throw new HttpError(400, 'The issue date can’t be in the future');
   if (rule.type === 'membership_annual' && !fields.membership_expiry) throw new HttpError(400, `Please enter when your ${type.needs_membership || ''} membership expires`.replace('  ', ' '));
 

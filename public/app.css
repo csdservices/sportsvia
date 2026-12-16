@@ -1068,7 +1068,7 @@ body.idcard-open .topbar { opacity: 0; transition: opacity .25s ease; }
 .id-pin b { font-size: 22px; letter-spacing: .12em; font-variant-numeric: tabular-nums; font-weight: 900; }
 
 /* Take a photo: the document camera */
-button.pickbtn { font: inherit; color: inherit; cursor: pointer; width: 100%; }
+button.pickbtn { font-family: inherit; font-size: 12px; font-weight: 700; line-height: inherit; color: var(--text); width: 100%; }
 body.doccam-open { overflow: hidden; }
 .doccam { position: fixed; inset: 0; z-index: 1000; background: #000; color: #fff; display: flex; flex-direction: column;
   padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
@@ -1100,3 +1100,7 @@ body.doccam-open { overflow: hidden; }
 .dc-review img { max-width: 100%; max-height: 66vh; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.6); background: #fff; }
 .dc-rbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 420px; }
 .dc-whole { border: 0; background: none; color: rgba(255,255,255,.75); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 44px; }
+.dc-review .btn { min-height: 52px; font-size: 16px; }
+.dc-review .btn.ghost { background: rgba(255,255,255,.14); color: #fff; border: 1.5px solid rgba(255,255,255,.55); box-shadow: none; }
+.dc-review .btn.ghost:active { background: rgba(255,255,255,.24); }
+.dc-whole { color: #fff; opacity: .85; }

@@ -888,6 +888,9 @@ test('the reader uses Llama 4 first, falls back to Llama 3.2, reads Australian d
   try {
     const r = await read();
     assert.equal(r.fields.issued, '2026-03-05', 'day/month/year becomes 2026-03-05');
+    const { toIsoDate } = await import('../src/reader.js');
+    assert.equal(toIsoDate('20-Aug-2029'), '2029-08-20', 'the Queensland Blue Card format');
+    assert.equal(toIsoDate('5 March 2026'), '2026-03-05');
     assert.equal(seen[0][0], '@cf/meta/llama-4-scout-17b-16e-instruct');
     assert.equal(seen[0][1].messages[1].content[1].type, 'image_url', 'Llama 4 gets the photo as an image part');
     assert.ok(seen[1][0].includes('llama-3.2'), 'then falls back');

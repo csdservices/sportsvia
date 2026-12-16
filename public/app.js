@@ -2013,11 +2013,12 @@ async function viewAdd(typeId, replacesId = null) {
       <div id="readbox"></div><input type="hidden" name="readId">
       <div class="step"><span class="sn">2</span><div><div class="st-t">Check the details</div><div class="st-s">${'Photos are read automatically to fill these in where possible.'}</div></div></div>
       <label class="field">${wwcc ? 'Card number <span class="req">required</span>' : 'Certificate number <span class="hint">optional</span>'}<input name="licenceNumber" maxlength="40" autocomplete="off" ${wwcc ? 'required' : ''} placeholder="${wwcc ? 'e.g. 1234567/1' : ''}"></label>
-      <div class="${showExpiry ? 'two' : ''}">
+      ${wwcc ? `<label class="field">Expiry date <span class="req">required</span><input type="date" name="expiryDate"></label>
+        <label class="field" id="provdate" hidden>Date of the approval email <span class="req">required</span><input type="date" name="issueDate" max="${me.today}"></label>` : `<div class="${showExpiry ? 'two' : ''}">
         <label class="field">Date obtained <span class="req">required</span><input type="date" name="issueDate" required max="${me.today}"></label>
         ${showExpiry ? `<label class="field">Expiry date <span class="hint" id="exphint">${autoYears ? 'fills in automatically' : 'if printed on it'}</span><input type="date" name="expiryDate"></label>` : ''}
-      </div>
-      ${autoYears ? `<p class="small muted" id="expnote" style="margin:-4px 0 6px" hidden></p>` : ''}
+      </div>`}
+      ${autoYears && !wwcc ? `<p class="small muted" id="expnote" style="margin:-4px 0 6px" hidden></p>` : ''}
       ${t.expiryType === 'annual_update' ? `<label class="field">Date of most recent annual update<input type="date" name="lastUpdateDate" max="${me.today}"></label>` : ''}
       ${t.expiryType === 'membership_annual' ? `<label class="field">${esc(t.needsMembership)} membership expires <span class="req">required</span><input type="date" name="membershipExpiry" required></label>` : ''}
       ${providerField}
@@ -2055,7 +2056,8 @@ async function viewAdd(typeId, replacesId = null) {
     const items = [
       [chosen.length >= 1, chosen.length ? `${chosen.length} file${chosen.length === 1 ? '' : 's'} attached` : 'Attach a photo or file'],
       ...(wwcc ? [[!!f.licenceNumber.value.trim(), 'Card number']] : []),
-      [!!f.issueDate.value, 'Date obtained'],
+      // A Working with Children card: only the expiry matters (or, waiting for the card, the approval email's date)
+      ...(wwcc ? [document.getElementById('prov')?.checked ? [!!f.issueDate.value, 'Date of the approval email'] : [!!f.expiryDate.value, 'Expiry date']] : [[!!f.issueDate.value, 'Date obtained']]),
       ...(t.approvedProviders ? [[!!f.provider.value, 'Provider']] : []),
       ...(t.expiryType === 'membership_annual' ? [[!!f.membershipExpiry.value, 'Membership expiry']] : []),
     ];
@@ -2065,9 +2067,10 @@ async function viewAdd(typeId, replacesId = null) {
     return ok;
   };
   f.addEventListener('input', check); f.addEventListener('change', check);
+  document.getElementById('prov')?.addEventListener('change', (e) => { const pd = document.getElementById('provdate'); if (pd) pd.hidden = !e.target.checked; check(); });
   // Expiry fills in from the date obtained (e.g. CPR: 1 year), unless they've typed their own
   let expTouched = false;
-  if (autoYears && f.expiryDate) {
+  if (autoYears && f.expiryDate && !wwcc) {
     f.expiryDate.addEventListener('input', () => { expTouched = true; });
     f.issueDate.addEventListener('change', () => {
       const v = f.issueDate.value; if (!v || expTouched) return;

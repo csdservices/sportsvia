@@ -4,6 +4,75 @@
 // camera and the Crop tool stay available as backups.
 
 // ---- finding the document in a photo (pure, so it can be tested)
+// Tries the document's straight edges first (works for cards held in a hand, coloured cards,
+// white paper on white), then a brightness split. aspect: the frame's width/height, to sanity-check.
+export function findDocument(gray, w, h, aspect = null) {
+  const ok = (b) => b && b.w >= w * 0.35 && b.h >= h * 0.35 && (!aspect || Math.abs(Math.log((b.w / b.h) / aspect)) < Math.log(1.4));
+  const e = findDocEdges(gray, w, h);
+  if (ok(e)) return e;
+  const t = findDocBox(gray, w, h);
+  return ok(t) ? t : null;
+}
+// The outermost strong straight edge on each side: long horizontal edges for the top and bottom,
+// long vertical edges for the sides. Inside edges (a photo on a card, a coloured band) are weaker
+// or further in, so they're skipped.
+export function findDocEdges(gray, w, h) {
+  if (w < 20 || h < 20) return null;
+  const g = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; s += gray[yy * w + xx]; n++; }
+    g[y * w + x] = s / n;
+  }
+  // Edge maps: H = part of a horizontal line, V = part of a vertical line
+  const H = new Uint8Array(w * h), V = new Uint8Array(w * h), T = 40;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    const gx = (g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1]) - (g[i - w - 1] + 2 * g[i - 1] + g[i + w - 1]);
+    const gy = (g[i + w - 1] + 2 * g[i + w] + g[i + w + 1]) - (g[i - w - 1] + 2 * g[i - w] + g[i - w + 1]);
+    const ax = Math.abs(gx), ay = Math.abs(gy);
+    if (ay > ax && ay > T) H[i] = 1;
+    if (ax > ay && ax > T) V[i] = 1;
+  }
+  // How much of row y (columns a..b) is edge, allowing a pixel of tilt
+  const rowCov = (y, a, b) => { let n = 0; for (let x = a; x <= b; x++) n += (H[y * w + x] || (y > 0 && H[(y - 1) * w + x]) || (y < h - 1 && H[(y + 1) * w + x])) ? 1 : 0; return n / Math.max(1, b - a + 1); };
+  const colCov = (x, a, b) => { let n = 0; for (let y = a; y <= b; y++) n += (V[y * w + x] || (x > 0 && V[y * w + x - 1]) || (x < w - 1 && V[y * w + x + 1])) ? 1 : 0; return n / Math.max(1, b - a + 1); };
+  // A document's edge runs along the document and stops at its corners; a sleeve or table edge keeps going
+  const keepsGoing = (cov, p, lo, hi, len) => {
+    const inside = cov(p, lo, hi);
+    const outside = (lo > 3 ? cov(p, 0, lo - 3) * (lo - 2) : 0) + (hi < len - 4 ? cov(p, hi + 3, len - 1) * (len - 3 - hi) : 0);
+    const outLen = (lo > 3 ? lo - 2 : 0) + (hi < len - 4 ? len - 3 - hi : 0);
+    return outLen > len * 0.08 && outside / outLen > Math.max(0.3, inside * 0.6);
+  };
+  // Walk in from one end; the first local peak that's at least half the best on that side
+  const pickSide = (from, to, val) => {
+    const step = from < to ? 1 : -1, vals = [];
+    for (let i = from; i !== to; i += step) vals.push([i, val(i)]);
+    const best = Math.max(0, ...vals.map((v) => v[1]));
+    const thr = Math.max(0.18, best * 0.5);
+    for (let k = 0; k < vals.length; k++) {
+      if (vals[k][1] < thr) continue;
+      let j = k; while (j + 1 < vals.length && vals[j + 1][1] >= vals[j][1]) j++;
+      return vals[j][0];
+    }
+    return null;
+  };
+  // First guess from whole rows and columns
+  const midY = Math.floor(h / 2), midX = Math.floor(w / 2);
+  let top = pickSide(0, midY, (y) => rowCov(y, 0, w - 1)), bottom = pickSide(h - 1, midY, (y) => rowCov(y, 0, w - 1));
+  let left = pickSide(0, midX, (x) => colCov(x, 0, h - 1)), right = pickSide(w - 1, midX, (x) => colCov(x, 0, h - 1));
+  if ([top, bottom, left, right].some((v) => v === null)) return null;
+  // Then drop any edge that runs past the corners, and look further in (measured between the other edges)
+  for (let pass = 0; pass < 3; pass++) {
+    let changed = false;
+    if (keepsGoing(colCov, left, top, bottom, h)) { const v = pickSide(left + 3, midX, (x) => colCov(x, top, bottom)); if (v !== null) { left = v; changed = true; } }
+    if (keepsGoing(colCov, right, top, bottom, h)) { const v = pickSide(right - 3, midX, (x) => colCov(x, top, bottom)); if (v !== null) { right = v; changed = true; } }
+    if (keepsGoing(rowCov, top, left, right, w)) { const v = pickSide(top + 3, midY, (y) => rowCov(y, left, right)); if (v !== null) { top = v; changed = true; } }
+    if (keepsGoing(rowCov, bottom, left, right, w)) { const v = pickSide(bottom - 3, midY, (y) => rowCov(y, left, right)); if (v !== null) { bottom = v; changed = true; } }
+    if (!changed) break;
+  }
+  return { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
+}
 // gray: Uint8Array of w*h brightness values. Returns {x, y, w, h} in those pixels, or null.
 export function findDocBox(gray, w, h) {
   const n = w * h;
@@ -146,7 +215,7 @@ export function openDocCamera({ title = 'Photo of your certificate', onFallback 
         const c = small.getContext('2d', { willReadFrequently: true }); c.drawImage(full, sx, sy, sw, sh, 0, 0, small.width, small.height);
         const px = c.getImageData(0, 0, small.width, small.height).data, gray = new Uint8Array(small.width * small.height);
         for (let i = 0; i < gray.length; i++) gray[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
-        const b = findDocBox(gray, small.width, small.height);
+        const b = findDocument(gray, small.width, small.height, SHAPES.find((x) => x[0] === shape)[2]);
         if (b) box = { x: sx + b.x / s, y: sy + b.y / s, w: b.w / s, h: b.h / s };
       } catch { box = null; }
       if (!box) box = { x: fx, y: fy, w: fw, h: fh }; // couldn't find it: use the frame

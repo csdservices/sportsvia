@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.76.1 — 2026-12-16
+- **Working with Children cards (e.g. QLD Blue Card)**: only the **expiry date** is asked (required); the date obtained isn't. Waiting for the card with an approval email: the approval email's date instead.
+- **Automatic crop finds the document by its straight edges** (works for a card held in a hand, coloured cards, white paper on white), skipping edges that run past the document's corners (a sleeve, a table edge); the brightness check is the second try, the frame the last.
+- Reader understands dates like **20-Aug-2029** and 5 March 2026.
+- Camera review screen: **Retake** is readable (white on a clear outline). **Take a photo** button matches Choose a photo and Attach a file.
+
 ## 0.76.0 — 2026-12-16
 - **Document camera** in the passport: **Take a photo** now opens a full-screen camera with a frame to line the document up in (Certificate, Landscape or Card shapes, remembered; light button where the phone has one). The photo is **cropped to the document automatically** with a small margin (found inside the frame; if it can't be found, the frame is used). Review it, then Use photo, Retake, or Use the whole photo instead. Backups stay: **Phone camera** (the phone's own camera app), Choose a photo, Attach a file, and the Crop button.
 

@@ -1,7 +1,7 @@
 // Finding a document in a photo, for the document camera's automatic crop
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findDocBox } from '../public/doccam.js';
+import { findDocBox, findDocument } from '../public/doccam.js';
 
 function photo(w, h, bg, doc, box, text = true) {
   const g = new Uint8Array(w * h).fill(bg);
@@ -28,4 +28,15 @@ test('gives up on a photo with no document (so the frame is used)', () => {
   assert.equal(findDocBox(new Uint8Array(200 * 200).fill(128), 200, 200), null);
   // A document filling the whole photo is the background, not something to crop to
   assert.equal(findDocBox(photo(200, 200, 60, 235, { x: 0, y: 0, w: 200, h: 200 }), 200, 200), null);
+});
+
+test('finds a coloured card held in a hand on a bright background, by its edges', () => {
+  const w = 320, h = 208, g = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = x < 12 ? 120 : 215 + ((x * 7 + y * 3) % 9); // sleeve, then bright skin/background
+  const fill = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) g[y * w + x] = v; };
+  fill(20, 26, 295, 194, 150);   // blue card
+  fill(20, 26, 295, 56, 236);    // its white title band (close to the background)
+  fill(34, 70, 108, 186, 200);   // the photo on the card
+  const b = findDocument(g, w, h, 1.586);
+  assert.ok(b && near(b.x, 20, 3) && near(b.y, 26, 3) && near(b.x + b.w, 295, 3) && near(b.y + b.h, 194, 3), JSON.stringify(b));
 });
