@@ -3,6 +3,7 @@
 import { qrSVG } from './qr.js';
 import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
+import { openDocCamera } from './doccam.js';
 import { mountForm, answersHtml } from './forms.js';
 
 const app = document.getElementById('app');
@@ -2003,7 +2004,8 @@ async function viewAdd(typeId, replacesId = null) {
     <form class="glass card addform" id="f" novalidate>
       <div class="step"><span class="sn">1</span><div><div class="st-t">Attach your ${esc(wwcc ? 'card' : 'certificate')}</div><div class="st-s">${esc(t.evidence)}${docsNeeded > 1 ? ` (${docsNeeded} files)` : ''}</div></div></div>
       <div class="pick3">
-        <label class="pickbtn">${icon('camera', 24)}<span>Take a photo</span><input type="file" accept="image/*" capture="environment" data-pick></label>
+        <button type="button" class="pickbtn" id="doccam">${icon('camera', 24)}<span>Take a photo</span></button>
+        <input type="file" accept="image/*" capture="environment" data-pick id="nativecam" hidden>
         <label class="pickbtn">${icon('image', 24)}<span>Choose a photo</span><input type="file" accept="image/*" multiple data-pick></label>
         <label class="pickbtn">${icon('doc', 24)}<span>Attach a file</span><input type="file" accept="application/pdf,image/*" multiple data-pick></label>
       </div>
@@ -2124,15 +2126,24 @@ async function viewAdd(typeId, replacesId = null) {
         ${flags ? `<ul>${flags}</ul><p class="small">If that looks wrong, check you’ve chosen the right photo. You can still submit, and SportsVIA will look at it.</p>` : ''}</div>`;
     } catch { readStarted = false; box.innerHTML = '<div class="readnote"><p class="small">We couldn’t read this file just now. Please type the details in.</p></div>'; }
   };
-  for (const input of f.querySelectorAll('[data-pick]')) input.onchange = () => {
+  const addFiles = (files) => {
     const before = chosen.length;
-    chosen = [...chosen, ...input.files].slice(0, 3);
+    chosen = [...chosen, ...files].slice(0, 3);
     // Read the newest photo or PDF (a PDF certificate works too, if it has real text)
-    const toRead = [...input.files].find((x) => /^image\//.test(x.type) || x.type === 'application/pdf' || /\.pdf$/i.test(x.name || ''));
+    const toRead = files.find((x) => /^image\//.test(x.type) || x.type === 'application/pdf' || /\.pdf$/i.test(x.name || ''));
     if (toRead && !readStarted) readPhoto(toRead);
-    if (before + input.files.length > 3) toast('Up to 3 files per qualification', 'warn');
-    input.value = '';
+    if (before + files.length > 3) toast('Up to 3 files per qualification', 'warn');
     drawFiles();
+  };
+  for (const input of f.querySelectorAll('[data-pick]')) input.onchange = () => { addFiles([...input.files]); input.value = ''; };
+  // The document camera (cropped to the document); the phone's own camera is the backup
+  const nativeCam = document.getElementById('nativecam');
+  document.getElementById('doccam').onclick = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) return nativeCam.click();
+    let fellBack = false;
+    const file = await openDocCamera({ title: wwcc ? 'Photo of your card' : 'Photo of your certificate', onFallback: () => { fellBack = true; nativeCam.click(); } });
+    if (file) addFiles([file]);
+    else if (fellBack) toast('If the camera didn’t open, use Choose a photo', 'warn');
   };
   check();
   f.onsubmit = async (ev) => {

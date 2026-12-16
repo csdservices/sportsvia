@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.76.0 — 2026-12-16
+- **Document camera** in the passport: **Take a photo** now opens a full-screen camera with a frame to line the document up in (Certificate, Landscape or Card shapes, remembered; light button where the phone has one). The photo is **cropped to the document automatically** with a small margin (found inside the frame; if it can't be found, the frame is used). Review it, then Use photo, Retake, or Use the whole photo instead. Backups stay: **Phone camera** (the phone's own camera app), Choose a photo, Attach a file, and the Crop button.
+
 ## 0.75.0 — 2026-12-16
 - **Automatic reading fixed and improved**: certificate and card photos are now read with **Llama 4 Scout** (much better at reading text), falling back to Llama 3.2 Vision. **PDF certificates are read too** (when they contain real text). Dates written day/month/year are understood. If nothing could be read, the passport now **says so** and lets a clearer photo be tried, instead of doing nothing; same if reading fails or today's reads are used up.
 - Control Centre › System: **Automatic reading** panel: whether it's connected, files read in the last 7 days, and the latest errors (failures are now recorded).
