@@ -38,7 +38,9 @@ async function signIn(email, given, family, { notice = true } = {}) {
 const jpg = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], 'card.jpg', { type: 'image/jpeg' });
 async function submit(cookie, fields) {
   const fd = new FormData();
-  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  // QLD Blue Cards say Paid (P) or Volunteer (V); tests mean the right one unless they say otherwise
+  if (/^wwcc_(paid|volunteer)$/.test(fields.qualTypeId) && !('cardType' in fields)) fields = { ...fields, cardType: fields.qualTypeId === 'wwcc_paid' ? 'paid' : 'volunteer' };
+  for (const [k, v] of Object.entries(fields)) if (v !== null) fd.append(k, v);
   fd.append('files', jpg());
   return call('/api/records', { cookie, method: 'POST', form: fd });
 }
@@ -891,6 +893,8 @@ test('the reader uses Llama 4 first, falls back to Llama 3.2, reads Australian d
     const { toIsoDate } = await import('../src/reader.js');
     assert.equal(toIsoDate('20-Aug-2029'), '2029-08-20', 'the Queensland Blue Card format');
     assert.equal(toIsoDate('5 March 2026'), '2026-03-05');
+    const { parseReply } = await import('../src/reader.js');
+    assert.equal(parseReply('{"card_type":"Volunteer","readable":true}').cardType, 'volunteer');
     assert.equal(seen[0][0], '@cf/meta/llama-4-scout-17b-16e-instruct');
     assert.equal(seen[0][1].messages[1].content[1].type, 'image_url', 'Llama 4 gets the photo as an image part');
     assert.ok(seen[1][0].includes('llama-3.2'), 'then falls back');
@@ -1239,7 +1243,7 @@ test('a role’s place decides which state’s Working with Children Check it ne
 });
 
 // ---------------------------------------------------------------- adding and updating a qualification
-test('date obtained is always required, and a WWCC needs its card number', async () => {
+test('date obtained is required (a WWCC needs its expiry instead), a WWCC needs its card number, and a V card can’t count for paid work', async () => {
   const p = await signIn('rules@example.com', 'Rhea', 'Rules');
   const noDate = await submit(p, { qualTypeId: 'cpr', expiryDate: '2027-06-01' });
   assert.equal(noDate.status, 400);
@@ -1248,6 +1252,19 @@ test('date obtained is always required, and a WWCC needs its card number', async
   assert.equal(noNumber.status, 400);
   assert.match((await noNumber.json()).error, /card number/);
   assert.equal((await submit(p, { qualTypeId: 'wwcc_paid', issueDate: '2025-01-10', licenceNumber: '7654321/1' })).status, 201);
+  // A Blue Card: the expiry alone is enough
+  assert.equal((await submit(p, { qualTypeId: 'wwcc_volunteer', expiryDate: '2029-08-20', licenceNumber: '1678458/3' })).status, 201);
+  const neither = await submit(p, { qualTypeId: 'wwcc_volunteer', licenceNumber: '1111111/1' });
+  assert.match((await neither.json()).error, /expiry date/);
+  // Paid or Volunteer must be chosen, and a V card isn't accepted for paid work
+  assert.match((await (await submit(p, { qualTypeId: 'wwcc_paid', expiryDate: '2029-08-20', licenceNumber: '2222222/1', cardType: null })).json()).error, /Paid \(P\) or Volunteer \(V\)/);
+  const v = await submit(p, { qualTypeId: 'wwcc_paid', expiryDate: '2029-08-20', licenceNumber: '2222222/1', cardType: 'volunteer' });
+  assert.equal(v.status, 400);
+  assert.match((await v.json()).error, /can’t be accepted for paid work/);
+  // A paid card is fine for volunteer work
+  const pv = await submit(p, { qualTypeId: 'wwcc_volunteer', expiryDate: '2029-09-01', licenceNumber: '3333333/1', cardType: 'paid' });
+  assert.equal(pv.status, 201);
+  assert.equal(env.DB._raw.prepare('SELECT card_type FROM qualification_records WHERE id = ?').get((await pv.json()).id).card_type, 'paid');
 });
 
 test('a new certificate updates the old one, which is kept as history', async () => {

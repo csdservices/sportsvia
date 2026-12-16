@@ -1104,3 +1104,5 @@ body.doccam-open { overflow: hidden; }
 .dc-review .btn.ghost { background: rgba(255,255,255,.14); color: #fff; border: 1.5px solid rgba(255,255,255,.55); box-shadow: none; }
 .dc-review .btn.ghost:active { background: rgba(255,255,255,.24); }
 .dc-whole { color: #fff; opacity: .85; }
+.notice.warn { border-color: rgba(255,140,90,.6); background: rgba(255,140,90,.1); margin-top: 8px; }
+.notice.warn a { color: inherit; font-weight: 700; text-decoration: underline; }

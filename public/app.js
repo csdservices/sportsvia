@@ -1927,7 +1927,7 @@ async function viewRecord(id) {
     </ul></section>`}
     <section class="glass card"><h2>Details</h2><ul class="list">
       ${[['Qualification', r.name + (r.unitCode ? ` (${r.unitCode})` : '')], ['Card / certificate number', r.licenceNumber], ['Provider', r.provider],
-        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
+        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], ['Card type', r.cardType ? (r.cardType === 'paid' ? 'Paid (P)' : 'Volunteer (V)') : ''], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
         .filter(([, v]) => v).map(([k, v]) => `<li class="row"><div class="grow"><div class="meta">${esc(k)}</div><div class="title">${esc(v)}</div></div></li>`).join('')}
     </ul></section>
     ${r.source === 'organisation' ? '' : `<section class="glass card"><h2>Evidence</h2>
@@ -2013,6 +2013,8 @@ async function viewAdd(typeId, replacesId = null) {
       <div id="readbox"></div><input type="hidden" name="readId">
       <div class="step"><span class="sn">2</span><div><div class="st-t">Check the details</div><div class="st-s">${'Photos are read automatically to fill these in where possible.'}</div></div></div>
       <label class="field">${wwcc ? 'Card number <span class="req">required</span>' : 'Certificate number <span class="hint">optional</span>'}<input name="licenceNumber" maxlength="40" autocomplete="off" ${wwcc ? 'required' : ''} placeholder="${wwcc ? 'e.g. 1234567/1' : ''}"></label>
+      ${t.wwccState === 'QLD' ? `<label class="field">Card type <span class="req">required</span><select name="cardType" required><option value="">Choose…</option><option value="paid">Paid: P on the card</option><option value="volunteer">Volunteer: V on the card</option></select></label>
+        <div class="notice warn" id="vcard" hidden><strong>A Volunteer (V) card can’t be accepted for paid work.</strong> You need a Paid (P) Blue Card for this. <a href="#/add?type=wwcc_volunteer">Add it as a Volunteer Blue Card instead</a>.</div>` : ''}
       ${wwcc ? `<label class="field">Expiry date <span class="req">required</span><input type="date" name="expiryDate"></label>
         <label class="field" id="provdate" hidden>Date of the approval email <span class="req">required</span><input type="date" name="issueDate" max="${me.today}"></label>` : `<div class="${showExpiry ? 'two' : ''}">
         <label class="field">Date obtained <span class="req">required</span><input type="date" name="issueDate" required max="${me.today}"></label>
@@ -2057,11 +2059,14 @@ async function viewAdd(typeId, replacesId = null) {
       [chosen.length >= 1, chosen.length ? `${chosen.length} file${chosen.length === 1 ? '' : 's'} attached` : 'Attach a photo or file'],
       ...(wwcc ? [[!!f.licenceNumber.value.trim(), 'Card number']] : []),
       // A Working with Children card: only the expiry matters (or, waiting for the card, the approval email's date)
+      ...(t.wwccState === 'QLD' ? [[!!f.cardType.value, 'Card type (P or V)']] : []),
+      ...(t.id === 'wwcc_paid' && f.cardType?.value === 'volunteer' ? [[false, 'A Paid (P) card']] : []),
       ...(wwcc ? [document.getElementById('prov')?.checked ? [!!f.issueDate.value, 'Date of the approval email'] : [!!f.expiryDate.value, 'Expiry date']] : [[!!f.issueDate.value, 'Date obtained']]),
       ...(t.approvedProviders ? [[!!f.provider.value, 'Provider']] : []),
       ...(t.expiryType === 'membership_annual' ? [[!!f.membershipExpiry.value, 'Membership expiry']] : []),
     ];
     const ok = items.every(([done]) => done);
+    const vc = document.getElementById('vcard'); if (vc) vc.hidden = !(t.id === 'wwcc_paid' && f.cardType?.value === 'volunteer');
     document.getElementById('chk').innerHTML = ok ? '' : items.map(([done, label]) => `<li class="${done ? 'done' : ''}">${icon(done ? 'check' : 'dots', 14, 3)} ${esc(label)}</li>`).join('');
     document.getElementById('go').disabled = !ok;
     return ok;
@@ -2110,6 +2115,7 @@ async function viewAdd(typeId, replacesId = null) {
         el.addEventListener('input', () => el.closest('.field')?.classList.remove('autofilled'), { once: true });
       };
       if (r.fields) {
+        if (t.wwccState === 'QLD') put('cardType', r.fields.cardType);
         put('licenceNumber', r.fields.number); put('issueDate', r.fields.issued); put('expiryDate', r.fields.expires); put('provider', r.fields.provider);
         f.elements.readId.value = r.readId || '';
         // A printed expiry wins; otherwise work it out from the date obtained

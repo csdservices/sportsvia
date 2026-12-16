@@ -9,12 +9,13 @@ export const READS_PER_DAY = 25;
 
 const PROMPT = `You are reading a photo of an Australian sport, first aid or working-with-children qualification (a certificate, licence or card).
 Reply with JSON only, no other text, using exactly these keys:
-{"holder_name": string|null, "qualification": string|null, "number": string|null, "issued": "YYYY-MM-DD"|null, "expires": "YYYY-MM-DD"|null, "provider": string|null, "readable": true|false}
+{"holder_name": string|null, "qualification": string|null, "number": string|null, "issued": "YYYY-MM-DD"|null, "expires": "YYYY-MM-DD"|null, "provider": string|null, "card_type": "paid"|"volunteer"|null, "readable": true|false}
 - holder_name: the person the qualification belongs to
 - qualification: the qualification or card title as printed
 - number: the card, licence, certificate or statement number
 - issued / expires: dates as YYYY-MM-DD (Australian dates are day/month/year)
 - provider: the organisation that issued it
+- card_type: for a Queensland Blue Card (Working with Children card), the large letter printed on it: P = "paid", V = "volunteer"; null if there is no such letter
 - readable: false if the photo is too blurry or isn't a qualification
 Use null for anything you can't see. Never guess.`;
 
@@ -55,7 +56,7 @@ export function parseReply(text) {
     return {
       holderName: clean(j.holder_name, 100), qualification: clean(j.qualification), number: clean(j.number, 60),
       issued: toIsoDate(j.issued), expires: toIsoDate(j.expires),
-      provider: clean(j.provider), readable: j.readable !== false,
+      provider: clean(j.provider), cardType: ['paid', 'volunteer'].includes(String(j.card_type || '').toLowerCase()) ? String(j.card_type).toLowerCase() : null, readable: j.readable !== false,
     };
   } catch { return null; }
 }
@@ -127,5 +128,6 @@ export function compareWithEntered(read, entered) {
   if (read.number && entered.licenceNumber && norm(read.number) !== norm(entered.licenceNumber)) diffs.push(`Number entered (${entered.licenceNumber}) differs from the card (${read.number})`);
   if (read.expires && entered.expiryDate && read.expires !== entered.expiryDate) diffs.push(`Expiry entered (${entered.expiryDate}) differs from the card (${read.expires})`);
   if (read.issued && entered.issueDate && read.issued !== entered.issueDate) diffs.push(`Issue date entered (${entered.issueDate}) differs from the card (${read.issued})`);
+  if (read.cardType && entered.cardType && read.cardType !== entered.cardType) diffs.push(`Card type entered (${entered.cardType}) differs from the card (${read.cardType})`);
   return diffs;
 }

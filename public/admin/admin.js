@@ -408,6 +408,7 @@ function reviewHtml(r) {
     ['Name', esc(name), a.holderName, cmp(name, a.holderName)],
     ['Qualification', esc(r.qual_name), a.qualification, a.qualification ? '' : ''],
     ['Number', r.licence_number ? esc(r.licence_number) : '<span class="muted">—</span>', a.number, cmp(r.licence_number, a.number)],
+    ...(r.card_type || a.cardType ? [['Card type', r.card_type ? (r.card_type === 'paid' ? 'Paid (P)' : 'Volunteer (V)') : '<span class="muted">—</span>', a.cardType ? (a.cardType === 'paid' ? 'Paid (P)' : 'Volunteer (V)') : '', a.cardType ? (a.cardType === r.card_type ? 'ok' : 'bad') : '']] : []),
     ['Provider', r.provider ? esc(r.provider) : '<span class="muted">—</span>', a.provider, r.approvedProviders && r.provider && !r.approvedProviders.includes(r.provider) ? 'bad' : cmp(r.provider, a.provider)],
     ['Date obtained', `<input type="date" name="issue_date" value="${esc(r.issue_date || '')}">`, a.issued ? dmy(a.issued) : '', a.issued ? (a.issued === r.issue_date ? 'ok' : 'bad') : ''],
     ['Expiry', `<input type="date" name="expiry_date" value="${esc(r.expiry_date || '')}">`, a.expires ? dmy(a.expires) : '', a.expires ? (a.expires === r.expiry_date ? 'ok' : 'bad') : ''],

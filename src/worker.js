@@ -387,6 +387,7 @@ async function api(request, env, url) {
       return json({ available: true, fields: null, flags: [{ code: 'unreadable', text: 'We couldn’t read this file' }] });
     }
     const flags = flagsFor(fields, { person, today: todayBrisbane() });
+    if (qualTypeId === 'wwcc_paid' && fields.cardType === 'volunteer') flags.push({ code: 'card_type', text: 'This looks like a Volunteer (V) card. A paid role needs a Paid (P) card.' });
     const id = newId();
     await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', id, person.id, qualTypeId, JSON.stringify({ fields, flags, model: got.model }));
     return json({ available: true, readId: id, fields, flags });
@@ -975,6 +976,10 @@ async function createRecord(request, env, person) {
   const note = get('note');
   // Working with Children Checks: the card number is how it's checked, so it's required
   if (type.wwcc_state && !licence) throw new HttpError(400, 'Please enter your card number');
+  // QLD Blue Cards say P (paid) or V (volunteer). A volunteer card can't count for paid work.
+  const cardType = ['paid', 'volunteer'].includes(get('cardType')) ? get('cardType') : null;
+  if (type.wwcc_state === 'QLD' && !cardType) throw new HttpError(400, 'Please choose whether your card is Paid (P) or Volunteer (V)');
+  if (type.id === 'wwcc_paid' && cardType === 'volunteer') throw new HttpError(400, 'A Volunteer (V) Blue Card can’t be accepted for paid work. You need a Paid (P) Blue Card. You can add this one as a Volunteer Blue Card instead.');
   // Updating an earlier certificate of the same qualification
   let replacesId = null;
   if (get('replaces')) {
@@ -989,7 +994,7 @@ async function createRecord(request, env, person) {
     const r = await first(db, "SELECT result FROM ai_reads WHERE id = ? AND person_id = ? AND created_at >= datetime('now', '-1 day')", readId, person.id);
     if (r) {
       const res = parseJSON(r.result, {});
-      autoRead = JSON.stringify({ ...res, differences: compareWithEntered(res.fields || {}, { licenceNumber: licence, issueDate: fields.issue_date, expiryDate: fields.expiry_date }) });
+      autoRead = JSON.stringify({ ...res, differences: compareWithEntered(res.fields || {}, { licenceNumber: licence, issueDate: fields.issue_date, expiryDate: fields.expiry_date, cardType }) });
     }
   }
   // Licence and card numbers are stored encrypted (the same number always encrypts the same way, so this check still works)
@@ -998,10 +1003,10 @@ async function createRecord(request, env, person) {
   const twin = await first(db, `SELECT id FROM qualification_records WHERE person_id = ? AND qual_type_id = ? AND status NOT IN ('rejected','withdrawn')
     AND issue_date IS ? AND expiry_date IS ? AND licence_number IS ?`, person.id, type.id, fields.issue_date ?? null, fields.expiry_date ?? null, encLicence);
   if (twin) throw new HttpError(409, 'You’ve already added this certificate. Open it from My qualifications to see where it’s up to.');
-  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?)`,
+  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id, card_type)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?)`,
     id, person.id, type.id, encLicence, (get('provider') || '').slice(0, 120) || null,
-    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead, replacesId);
+    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead, replacesId, cardType);
   for (const f of files) {
     const docId = newId();
     const safe = f.name.replace(/[^\w.\- ]+/g, '_').slice(-80) || 'evidence';
@@ -2403,7 +2408,7 @@ async function orgApi(request, env, person, orgId, p) {
         const item = {
           recordId: r.id, membershipId: mem.membership_id, person: { name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id },
           qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, unitCode: qt?.unit_code, evidence: qt?.evidence,
-          provider: r.provider, licenceNumber: r.licence_number, issueDate: r.issue_date, expiryDate: r.expiry_date,
+          provider: r.provider, licenceNumber: r.licence_number, cardType: r.card_type || null, issueDate: r.issue_date, expiryDate: r.expiry_date,
           lastUpdateDate: r.last_update_date, membershipExpiry: r.membership_expiry,
           sportsviaStatus: r.status, state: stateOf[r.id]?.state || null, expires: stateOf[r.id]?.expires || null,
           neededBy, submittedAt: r.created_at, documentCount: r.document_count,

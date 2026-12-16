@@ -4,7 +4,8 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
-## 0.76.1 — 2026-12-16
+## 0.77.0 — 2026-12-16
+- **QLD Blue Card: Paid (P) or Volunteer (V)** is recorded with every card (new **Card type**, required on QLD cards; read automatically from the big P or V). A **Volunteer (V) card can't be accepted for paid work**: the form says so and points to adding it as a Volunteer Blue Card; the server refuses it too. A Paid card is fine for volunteer work. Card type shows on the record and in the verifier's check, with the read value; a mismatch is flagged. Migration 0052.
 - **Working with Children cards (e.g. QLD Blue Card)**: only the **expiry date** is asked (required); the date obtained isn't. Waiting for the card with an approval email: the approval email's date instead.
 - **Automatic crop finds the document by its straight edges** (works for a card held in a hand, coloured cards, white paper on white), skipping edges that run past the document's corners (a sleeve, a table edge); the brightness check is the second try, the frame the last.
 - Reader understands dates like **20-Aug-2029** and 5 March 2026.
