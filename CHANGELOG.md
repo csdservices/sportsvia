@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.77.2 — 2026-12-17
+- **Digital ID opens and closes smoothly**: the home screen behind it is no longer rebuilt each time; the background blur is fixed and faded in (animating a blur is slow on phones); the card no longer blurs a second time while it grows; quicker (open 0.46 s, close 0.28 s).
+
 ## 0.77.1 — 2026-12-17
 - **Working with Children cards don't ask for a training provider.** The issuer is recorded automatically as that state's government (QLD Blue Card: Queensland Government).
 

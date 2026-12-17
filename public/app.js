@@ -193,6 +193,13 @@ let lastHash = location.hash, morphEl = null, skipScreenIn = false;
 document.addEventListener('click', (e) => { const a = e.target.closest('a[href^="#/qual/"]'); morphEl = a ? (a.closest('li') || a) : null; }, true);
 window.addEventListener('hashchange', () => {
   for (const x of document.querySelectorAll('.sheet-backdrop')) x.remove(); // a sheet never outlives the screen it was opened on
+  // Opening or closing the Digital ID over the home screen: just the card moves; the screen behind isn't rebuilt
+  const isHome = (h) => ['', '#', '#/'].includes(h.split('?')[0]);
+  if (app.dataset.home === '1' && ((isHome(lastHash) && location.hash === '#/id') || (lastHash === '#/id' && isHome(location.hash)))) {
+    lastHash = location.hash;
+    if (location.hash === '#/id') openIdCard(); else closeIdCard();
+    return;
+  }
   const from = tabOf(lastHash), to = tabOf(location.hash);
   lastHash = location.hash;
   let kind = from >= 0 && to >= 0 && from !== to ? (to > from ? 'next' : 'prev') : /^#\/qual\//.test(location.hash) && morphEl?.isConnected ? 'morph' : null;
@@ -288,6 +295,7 @@ function invitationSheet(inv) {
 
 async function render() {
   clearInterval(idTimer);
+  delete app.dataset.home;
   const [path, query] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(query || '');
   const parts = path.split('/').filter(Boolean);
@@ -968,6 +976,7 @@ function attentionRow(q) {
 }
 
 function viewHome() {
+  app.dataset.home = '1';
   const s = me, o = overallInfo(s);
   const active = allRoles(s);
   const ok = active.filter((r) => r.status !== 'not_cleared'), notOk = active.filter((r) => r.status === 'not_cleared');
@@ -1781,7 +1790,7 @@ function closeIdCard() {
   document.body.classList.remove('idcard-open');
   const done = () => back.remove();
   back.addEventListener('transitionend', (e) => { if (e.target === back) done(); });
-  setTimeout(done, 600);
+  setTimeout(done, 400);
 }
 let idUrl = null, idCodeCache = null;
 // The code is drawn as an image (black on white) so a phone's forced dark mode can't recolour it;

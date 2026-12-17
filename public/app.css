@@ -938,11 +938,12 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .idsheet-back {
   position: fixed; inset: 0; z-index: 80;
   background: radial-gradient(120% 80% at 50% 0%, rgba(10, 24, 16, .28), rgba(2, 6, 4, .62));
-  -webkit-backdrop-filter: blur(0px) saturate(100%); backdrop-filter: blur(0px) saturate(100%);
-  opacity: 0; transition: opacity .38s ease, backdrop-filter .45s ease, -webkit-backdrop-filter .45s ease;
+  /* a fixed blur, faded in with opacity: animating the blur itself is slow on phones */
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  opacity: 0; transition: opacity .3s ease; will-change: opacity;
   overscroll-behavior: contain;
 }
-.idsheet-back.in { opacity: 1; -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); }
+.idsheet-back.in { opacity: 1; }
 .idsheet-back.out { opacity: 0; pointer-events: none; }
 .idcard {
   --ox: 85vw; --oy: 40px;
@@ -952,20 +953,21 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
   border-radius: 34px; isolation: isolate;
   background:
     linear-gradient(155deg, rgba(255,255,255,.20) 0%, rgba(255,255,255,.07) 38%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.12) 100%),
-    rgba(18, 34, 25, .42);
-  -webkit-backdrop-filter: blur(30px) saturate(190%) brightness(1.05); backdrop-filter: blur(30px) saturate(190%) brightness(1.05);
+    rgba(18, 34, 25, .62);
+  /* no blur of its own: what's behind is already blurred, and a second blur while it grows is what made it lag */
   border: 1px solid rgba(255,255,255,.26);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(255,255,255,.10), inset 0 0 0 1px rgba(255,255,255,.04),
     0 2px 6px rgba(0,0,0,.18), 0 30px 80px rgba(0,0,0,.5);
   /* starts small, at the ID button */
   transform-origin: calc(var(--ox) - 50vw + 50%) calc(var(--oy) - env(safe-area-inset-top, 0px) - 22px);
-  transform: translateX(-50%) scale(.12); opacity: 0; filter: blur(6px);
-  transition: transform .62s cubic-bezier(.18, .9, .22, 1.04), opacity .3s ease, filter .45s ease;
+  transform: translateX(-50%) scale(.12); opacity: 0;
+  transition: transform .46s cubic-bezier(.18, .9, .22, 1.02), opacity .22s ease;
+  will-change: transform, opacity;
 }
 .idcard::-webkit-scrollbar { display: none; }
-.idsheet-back.in .idcard { transform: translateX(-50%) scale(1); opacity: 1; filter: none; }
-.idsheet-back.out .idcard { transform: translateX(-50%) scale(.14); opacity: 0; filter: blur(4px);
-  transition: transform .42s cubic-bezier(.4, 0, .7, .2), opacity .3s ease .08s, filter .3s ease; }
+.idsheet-back.in .idcard { transform: translateX(-50%) scale(1); opacity: 1; }
+.idsheet-back.out .idcard { transform: translateX(-50%) scale(.14); opacity: 0;
+  transition: transform .28s cubic-bezier(.4, 0, .8, .3), opacity .2s ease .06s; }
 /* the specular sheen: a soft light that sweeps once as it opens */
 .idcard::before {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
@@ -977,7 +979,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 /* a curved highlight along the top edge, like light on glass */
 .idcard::after {
   content: ''; position: absolute; left: 0; right: 0; top: 0; height: 45%; border-radius: inherit; pointer-events: none; z-index: 2;
-  background: radial-gradient(120% 70% at 50% 0%, rgba(255,255,255,.12), rgba(255,255,255,0) 70%); mix-blend-mode: screen;
+  background: radial-gradient(120% 70% at 50% 0%, rgba(255,255,255,.12), rgba(255,255,255,0) 70%);
 }
 .idcard-body { position: relative; z-index: 1; }
 .idcard .pass { background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 0; }
@@ -992,14 +994,14 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .idcard .qr { box-shadow: 0 8px 24px rgba(0,0,0,.3); }
 /* the content arrives just after the card */
 .idcard-body > * { opacity: 0; transform: translateY(8px); transition: opacity .35s ease, transform .45s cubic-bezier(.2,.8,.2,1); }
-.idsheet-back.in .idcard-body > * { opacity: 1; transform: none; transition-delay: .18s; }
+.idsheet-back.in .idcard-body > * { opacity: 1; transform: none; transition-delay: .12s; }
 body.idcard-open { overflow: hidden; }
 /* The passport's top bar no longer shows through the Digital ID as an off-centre strip */
 body.idcard-open .topbar { opacity: 0; transition: opacity .25s ease; }
 /* light mode: frosted white glass */
 [data-theme="light"] .idsheet-back { background: radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.25), rgba(200,214,204,.55)); }
 [data-theme="light"] .idcard {
-  background: linear-gradient(155deg, rgba(255,255,255,.85), rgba(255,255,255,.55) 45%, rgba(255,255,255,.7)), rgba(255,255,255,.35);
+  background: linear-gradient(155deg, rgba(255,255,255,.9), rgba(255,255,255,.7) 45%, rgba(255,255,255,.82)), rgba(255,255,255,.5);
   border-color: rgba(255,255,255,.9);
   box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(16,32,23,.06), 0 2px 6px rgba(16,32,23,.08), 0 30px 70px rgba(16,32,23,.22);
 }
