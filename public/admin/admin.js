@@ -35,7 +35,7 @@ const ICON = {
   receipt: '<path d="M5 3h14v18l-2.5-1.6L14 21l-2-1.6-2 1.6-2.5-1.6L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>', key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3M16.5 6.5l3 3M14 9l2.5 2.5"/>',
   check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>', card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5 5h14l3 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>', users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
-  mega: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a3 3 0 0 1 0 6M19 6a7 7 0 0 1 0 12"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  mega: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a3 3 0 0 1 0 6M19 6a7 7 0 0 1 0 12"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   report: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
@@ -85,7 +85,8 @@ function confirmBox(title, text, okLabel, danger) {
 }
 
 // Standard replies for a reviewer's note. Tap one to add it; tap again to take it out.
-const REVIEW_REPLIES = [
+// Saved reasons for not accepting (SportsVIA can edit them in the queue's Settings)
+let REVIEW_REPLIES = [
   'No file is attached. Please upload a photo or PDF of your certificate.',
   'The photo is blurry or hard to read. Please upload a clearer photo.',
   'Part of the certificate is cut off. Please upload a photo showing the whole certificate.',
@@ -207,14 +208,14 @@ const NAV_GROUPS = [
   ['Overview', [['today', 'Today', 'home'], ['business', 'Business', 'chart']]],
   ['Customers', [['orgs', 'Customers', 'building'], ['pipeline', 'Pipeline', 'flow'], ['invoices', 'Invoices', 'receipt'], ['licences', 'Licence keys', 'key']]],
   ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['quals', 'Qualifications', 'list'], ['requests', 'Qualification requests', 'inbox']]],
-  ['People and messages', [['support', 'Support requests', 'inbox'], ['people', 'People', 'users'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
+  ['People and messages', [['support', 'Support requests', 'inbox'], ['people', 'People', 'users'], ['cleanup', 'Data clean-up', 'check'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
   ['Insights', [['reports', 'Reports', 'report'], ['activity', 'Activity log', 'list'], ['system', 'System', 'gear']]],
   ['Team', [['team', 'SportsVIA team', 'users']]],
 ];
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 // What each page needs from the person's SportsVIA role (no entry: any staff member)
 const PAGE_PERM = { business: 'billing', orgs: 'customers', org: 'customers', person: 'customers', pipeline: 'sales', invoices: 'billing', licences: 'billing', queue: 'check', notices: 'check', requests: 'check', quals: 'check', qual: 'check',
-  people: 'customers', support: 'support', announce: 'sales', enquiries: 'sales', reports: 'system', activity: 'customers', system: 'system', team: 'team', search: 'customers' };
+  people: 'customers', cleanup: 'customers', support: 'support', announce: 'sales', enquiries: 'sales', reports: 'system', activity: 'customers', system: 'system', team: 'team', search: 'customers' };
 const can = (perm) => !perm || (me?.person?.adminPerms || []).includes(perm);
 const canPage = (id) => can(PAGE_PERM[id]);
 const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([id]) => canPage(id))]).filter(([, items]) => items.length);
@@ -317,6 +318,7 @@ async function render() {
   try {
     // Counts for the menu, then the page
     [data.queue, data.notices, data.requests] = can('check') ? await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests')]) : [[], [], []];
+    if (can('check') && !data.qset) { data.qset = await api('/admin/queue/settings').catch(() => null); if (data.qset?.replies?.length) REVIEW_REPLIES = data.qset.replies; }
     shell('', navPage);
     if (me.person.twoStepProblem) main().insertAdjacentHTML('afterbegin', `<details class="cc-alert"><summary><span class="cc-alert-dot"></span><span class="grow"><b>Admin sign-in isn’t protected by a code yet</b><span class="cc-sub">Tap to see how to fix it</span></span><span class="cc-go">›</span></summary>
       <p>The ID_SECRET setting in Cloudflare is missing or shorter than 20 characters, so two-step sign-in can’t start. In Cloudflare go to Workers → sportsvia → Settings → Variables and secrets, add <b>ID_SECRET</b> as a <b>Secret</b> with a long random value, then sign in again to set up your authenticator.</p></details>`);
@@ -327,6 +329,7 @@ async function render() {
     if (page === 'org') return drawOrg(params.get('id'));
     if (page === 'notices') return drawNotices();
     if (page === 'requests') return drawRequests();
+    if (page === 'cleanup') return drawCleanup();
     if (page === 'quals') return drawQuals();
     if (page === 'qual') return drawQual(params.get('id'), params.get('req'));
     if (page === 'orgs') return drawCustomers(params);
@@ -365,7 +368,25 @@ function queueShortcuts() {
 const isBlueCard = (r) => r.wwcc_state === 'QLD';
 const differs = (r) => (r.autoRead?.flags?.length || 0) + (r.autoRead?.differences?.length || 0) > 0;
 const isUrgent = (r) => (r.urgentFor || []).length > 0;
-const FILTERS = [['all', 'All', () => true], ['urgent', 'Needed to work', isUrgent], ['bluecard', 'Blue Cards', isBlueCard], ['updates', 'Updates', (r) => !!r.replaces_id], ['flagged', 'Read differs', differs], ['old', 'Over 2 days', (r) => Date.now() - when(r.created_at) > 2 * 864e5]];
+// Ready to approve: the automated read matches everything they entered, nothing was flagged,
+// and it isn't a Blue Card (those need the official checker). Can be switched off in the queue's Settings.
+const nrm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const same = (a, b) => !!a && !!b && (nrm(a) === nrm(b) || nrm(a).includes(nrm(b)) || nrm(b).includes(nrm(a)));
+function isReady(r) {
+  if (!data.qset?.quickApprove) return false;
+  const a = r.autoRead?.fields;
+  if (!a || a.readable === false || !r.documents?.length || isBlueCard(r)) return false;
+  if ((r.autoRead.flags || []).length || (r.autoRead.differences || []).length) return false;
+  if (!same(`${r.given_name} ${r.family_name}`, a.holderName)) return false;
+  if (a.number && r.licence_number && !same(a.number, r.licence_number)) return false;
+  if (a.issued && r.issue_date && a.issued !== r.issue_date) return false;
+  if (a.expires && r.expiry_date && a.expires !== r.expiry_date) return false;
+  if (!(a.issued && r.issue_date) && !(a.expires && r.expiry_date)) return false; // at least one date confirmed by the read
+  if (r.approvedProviders && !(r.provider && r.approvedProviders.includes(r.provider))) return false;
+  if (r.expiry_date && r.expiry_date < new Date(Date.now() + 36e6).toISOString().slice(0, 10)) return false;
+  return true;
+}
+const FILTERS = [['all', 'All', () => true], ['ready', 'Ready to approve', isReady], ['urgent', 'Needed to work', isUrgent], ['bluecard', 'Blue Cards', isBlueCard], ['updates', 'Updates', (r) => !!r.replaces_id], ['flagged', 'Read differs', differs], ['old', 'Over 2 days', (r) => Date.now() - when(r.created_at) > 2 * 864e5]];
 
 function drawQueue(openId) {
   // Someone needs it to start work: those first, then oldest first
@@ -377,7 +398,8 @@ function drawQueue(openId) {
   main().innerHTML = `
     <div class="page-head"><h1>Verification queue</h1>
       <span class="muted small">${q.length ? `${q.length} waiting · oldest ${ago(q.reduce((a, r) => (r.created_at < a ? r.created_at : a), oldest.created_at))}` : 'Nothing waiting'}</span>
-      <span class="grow"></span><button type="button" class="btn ghost sm keys-btn" id="qkeys"><kbd>?</kbd> Shortcuts</button><button type="button" class="btn ghost sm" id="qfocus">${qfocus ? 'Show list' : 'Focus'} <kbd>F</kbd></button></div>
+      <span class="grow"></span><button type="button" class="btn ghost sm keys-btn" id="qkeys"><kbd>?</kbd> Shortcuts</button><button type="button" class="btn ghost sm" id="qfocus">${qfocus ? 'Show list' : 'Focus'} <kbd>F</kbd></button><button type="button" class="btn ghost sm" id="qset">${svg('gear', 14, 2.2)} Settings</button></div>
+    ${q.filter(isReady).length ? `<div class="glass qready"><span class="qready-ic">${svg('ok', 18, 3)}</span><div class="grow"><b>${q.filter(isReady).length} ready to approve</b><div class="small muted">The automated read matches everything they entered, with nothing flagged.</div></div><button type="button" class="btn" id="qreadybtn">Review and approve</button></div>` : ''}
     ${q.length ? `<div class="qfilters" role="tablist">${FILTERS.map(([id, label, fn]) => { const n = q.filter(fn).length; return `<button class="qf ${qfilter === id ? 'on' : ''}" data-f="${id}" ${!n && id !== 'all' ? 'disabled' : ''}>${label} <span>${n}</span></button>`; }).join('')}</div>` : ''}
     <div class="qsplit ${current ? 'has-open' : ''} ${qfocus && current ? 'focus' : ''}">
       <div class="qlist glass">${list.map((r) => `<button class="qitem ${r.id === current ? 'on' : ''}" data-r="${esc(r.id)}">
@@ -390,6 +412,8 @@ function drawQueue(openId) {
   for (const b of main().querySelectorAll('[data-f]')) b.onclick = () => { qfilter = b.dataset.f; drawQueue(); };
   document.getElementById('qfocus').onclick = () => { qfocus = !qfocus; try { localStorage.setItem('cc-qfocus', qfocus ? '1' : ''); } catch {} drawQueue(current); };
   document.getElementById('qkeys').onclick = queueShortcuts;
+  document.getElementById('qset').onclick = queueSettingsSheet;
+  document.getElementById('qreadybtn')?.addEventListener('click', () => readySheet(q.filter(isReady)));
   for (const b of main().querySelectorAll('[data-r]')) b.onclick = () => openRecord(b.dataset.r);
   if (current) bindReview(q.find((r) => r.id === current));
 }
@@ -1013,7 +1037,33 @@ async function drawPipeline() {
   const paying = list.filter((c) => c.stage === 'paying').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 12);
   const card = (c, extra = '') => `<a class="pl-card" href="#/org?id=${encodeURIComponent(c.id)}"><b>${esc(c.name)}</b><span class="meta">${c.members} members · ${extra}</span>${healthBar(c.health)}${c.flags.length ? `<div class="flags">${flagPills(c.flags)}</div>` : ''}</a>`;
   const daysLeft = (c) => Math.max(0, Math.ceil((Date.parse(c.trialEndsAt) - Date.now()) / 864e5));
+  // Follow up: unfinished sign-ups and trials about to end (or ended with no plan), with what we know and a call/email/note
+  const follow = [
+    ...leads.filter((l) => l.signup && ['new', 'contacted'].includes(l.stage || 'new')).map((l) => ({ kind: 'lead', id: l.id, sort: '0' + l.createdAt, l })),
+    ...list.filter((c) => (c.stage === 'trial' && daysLeft(c) <= 7) || c.stage === 'trial_ended').map((c) => ({ kind: 'org', id: c.id, sort: c.stage === 'trial_ended' ? '2' : '1' + c.trialEndsAt, c })),
+  ].sort((a, b) => a.sort.localeCompare(b.sort));
+  const tel = (n) => String(n || '').replace(/[^0-9+]/g, '');
+  const contactBtns = (phone, email, subject) => `${phone ? `<a class="btn sm" href="tel:${esc(tel(phone))}">${svg('phone', 14, 2.2)} ${esc(phone)}</a>` : ''}${email ? `<a class="btn ghost sm" href="mailto:${esc(email)}?subject=${encodeURIComponent(subject)}">${svg('mail', 14, 2.2)} Email</a>` : ''}`;
+  const followCard = (x) => {
+    if (x.kind === 'lead') { const l = x.l;
+      return `<li class="fu" data-fu="lead" data-id="${esc(l.id)}"><div class="fu-top"><div class="grow"><b>${esc(l.organisation || 'No organisation name yet')}</b>
+          <div class="meta">${esc(l.name)} · ${esc(l.email)} · started ${ago(l.createdAt)}</div></div>${pill(l.stage === 'contacted' ? 'info' : 'warn', l.stage === 'contacted' ? 'Contacted' : 'Didn’t finish sign-up')}</div>
+        ${l.notes ? `<div class="fu-note">${esc(l.notes)}</div>` : ''}
+        <div class="fu-act">${contactBtns(l.phone, l.email, 'Your SportsVIA free trial')}</div>
+        <div class="fu-add"><input placeholder="Add a note, e.g. Called, call back Friday" maxlength="500" aria-label="Note"><button type="button" class="btn ghost sm" data-save>Save</button>${l.stage !== 'contacted' ? '<button type="button" class="btn ghost sm" data-contacted>Mark contacted</button>' : ''}</div></li>`; }
+    const c = x.c, d = c.stage === 'trial' ? daysLeft(c) : null;
+    return `<li class="fu" data-fu="org" data-id="${esc(c.id)}"><div class="fu-top"><div class="grow"><a href="#/org?id=${encodeURIComponent(c.id)}"><b>${esc(c.name)}</b></a>
+        <div class="meta">${esc([c.industry, c.teamSize ? `${c.teamSize} staff and volunteers` : '', c.state, `${c.members} member${c.members === 1 ? '' : 's'} added`].filter(Boolean).join(' · '))}</div>
+        ${c.owners ? `<div class="meta">Owner: ${esc(c.owners)}</div>` : ''}</div>${pill(d === null ? 'bad' : d <= 3 ? 'bad' : 'warn', d === null ? 'Trial ended, no plan' : `${d} day${d === 1 ? '' : 's'} left`)}</div>
+      ${healthBar(c.health)}
+      <div class="fu-note" data-last hidden></div>
+      <div class="fu-act">${contactBtns(c.contactPhone, c.contactEmail, `${c.name} and SportsVIA`)}</div>
+      <div class="fu-add"><input placeholder="Add a note, e.g. Left a voicemail" maxlength="500" aria-label="Note"><button type="button" class="btn ghost sm" data-save>Save</button></div></li>`;
+  };
   main().innerHTML += `<div class="cc-head"><div class="cc-kicker">From first contact to paying customer</div><h1>Pipeline</h1></div>
+    <h2 class="sect">Follow up ${follow.length ? `<span class="badge-n">${follow.length}</span>` : ''}</h2>
+    <section class="glass panel" style="margin-bottom:16px">${follow.length ? `<ul class="fulist">${follow.map(followCard).join('')}</ul>`
+      : '<p class="small muted">Nobody to follow up right now. People who stop part-way through signing up, and trials ending in the next 7 days, show here.</p>'}</section>
     <div class="pipeline">
       <section class="pl-col"><h2>Leads <span>${open.length}</span></h2>${open.map((l) => `<div class="pl-card lead"><b>${esc(l.organisation || l.name)}</b><span class="meta">${esc(l.name)} · <a href="mailto:${esc(l.email)}">${esc(l.email)}</a>${l.people ? ` · ${esc(l.people)} people` : ''}</span>
         ${l.message ? `<p class="small">${esc(l.message.slice(0, 160))}${l.message.length > 160 ? '…' : ''}</p>` : ''}<select data-lead="${esc(l.id)}" aria-label="Stage">${LEAD.map(([v, t]) => `<option value="${v}" ${(l.stage || 'new') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`).join('') || '<p class="small muted">No open leads. Website enquiries land here.</p>'}</section>
@@ -1024,6 +1074,25 @@ async function drawPipeline() {
     <h2 class="sect">Staff who brought in customers</h2>
     <section class="glass panel">${refs.length ? `<ul class="cc-rows">${refs.map((r, i) => `<li><a class="cc-row" href="#/person?id=${encodeURIComponent(r.id)}"><span class="cc-num ${r.paying ? 't-ok' : 't-warn'}">${i + 1}</span><span class="grow"><span class="cc-lab">${esc(r.name)}</span><span class="cc-sub">${esc(r.names || '')}</span></span><span class="small"><b>${r.organisations}</b> brought in · <b>${r.paying}</b> paying</span></a></li>`).join('')}</ul>`
       : '<p class="small muted">When passport holders share SportsVIA and their workplace starts a trial, they show here.</p>'}</section>`;
+  // Follow up: save notes, mark contacted, show each trial's latest note
+  for (const li of main().querySelectorAll('.fu')) {
+    const input = li.querySelector('input'), isLead = li.dataset.fu === 'lead', id = li.dataset.id;
+    const lead = isLead ? leads.find((l) => l.id === id) : null;
+    const save = async (stage) => {
+      const text = input.value.trim();
+      if (!text && !stage) return input.focus();
+      const stamp = new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'Australia/Brisbane' });
+      try {
+        if (isLead) await api(`/admin/enquiries/${id}/stage`, { method: 'POST', body: JSON.stringify({ stage: stage || lead.stage || 'new', notes: text ? [lead.notes, `${stamp}: ${text}`].filter(Boolean).join('\n') : undefined }) });
+        else await api('/admin/notes', { method: 'POST', body: JSON.stringify({ orgId: id, kind: 'note', body: `Follow-up: ${text}` }) });
+        flash('Saved'); render();
+      } catch (e) { flash(e.message, 'bad'); }
+    };
+    li.querySelector('[data-save]').onclick = () => save();
+    input.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+    li.querySelector('[data-contacted]')?.addEventListener('click', () => save('contacted'));
+    if (!isLead) api(`/admin/organisations/${encodeURIComponent(id)}/notes`).then((ns) => { const n = (ns || []).find((x) => x.kind === 'note'); const box = li.querySelector('[data-last]'); if (n && box) { box.hidden = false; box.textContent = `${dmy(n.created_at)}: ${n.body}`; } }).catch(() => {});
+  }
   main().querySelectorAll('[data-lead]').forEach((s) => s.onchange = async () => {
     try { await api(`/admin/enquiries/${s.dataset.lead}/stage`, { method: 'POST', body: JSON.stringify({ stage: s.value }) }); flash('Lead updated'); } catch (e) { flash(e.message, 'bad'); }
   });
@@ -1371,7 +1440,7 @@ async function drawPerson(id) {
     </tbody></table></section>
     ${d.access.length ? `<h2 class="sect">Organisation portal access</h2><section class="glass panel"><ul class="alist">${d.access.map((a) => `<li class="arow"><div class="grow"><div class="title">${esc(a.orgName)}</div><div class="meta">${esc({ owner: 'Owner', admin: 'Admin', approver: 'Approver' }[a.role] || a.role)}${a.unitId ? ' · part of the organisation' : ''}</div></div></li>`).join('')}</ul></section>` : ''}
     <div class="cols" style="margin-top:6px">
-      <div><h2 class="sect">Emails</h2><section class="glass panel"><ul class="alist">${d.emails.map((e) => `<li class="arow"><div class="grow"><div class="title">${esc(e.subject)}</div><div class="meta">${esc(dmy(e.created_at))}</div></div>${pill({ sent: 'ok', not_sent: 'none', failed: 'bad' }[e.status], { sent: 'Sent', not_sent: 'Not sent yet', failed: 'Failed' }[e.status])}</li>`).join('') || '<li class="muted small">None.</li>'}</ul></section></div>
+      <div><h2 class="sect">Emails</h2><section class="glass panel">${emailHistory(d.emails)}</section></div>
       <div><h2 class="sect">Activity</h2><section class="glass panel">${activityList(d.activity)}</section></div>
     </div>`;
   for (const b of main().querySelectorAll('[data-doc]')) b.onclick = (e) => {
@@ -1656,4 +1725,89 @@ async function drawQual(id, reqId) {
     try { await api(`/admin/qual-types/${encodeURIComponent(t.id)}/${t.active ? 'retire' : 'restore'}`, { method: 'POST', body: '{}' }); qList = null; flash(t.active ? 'Retired' : 'Brought back'); location.hash = '#/quals'; }
     catch (x) { document.getElementById('qout').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
   });
+}
+
+
+// ------------------------------------------------------------ Ready to approve, and the queue's settings
+function readySheet(list) {
+  const el = sheet(`<h2>Ready to approve</h2><p class="small muted">The automated read matches what each person entered. Glance at each, untick any you want to look at properly, then approve the rest.</p>
+    <ul class="qrlist">${list.map((r) => { const a = r.autoRead.fields, d = r.documents[0], img = d && d.content_type.startsWith('image/') && !/hei[cf]/.test(d.content_type);
+      return `<li><label class="qrrow"><input type="checkbox" checked data-id="${esc(r.id)}">
+        ${img ? `<img src="/api/documents/${d.id}" alt="" loading="lazy">` : `<span class="qrdoc">${svg('doc', 22)}</span>`}
+        <span class="grow"><b>${esc(r.given_name)} ${esc(r.family_name)}</b><span class="meta">${esc(r.qual_name)}</span>
+        <span class="meta">${esc([a.number ? `No. ${a.number}` : '', r.issue_date ? `obtained ${dmy(r.issue_date)}` : '', r.expiry_date ? `expires ${dmy(r.expiry_date)}` : '', r.provider || ''].filter(Boolean).join(' · '))}</span></span></label>
+        <button type="button" class="btn ghost sm" data-open="${esc(r.id)}">Open</button></li>`; }).join('')}</ul>
+    <button type="button" class="btn block" id="qrgo" style="margin-top:12px">Approve ${list.length}</button><div class="out"></div>`);
+  const go = el.querySelector('#qrgo');
+  const count = () => { const n = el.querySelectorAll('[data-id]:checked').length; go.textContent = n ? `Approve ${n}` : 'Tick at least one'; go.disabled = !n; };
+  el.querySelectorAll('[data-id]').forEach((c) => { c.onchange = count; });
+  el.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { closeSheet(); openRecord(b.dataset.open); }; });
+  go.onclick = async () => {
+    const ids = [...el.querySelectorAll('[data-id]:checked')].map((c) => c.dataset.id);
+    go.disabled = true; let done = 0;
+    for (const id of ids) {
+      try { await api(`/admin/records/${id}/review`, { method: 'POST', body: JSON.stringify({ decision: 'verified', quick: true }) }); done++; go.textContent = `Approving… ${done} of ${ids.length}`; }
+      catch (e) { el.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+    }
+    closeSheet(); flash(`${done} approved`);
+    data.queue = await api('/admin/queue'); drawQueue();
+  };
+}
+function queueSettingsSheet() {
+  const st = data.qset || { quickApprove: true, replies: REVIEW_REPLIES };
+  const el = sheet(`<h2>Queue settings</h2>
+    <label class="qtoggle"><input type="checkbox" id="qsquick" ${st.quickApprove ? 'checked' : ''}><span class="grow"><b>Ready to approve</b><span class="small muted">Group uploads where the automated read matches everything they entered, so they can be approved together. Blue Cards are never included (they need the official checker).</span></span></label>
+    <label class="qtoggle" style="margin-top:14px"><input type="checkbox" id="qsdaily" ${st.dailySummary !== false ? 'checked' : ''}><span class="grow"><b>Daily summary email</b><span class="small muted">Each morning at 7am Brisbane time, the SportsVIA team gets what’s waiting, trials ending this week, new leads and anything that failed. <button type="button" class="link" id="qssend">Send one now</button></span></span></label>
+    <label class="field" style="margin-top:16px">Saved reasons for “Not accepted” <span class="small muted" style="font-weight:500">one per line · the first 6 have number keys</span>
+      <textarea id="qsrep" rows="10" maxlength="6000">${esc((st.replies || []).join('\n'))}</textarea></label>
+    <div class="row-btns" style="justify-content:flex-start;margin-top:10px"><button type="button" class="btn" id="qssave">Save</button><button type="button" class="btn ghost" id="qsdef">Use the standard reasons</button></div><div class="out"></div>`);
+  const save = async (replies) => {
+    try {
+      data.qset = await api('/admin/queue/settings', { method: 'POST', body: JSON.stringify({ quickApprove: el.querySelector('#qsquick').checked, dailySummary: el.querySelector('#qsdaily').checked, replies }) });
+      REVIEW_REPLIES = data.qset.replies; closeSheet(); flash('Saved'); drawQueue(current);
+    } catch (e) { el.querySelector('.out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+  el.querySelector('#qssave').onclick = () => save(el.querySelector('#qsrep').value.split('\n').map((x) => x.trim()).filter(Boolean));
+  el.querySelector('#qsdef').onclick = () => save([]);
+  el.querySelector('#qssend').onclick = async (e) => { e.preventDefault(); try { await api('/admin/queue/summary', { method: 'POST', body: '{}' }); flash('Summary sent to the SportsVIA team'); } catch (x) { flash(x.message, 'bad'); } };
+}
+
+// Every email SportsVIA sent someone (sign-in links included), newest first, with why any failed
+const EMAIL_KIND = { signin: 'Sign-in link', expiry: 'Expiry reminder', manual: 'Reminder from their organisation', org_digest: 'Organisation summary', invite: 'Invitation', contractor: 'Contractor', review: 'Review' };
+function emailHistory(list) {
+  if (!list.length) return '<p class="muted small">No emails yet.</p>';
+  const failed = list.filter((e) => e.status === 'failed').length;
+  const row = (e) => `<li class="arow"><div class="grow"><div class="title">${esc(e.subject)}</div>
+    <div class="meta">${esc([EMAIL_KIND[e.kind] || e.kind, new Date(e.created_at.replace(' ', 'T') + 'Z').toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })].join(' · '))}</div>
+    ${e.error ? `<div class="meta ${e.status === 'failed' ? 'bad-text' : ''}">${esc(e.error)}</div>` : ''}</div>${pill({ sent: 'ok', not_sent: 'none', failed: 'bad' }[e.status] || 'none', { sent: 'Sent', not_sent: 'Not sent', failed: 'Failed' }[e.status] || e.status)}</li>`;
+  return `${failed ? `<p class="small bad-text" style="margin:0 0 8px">${failed} failed to send.</p>` : ''}<ul class="alist">${list.slice(0, 8).map(row).join('')}</ul>
+    ${list.length > 8 ? `<details class="qused"><summary>Show all ${list.length}</summary><ul class="alist">${list.slice(8).map(row).join('')}</ul></details>` : ''}`;
+}
+
+// ------------------------------------------------------------ Data clean-up: duplicate accounts and name mismatches
+async function drawCleanup() {
+  const d = await api('/admin/people/cleanup');
+  main().innerHTML += `<div class="page-head"><div><h1>Data clean-up</h1><div class="muted small">Accounts that look like the same person, and certificates whose name doesn’t match the profile.</div></div></div>
+    <h2 class="sect">Possible duplicate accounts ${d.duplicates.length ? `<span class="badge-n">${d.duplicates.length}</span>` : ''}</h2>
+    <section class="glass panel">${d.duplicates.length ? `<p class="small muted" style="margin:0 0 6px">Same name and date of birth. Choose the account to keep: the other’s qualifications, organisations and history move to it, and its email will sign in to the kept account.</p>
+      ${d.duplicates.map((g, gi) => `<div class="dup" data-g="${gi}">${g.map((x, i) => `<label class="duprow"><input type="radio" name="keep${gi}" value="${esc(x.id)}" ${i === 0 ? 'checked' : ''}>
+        <span class="grow"><b>${esc(x.name)}</b> <span class="meta">${esc(x.publicId || '')}</span><span class="meta">${esc(x.email)} · joined ${esc(dmy(x.createdAt))} · ${x.records} qualification${x.records === 1 ? '' : 's'}${x.orgs ? ` · ${esc(x.orgs)}` : ''}</span></span>
+        <a class="btn ghost sm" href="#/person?id=${encodeURIComponent(x.id)}">Open</a></label>`).join('')}
+        <button type="button" class="btn sm" data-merge="${gi}" style="margin-top:8px">Keep the ticked account and merge</button></div>`).join('')}`
+      : '<p class="small muted">No likely duplicates.</p>'}</section>
+    <h2 class="sect">Name doesn’t match the certificate ${d.mismatches.length ? `<span class="badge-n">${d.mismatches.length}</span>` : ''}</h2>
+    <section class="glass panel">${d.mismatches.length ? `<ul class="alist">${d.mismatches.map((x) => `<li class="arow"><div class="grow"><div class="title">${esc(x.name)} <span class="muted">· certificate says</span> “${esc(x.read)}”</div>
+        <div class="meta">${esc(x.qualification)} · ${esc(x.status === 'submitted' ? 'waiting to be checked' : x.status)} · ${esc(dmy(x.at))}</div></div>
+        ${x.status === 'submitted' ? `<a class="btn sm" href="#/queue?r=${encodeURIComponent(x.recordId)}">Review</a>` : ''}<a class="btn ghost sm" href="#/person?id=${encodeURIComponent(x.personId)}">Person</a></li>`).join('')}</ul>`
+      : '<p class="small muted">Every automatically read name matches its profile.</p>'}</section>`;
+  for (const b of main().querySelectorAll('[data-merge]')) b.onclick = async () => {
+    const g = d.duplicates[Number(b.dataset.merge)], keepId = main().querySelector(`[name=keep${b.dataset.merge}]:checked`).value;
+    const keep = g.find((x) => x.id === keepId);
+    for (const gone of g.filter((x) => x.id !== keepId)) {
+      if (!(await confirmBox(`Merge ${gone.email} into ${keep.email}?`, `${gone.email}’s qualifications, organisations and history move to ${keep.email}. That account closes, and signing in with ${gone.email} opens the kept account. This can’t be undone.`, 'Merge', true))) return;
+      try { await api('/admin/people/merge', { method: 'POST', body: JSON.stringify({ keep: keepId, remove: gone.id }) }); }
+      catch (e) { flash(e.message, 'bad'); return; }
+    }
+    flash('Merged'); render();
+  };
 }

@@ -18,8 +18,8 @@ async function signupLead(db, person, orgName) {
   const fresh = await first(db, 'SELECT phone FROM people WHERE id = ?', person.id);
   const msg = `Started a free trial sign-up but hasn’t finished yet.${fresh?.phone ? ` Mobile ${fresh.phone}.` : ''}`;
   const open = await first(db, "SELECT id FROM enquiries WHERE lower(email) = lower(?) AND message LIKE 'Started a free trial sign-up%' AND stage = 'new'", person.email);
-  if (open) await run(db, 'UPDATE enquiries SET name = ?, organisation = ?, message = ? WHERE id = ?', who, orgName, msg, open.id);
-  else await run(db, 'INSERT INTO enquiries (id, name, email, organisation, message) VALUES (?, ?, ?, ?, ?)', crypto.randomUUID(), who, person.email, orgName, msg);
+  if (open) await run(db, 'UPDATE enquiries SET name = ?, organisation = ?, message = ?, phone = ? WHERE id = ?', who, orgName, msg, fresh?.phone || null, open.id);
+  else await run(db, 'INSERT INTO enquiries (id, name, email, organisation, message, phone) VALUES (?, ?, ?, ?, ?, ?)', crypto.randomUUID(), who, person.email, orgName, msg, fresh?.phone || null);
 }
 async function checkNewName(db, name) {
   if (name.length < 2) throw new HttpError(400, 'Please enter your organisation’s name');

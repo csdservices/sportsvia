@@ -687,3 +687,34 @@ button.chip.on, .chip.on, html body #org .chip.on { background: #c8f55a; color: 
 }
 .qedit .field, .qedit .ql { text-align: left; align-items: stretch; justify-content: flex-start; }
 .qedit .panel h2, .qfrow { text-align: left; }
+
+/* Ready to approve */
+.qready { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 22px; margin: 0 0 14px; flex-wrap: wrap; }
+.qready-ic { width: 38px; height: 38px; border-radius: 19px; display: grid; place-items: center; background: #c8f55a; color: #0b1a10; flex: none; }
+.qrlist { list-style: none; margin: 10px 0 0; padding: 0; max-height: 58vh; overflow: auto; }
+.qrlist li { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid rgba(var(--tint), .08); }
+.qrrow { display: flex; gap: 12px; align-items: center; flex: 1; min-width: 0; cursor: pointer; }
+.qrrow input { width: 20px; height: 20px; flex: none; }
+.qrrow img, .qrdoc { width: 64px; height: 48px; border-radius: 10px; object-fit: cover; background: #fff; flex: none; display: grid; place-items: center; }
+.qrrow .grow { display: flex; flex-direction: column; min-width: 0; }
+.qtoggle { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.qtoggle input { width: 22px; height: 22px; flex: none; margin-top: 2px; }
+.qtoggle .grow { display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 700px) { .qready .btn { width: 100%; } }
+
+/* Pipeline: Follow up */
+.fulist { list-style: none; margin: 0; padding: 0; }
+.fu { padding: 14px 0; border-top: 1px solid rgba(var(--tint), .08); display: grid; gap: 8px; }
+.fu:first-child { border-top: 0; padding-top: 4px; }
+.fu-top { display: flex; gap: 10px; align-items: flex-start; }
+.fu-top a { color: inherit; text-decoration: none; }
+.fu-note { font-size: 13.5px; color: var(--muted); white-space: pre-line; padding: 8px 12px; border-radius: 12px; background: rgba(var(--tint), .05); }
+.fu-act, .fu-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.fu-add input { flex: 1; min-width: 180px; font: inherit; font-size: 15px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(var(--tint), .16); background: rgba(var(--tint), .04); color: inherit; }
+
+/* Data clean-up */
+.dup { padding: 12px 0; border-top: 1px solid rgba(var(--tint), .08); }
+.dup:first-of-type { border-top: 0; }
+.duprow { display: flex; gap: 10px; align-items: center; padding: 6px 0; cursor: pointer; }
+.duprow input { width: 20px; height: 20px; flex: none; }
+.duprow .grow { display: flex; flex-direction: column; min-width: 0; }

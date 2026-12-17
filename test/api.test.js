@@ -1647,3 +1647,49 @@ test('SportsVIA sets which details a qualification asks for, and the passport an
   await call('/api/admin/qual-types/cpr', { cookie: admin, method: 'PUT', json: { name: cpr.name, category: cpr.category, unitCode: cpr.unitCode, expiryType: 'keep', evidence: cpr.evidence, evidenceDocuments: cpr.evidenceDocuments, fields: fields.defaultFields({ expiryType: cpr.expiry.type }) } });
   assert.equal((await (await call('/api/admin/qual-types', { cookie: admin })).json()).find((t) => t.id === 'cpr').customFields, false);
 });
+
+test('Control Centre: queue settings, quick approvals are marked, sign-in emails are kept, duplicates merge, daily summary', async () => {
+  const raw = env.DB._raw;
+  // Queue settings: Ready to approve on by default; saved reasons editable and resettable
+  let st = await get('/api/admin/queue/settings', admin);
+  assert.equal(st.quickApprove, true); assert.ok(st.replies.length >= 8); assert.equal(st.dailySummary, true);
+  st = await (await post('/api/admin/queue/settings', admin, { quickApprove: false, replies: ['Too blurry.', ' ', 'Wrong card.'] })).json();
+  assert.equal(st.quickApprove, false); assert.deepEqual(st.replies, ['Too blurry.', 'Wrong card.']);
+  st = await (await post('/api/admin/queue/settings', admin, { quickApprove: true, replies: [] })).json();
+  assert.equal(st.customReplies, false);
+  // An approval from the Ready to approve group is marked in the activity log
+  const a = await signIn('dupe.one@example.com', 'Dana', 'Double');
+  const rec = (await (await submit(a, { qualTypeId: 'cpr', issueDate: '2026-10-01' })).json()).id;
+  assert.equal((await post(`/api/admin/records/${rec}/review`, admin, { decision: 'verified', quick: true })).status, 200);
+  assert.match(raw.prepare("SELECT detail FROM audit_log WHERE entity_id = ? AND action = 'verified'").get(rec).detail, /readyToApprove/);
+  // Sign-in emails are in the email history
+  const one = raw.prepare("SELECT id FROM people WHERE email = 'dupe.one@example.com'").get().id;
+  assert.ok(raw.prepare("SELECT 1 FROM email_log WHERE to_email = 'dupe.one@example.com' AND kind = 'signin'").get());
+  const page = await get(`/api/admin/people/${one}`, admin);
+  assert.ok(page.emails.some((e) => e.kind === 'signin'));
+  // Two accounts for the same person (same name and date of birth)
+  const b = await signIn('dupe.two@example.com', 'Dana', 'Double');
+  const two = raw.prepare("SELECT id FROM people WHERE email = 'dupe.two@example.com'").get().id;
+  const rec2 = (await (await submit(b, { qualTypeId: 'first_aid', issueDate: '2026-09-01' })).json()).id;
+  const clean = await get('/api/admin/people/cleanup', admin);
+  assert.ok(clean.duplicates.some((g) => g.some((x) => x.id === one) && g.some((x) => x.id === two)));
+  assert.equal((await post('/api/admin/people/merge', admin, { keep: one, remove: two })).status, 200);
+  assert.equal(raw.prepare('SELECT person_id FROM qualification_records WHERE id = ?').get(rec2).person_id, one, 'qualifications move to the kept account');
+  assert.ok(raw.prepare('SELECT closed_at FROM people WHERE id = ?').get(two).closed_at);
+  // Signing in with the merged email opens the kept account
+  const r = await (await post('/api/auth/request', null, { email: 'dupe.two@example.com' })).json();
+  const u = new URL(r.devLink);
+  const cookie = (await call(u.pathname + u.search)).headers.get('set-cookie').split(';')[0];
+  assert.equal((await get('/api/me', cookie)).person.email, 'dupe.one@example.com');
+  assert.ok(!(await get('/api/admin/people/cleanup', admin)).duplicates.some((g) => g.some((x) => x.id === two)));
+  // Daily summary to the SportsVIA team: once a day, and Send one now
+  const { runStaffSummary } = await import('../src/worker.js');
+  const s1 = await runStaffSummary(env);
+  assert.ok(s1 && /to check/.test(s1.subject));
+  assert.equal(await runStaffSummary(env), null, 'only once a day');
+  assert.equal((await post('/api/admin/queue/summary', admin, {})).status, 200);
+  await post('/api/admin/queue/settings', admin, { dailySummary: false });
+  raw.prepare("DELETE FROM sv_settings WHERE key = 'staff_summary_day'").run();
+  assert.equal(await runStaffSummary(env), null, 'switched off');
+  await post('/api/admin/queue/settings', admin, { dailySummary: true });
+});

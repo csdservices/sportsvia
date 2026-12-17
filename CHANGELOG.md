@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.79.0 — 2026-12-17
+- **Ready to approve** (verification queue): uploads where the automated read matches everything entered (name, number, dates, approved provider), nothing flagged, not expired and not a Blue Card are grouped; review thumbnails, untick any, approve the rest together (marked in the activity log). New **Settings** in the queue turns it on or off.
+- **Saved reasons for "Not accepted"** are now editable in the queue's Settings (one per line; first 6 have number keys; "Use the standard reasons").
+- **Pipeline › Follow up**: unfinished sign-ups (with name, email, mobile, organisation name) and trials ending in 7 days or ended with no plan (industry, size, state, members, owner, health), each with tap-to-call, email, notes and Mark contacted. Migration 0054 (phone on enquiries).
+- **Email history** on each person: every email including **sign-in links** (now logged, without the link), up to 50, with why any failed.
+- **Data clean-up** (People and messages): likely duplicate accounts (same name and date of birth) with **merge** (everything moves to the kept account; the other closes and its email signs in to the kept one; blocked if both are in the same organisation), and certificates whose read name doesn't match the profile. Migration 0055.
+- **Daily summary email** to the SportsVIA team at 7am Brisbane: uploads waiting (and oldest), Blue Card notices, support requests, trials ending this week, new leads, overdue invoices, reading and email failures. On/off and "Send one now" in the queue's Settings.
+- Qualification editor tidy on phones and **locked until Edit is confirmed**; selected filter chips readable in light mode.
+
 ## 0.78.0 — 2026-12-17
 - **Control Centre › Checking › Qualifications**: the qualification list is now in the Control Centre (it was a page in the passport): search, show retired, add, edit, retire or bring back. Qualification requests' **Add to the list** opens it there.
 - **Details people fill in**, set per qualification: certificate or card number, card type (Paid/Volunteer), date obtained, expiry date, training provider, each **Required**, **Optional** or **Not asked** (with the default shown, and **Use the defaults**). The passport form and the server's checks follow it; a detail that isn't asked isn't kept. It won't save settings that leave SportsVIA unable to work out the expiry. Only changes from the defaults are stored, so defaults keep up if a qualification changes (e.g. becomes a WWCC). Migration 0053.

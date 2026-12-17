@@ -62,7 +62,7 @@ export default {
     env = protectEnv(env);
     // Every 15 minutes: due-by times for equipment checks. Once a day (7am Brisbane): everything else.
     if (event.cron === '*/15 * * * *') { ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runInspectionTimers(env); })()); return; }
-    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runContractorJobs(env); await runUsageJob(env); await encryptExisting(env); await runRetention(env); await runBackup(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
+    ctx.waitUntil((async () => { await ensureMigrated(env.DB); await runReminders(env); await runAccountJobs(env); await runContractorJobs(env); await runStaffSummary(env); await runUsageJob(env); await encryptExisting(env); await runRetention(env); await runBackup(env); await runInspectionJobs(env); await runDocumentReviews(env); await clearOldRateEvents(env.DB); })());
   },
 };
 
@@ -637,6 +637,59 @@ async function api(request, env, url) {
         ORDER BY ${q ? 'pe.family_name, pe.given_name' : 'pe.created_at DESC'} LIMIT 40`, ...(q ? [like, like, like] : []));
       return json(rows.map((r) => ({ id: r.id, publicId: r.public_id, email: r.email, name: `${r.given_name} ${r.family_name}`.trim(), joined: r.created_at, isAdmin: !!r.is_platform_admin, closed: !!r.closed_at, records: r.records, waiting: r.waiting, orgs: r.orgs || '' })));
     }
+    // Data clean-up: likely duplicate accounts, and certificates whose name doesn't match the profile
+    if (p === '/admin/people/cleanup' && m === 'GET') {
+      const dupes = await all(db, `SELECT lower(trim(given_name)) AS g, lower(trim(family_name)) AS f, date_of_birth AS dob, group_concat(id) AS ids FROM people
+        WHERE closed_at IS NULL AND merged_into IS NULL AND trim(given_name) != '' AND trim(family_name) != '' GROUP BY g, f, dob HAVING count(*) > 1 LIMIT 50`);
+      const ids = dupes.flatMap((d) => d.ids.split(','));
+      const people = ids.length ? await all(db, `SELECT pe.id, pe.public_id, pe.email, pe.given_name, pe.family_name, pe.created_at,
+          (SELECT count(*) FROM qualification_records r WHERE r.person_id = pe.id AND r.status != 'withdrawn') AS records,
+          (SELECT group_concat(o.name, ', ') FROM memberships ms JOIN organisations o ON o.id = ms.org_id WHERE ms.person_id = pe.id AND ms.status = 'active') AS orgs
+        FROM people pe WHERE pe.id IN (${ids.map(() => '?').join(',')})`, ...ids) : [];
+      const recs = await all(db, `SELECT r.id, r.auto_read, r.created_at, r.status, t.name AS qual, pe.id AS person_id, pe.given_name, pe.family_name FROM qualification_records r
+        JOIN people pe ON pe.id = r.person_id JOIN qualification_types t ON t.id = r.qual_type_id
+        WHERE r.auto_read IS NOT NULL AND r.status IN ('submitted','verified','provisional') ORDER BY r.created_at DESC LIMIT 800`);
+      const nrm = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+      const mismatches = recs.map((r) => ({ r, read: parseJSON(r.auto_read, {})?.fields?.holderName })).filter(({ r, read }) => {
+        if (!read) return false;
+        const a = nrm(read), b = nrm(`${r.given_name} ${r.family_name}`), fam = nrm(r.family_name), giv = nrm(r.given_name);
+        return !(a === b || a.includes(b) || b.includes(a) || (a.includes(fam) && a.includes(giv)));
+      }).slice(0, 60).map(({ r, read }) => ({ recordId: r.id, personId: r.person_id, name: `${r.given_name} ${r.family_name}`.trim(), read, qualification: r.qual, status: r.status, at: r.created_at }));
+      return json({ duplicates: dupes.map((d) => d.ids.split(',').map((id) => people.find((x) => x.id === id)).filter(Boolean).map((x) => ({ id: x.id, publicId: x.public_id, email: x.email,
+        name: `${x.given_name} ${x.family_name}`.trim(), createdAt: x.created_at, records: x.records, orgs: x.orgs || '' }))), mismatches });
+    }
+    // Merge one account into another: everything moves to the one kept; the other closes and its email signs in to the kept one
+    if (p === '/admin/people/merge' && m === 'POST') {
+      const b = await request.json().catch(() => ({}));
+      if (!b.keep || !b.remove || b.keep === b.remove) throw new HttpError(400, 'Choose the account to keep and the one to merge into it');
+      const keep = await first(db, 'SELECT * FROM people WHERE id = ? AND closed_at IS NULL', b.keep), gone = await first(db, 'SELECT * FROM people WHERE id = ? AND closed_at IS NULL', b.remove);
+      if (!keep || !gone) throw new HttpError(404, 'One of those accounts no longer exists');
+      if (gone.is_platform_admin) throw new HttpError(400, 'A SportsVIA team member’s account can’t be merged away');
+      const both = await first(db, "SELECT o.name FROM memberships a JOIN memberships b2 ON b2.org_id = a.org_id JOIN organisations o ON o.id = a.org_id WHERE a.person_id = ? AND b2.person_id = ? AND a.status != 'ended' AND b2.status != 'ended' LIMIT 1", keep.id, gone.id);
+      if (both) throw new HttpError(409, `Both accounts are linked to ${both.name}. Ask ${both.name} to end one of the links first, then merge.`);
+      const COLS = [['ai_reads', 'person_id'], ['announcements', 'created_by'], ['appointments', 'assigned_by'], ['appointments', 'person_id'], ['audit_log', 'actor_id'],
+        ['bluecard_links', 'linked_by'], ['bluecard_links', 'person_id'], ['bluecard_links', 'unlinked_by'], ['bluecard_notices', 'cleared_by'], ['bluecard_notices', 'person_id'], ['bluecard_notices', 'reported_by'],
+        ['contractor_items', 'reviewed_by'], ['contractors', 'created_by'], ['document_reads', 'person_id'], ['documents', 'cropped_by'], ['email_log', 'person_id'], ['email_log', 'sent_by'],
+        ['equipment', 'created_by'], ['equipment', 'out_of_service_by'], ['form_report_events', 'by_person'], ['form_report_seen', 'person_id'], ['form_reports', 'assigned_to'], ['form_reports', 'closed_by'],
+        ['form_reports', 'logged_by'], ['form_reports', 'person_id'], ['inspections', 'person_id'], ['inspections', 'resolved_by'], ['licence_keys', 'activated_by'], ['licence_keys', 'created_by'],
+        ['memberships', 'ended_by'], ['memberships', 'invited_by'], ['memberships', 'person_id'], ['notifications', 'person_id'], ['org_documents', 'created_by'], ['org_forms', 'created_by'],
+        ['org_notes', 'created_by'], ['org_units', 'created_by'], ['org_users', 'person_id'], ['organisations', 'referred_by'], ['organisations', 'signup_by'], ['pilot_emails', 'added_by'],
+        ['positions', 'created_by'], ['qualification_records', 'person_id'], ['qualification_records', 'reviewed_by'], ['qualification_records', 'validity_checked_by'], ['qualification_requests', 'requested_by'],
+        ['qualification_requests', 'resolved_by'], ['qualification_types', 'created_by'], ['record_approvals', 'decided_by'], ['support_messages', 'author_id'], ['support_requests', 'assigned_to'],
+        ['support_requests', 'person_id'], ['sv_invoices', 'created_by'], ['sv_team_invites', 'invited_by'], ['wwcc_exemptions', 'created_by'], ['wwcc_exemptions', 'removed_by'], ['wwcc_steps', 'done_by']];
+      // Tables that might not exist on an older database are skipped
+      const existing = new Set((await all(db, "SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name));
+      const stmts = COLS.filter(([t]) => existing.has(t)).map(([t, c]) => db.prepare(`UPDATE OR IGNORE ${t} SET ${c} = ? WHERE ${c} = ?`).bind(keep.id, gone.id));
+      // Rows that would have been doubled (e.g. both read the same document) stay with the kept account
+      for (const [t, c] of [['org_users', 'person_id'], ['document_reads', 'person_id'], ['form_report_seen', 'person_id'], ['bluecard_links', 'person_id']]) if (existing.has(t)) stmts.push(db.prepare(`DELETE FROM ${t} WHERE ${c} = ?`).bind(gone.id));
+      stmts.push(db.prepare('DELETE FROM sessions WHERE person_id = ?').bind(gone.id));
+      stmts.push(db.prepare("UPDATE people SET closed_at = datetime('now'), merged_into = ?, email = ? WHERE id = ?").bind(keep.id, `merged-${gone.id}@merged.sportsvia.invalid`, gone.id));
+      await db.batch(stmts);
+      await audit(db, person.id, 'people_merged', 'person', keep.id, { removed: gone.id, removedEmail: gone.email });
+      // The old email still finds them
+      await run(db, 'INSERT INTO sv_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', `merged_email:${String(gone.email).toLowerCase()}`, keep.id);
+      return json({ ok: true });
+    }
     if ((match = p.match(/^\/admin\/people\/([^/]+)$/)) && m === 'GET') {
       const pe = await first(db, 'SELECT * FROM people WHERE id = ?', match[1]);
       if (!pe) throw new HttpError(404, 'Not found');
@@ -650,7 +703,7 @@ async function api(request, env, url) {
         db.prepare(`SELECT ms.id, ms.status, ms.invited_at, ms.responded_at, ms.ended_at, o.id AS org_id, o.name FROM memberships ms JOIN organisations o ON o.id = ms.org_id
           WHERE ms.person_id = ? OR (ms.person_id IS NULL AND ms.email = ?) ORDER BY ms.invited_at DESC`).bind(pe.id, pe.email),
         db.prepare(`SELECT u.role, u.unit_id, o.id AS org_id, o.name FROM org_users u JOIN organisations o ON o.id = u.org_id WHERE u.person_id = ?`).bind(pe.id),
-        db.prepare('SELECT kind, subject, status, created_at FROM email_log WHERE person_id = ? OR to_email = ? ORDER BY created_at DESC LIMIT 15').bind(pe.id, pe.email),
+        db.prepare('SELECT kind, subject, status, error, created_at FROM email_log WHERE person_id = ? OR to_email = ? ORDER BY created_at DESC LIMIT 50').bind(pe.id, pe.email),
         db.prepare(`SELECT a.action, a.entity, a.at, a.detail, ac.given_name, ac.family_name FROM audit_log a LEFT JOIN people ac ON ac.id = a.actor_id
           WHERE a.actor_id = ?1 OR a.entity_id = ?1 OR a.entity_id IN (${recIds.map((_, i) => `?${i + 2}`).join(',') || 'NULL'}) ORDER BY a.id DESC LIMIT 40`).bind(pe.id, ...recIds),
       ]).then((rs) => rs.map((x) => x.results));
@@ -903,6 +956,23 @@ async function api(request, env, url) {
         urgentFor: urgentFor(r),
       })));
     }
+    // Queue settings: "Ready to approve" on or off, and the saved reasons for not accepting
+    if (p === '/admin/queue/settings' && m === 'GET') return json(await queueSettings(db));
+    if (p === '/admin/queue/summary' && m === 'POST') { const r = await runStaffSummary(env, { force: true }); await audit(db, person.id, 'staff_summary_sent', 'system', null, null); return json({ ok: true, ...(r || {}) }); }
+    if (p === '/admin/queue/settings' && m === 'POST') {
+      const b = await request.json().catch(() => ({}));
+      const stmts = [];
+      const put = (k, v) => stmts.push(db.prepare('INSERT INTO sv_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, v));
+      if (b.quickApprove !== undefined) put('quick_approve', b.quickApprove ? '1' : '0');
+      if (b.replies !== undefined) {
+        const list = (Array.isArray(b.replies) ? b.replies : []).map((x) => String(x).trim().replace(/\s+/g, ' ').slice(0, 300)).filter(Boolean).slice(0, 20);
+        put('review_replies', list.length ? JSON.stringify(list) : '');
+      }
+      if (b.dailySummary !== undefined) put('daily_summary', b.dailySummary ? '1' : '0');
+      if (stmts.length) await db.batch(stmts);
+      await audit(db, person.id, 'queue_settings_changed', 'system', null, { quickApprove: b.quickApprove, replies: b.replies !== undefined, dailySummary: b.dailySummary });
+      return json(await queueSettings(db));
+    }
     if ((match = p.match(/^\/admin\/records\/([^/]+)\/review$/)) && m === 'POST') {
       const body = await request.json();
       const rec = await first(db, 'SELECT r.*, t.allows_provisional, t.wwcc_state FROM qualification_records r JOIN qualification_types t ON t.id = r.qual_type_id WHERE r.id = ?', match[1]);
@@ -923,7 +993,7 @@ async function api(request, env, url) {
       await run(db, `UPDATE qualification_records SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')${sets.length ? ', ' + sets.join(', ') : ''} WHERE id = ?`,
         decision, body.note || null, person.id, ...Object.values(fix), rec.id);
       if (bcCheck) await run(db, "UPDATE qualification_records SET validity_checked_at = datetime('now'), validity_checked_by = ? WHERE id = ?", person.id, rec.id);
-      await audit(db, person.id, decision, 'record', rec.id, { note: body.note || null, corrections: fix, ...(bcCheck ? { validityChecked: true } : {}) });
+      await audit(db, person.id, decision, 'record', rec.id, { note: body.note || null, corrections: fix, ...(bcCheck ? { validityChecked: true } : {}), ...(body.quick ? { readyToApprove: true } : {}) });
       const qname = (await first(db, 'SELECT name FROM qualification_types WHERE id = ?', rec.qual_type_id))?.name || 'Your qualification';
       await notify(db, [{ personId: rec.person_id, kind: 'review', link: `/#/qual/${rec.id}`, tone: decision === 'rejected' ? 'bad' : decision === 'provisional' ? 'warn' : 'ok',
         title: decision === 'verified' ? `${qname} verified by SportsVIA` : decision === 'provisional' ? `${qname} accepted provisionally` : `${qname} wasn’t accepted`,
@@ -1080,9 +1150,13 @@ async function requestLogin(request, env, url) {
   const next = safeNext(body.next);
   const link = `${url.origin}/auth/verify?token=${encodeURIComponent(token)}${next ? `&next=${encodeURIComponent(next)}` : ''}`;
 
-  if (env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot') return json({ ok: true, devLink: link });
+  // Sign-in emails are kept in the email history (Control Centre › People), without the link itself
+  const who = await first(env.DB, 'SELECT id FROM people WHERE email = ?', email);
+  const logSignIn = (status, error, providerId) => run(env.DB, "INSERT INTO email_log (id, to_email, person_id, kind, subject, status, error, provider_id) VALUES (?, ?, ?, 'signin', 'Your SportsVIA sign-in link', ?, ?, ?)",
+    newId(), email, who?.id || null, status, error || null, providerId || null).catch(() => {});
+  if (env.AUTH_MODE === 'dev' || env.AUTH_MODE === 'pilot') { await logSignIn('not_sent', 'Shown on screen (pilot mode)'); return json({ ok: true, devLink: link }); }
 
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM) throw new HttpError(500, 'Email sign-in is not set up yet');
+  if (!env.RESEND_API_KEY || !env.MAIL_FROM) { await logSignIn('failed', 'Email isn’t set up'); throw new HttpError(500, 'Email sign-in is not set up yet'); }
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
@@ -1093,7 +1167,8 @@ async function requestLogin(request, env, url) {
         <p style="color:#666">If you didn’t ask for this, you can ignore this email.</p>`,
     }),
   });
-  if (!res.ok) { console.error('Email send failed', res.status, await res.text()); throw new HttpError(502, 'We couldn’t send the email. Please try again.'); }
+  if (!res.ok) { const why = await res.text(); console.error('Email send failed', res.status, why); await logSignIn('failed', `${res.status}: ${why.slice(0, 200)}`); throw new HttpError(502, 'We couldn’t send the email. Please try again.'); }
+  await logSignIn('sent', null, (await res.json().catch(() => ({})))?.id);
   return json({ ok: true });
 }
 
@@ -1107,6 +1182,7 @@ async function verifyLogin(request, env, url) {
   await run(db, "UPDATE login_tokens SET used_at = datetime('now') WHERE token_hash = ?", row.token_hash);
 
   let person = await first(db, 'SELECT * FROM people WHERE email = ?', row.email);
+  if (!person) { const moved = await first(db, 'SELECT value FROM sv_settings WHERE key = ?', `merged_email:${String(row.email).toLowerCase()}`); if (moved) person = await first(db, 'SELECT * FROM people WHERE id = ? AND closed_at IS NULL', moved.value); }
   if (!person) {
     const id = newId();
     await run(db, "INSERT INTO people (id, public_id, email, given_name, family_name) VALUES (?, ?, ?, '', '')", id, await uniquePublicId(db), row.email);
@@ -2596,6 +2672,62 @@ async function orgApi(request, env, person, orgId, p) {
 // A qualification on the SportsVIA list, as edited by a SportsVIA admin.
 // Expiry rules the editor can't express (e.g. endorsements tied to a licence) are kept as they are.
 const WWCC_STATES = ['QLD', 'NSW', 'VIC', 'SA', 'WA', 'TAS', 'ACT', 'NT'];
+// The Control Centre's queue settings (stored in sv_settings)
+export const DEFAULT_REPLIES = [
+  'No file is attached. Please upload a photo or PDF of your certificate.',
+  'The photo is blurry or hard to read. Please upload a clearer photo.',
+  'Part of the certificate is cut off. Please upload a photo showing the whole certificate.',
+  'Please upload both the front and back of the card.',
+  'The name doesn’t match your profile. Please check your name or upload the right certificate.',
+  'This is a different qualification from the one selected. Please upload the right certificate.',
+  'This certificate has expired. Please upload your current one.',
+  'The dates entered don’t match the certificate. Please check them.',
+  'The card number is missing or doesn’t match the card.',
+  'The provider isn’t on the approved list for this qualification.',
+  'We couldn’t confirm this card on the official checker. Please check it’s current.',
+];
+// Daily summary for the SportsVIA team (7am Brisbane): what's waiting, trials ending, new leads, anything that failed
+export async function runStaffSummary(env, { force = false } = {}) {
+  const db = env.DB, today = todayBrisbane();
+  const st = await queueSettings(db);
+  if (!st.dailySummary && !force) return null;
+  if (!force && (await first(db, "SELECT value FROM sv_settings WHERE key = 'staff_summary_day'"))?.value === today) return null;
+  const week = new Date(Date.parse(today + 'T00:00:00Z') + 7 * 864e5).toISOString().slice(0, 10);
+  const [queue, oldest, notices, support, trials, leads, readFails, mailFails, overdue] = await Promise.all([
+    first(db, "SELECT count(*) AS n FROM qualification_records WHERE status = 'submitted'"),
+    first(db, "SELECT min(created_at) AS at FROM qualification_records WHERE status = 'submitted'"),
+    first(db, 'SELECT count(*) AS n FROM bluecard_notices WHERE cleared_at IS NULL'),
+    first(db, "SELECT count(*) AS n FROM support_requests WHERE status IN ('open','in_progress')").catch(() => ({ n: 0 })),
+    all(db, "SELECT name, trial_ends_at FROM organisations WHERE account_status = 'trial' AND trial_ends_at <= ? ORDER BY trial_ends_at LIMIT 12", week + 'T23:59:59Z'),
+    all(db, "SELECT name, organisation, message FROM enquiries WHERE created_at >= datetime('now', '-1 day') ORDER BY created_at DESC LIMIT 12"),
+    first(db, "SELECT count(*) AS n FROM ai_reads WHERE created_at >= datetime('now', '-1 day') AND result LIKE '%\"error\"%'"),
+    first(db, "SELECT count(*) AS n FROM email_log WHERE created_at >= datetime('now', '-1 day') AND status = 'failed'"),
+    first(db, "SELECT count(*) AS n FROM sv_invoices WHERE status = 'sent' AND due_on < ?", today).catch(() => ({ n: 0 })),
+  ]);
+  const waitDays = oldest?.at ? Math.max(0, Math.floor((Date.now() - Date.parse(oldest.at.replace(' ', 'T') + 'Z')) / 864e5)) : 0;
+  const items = [
+    { name: `${queue.n} upload${queue.n === 1 ? '' : 's'} waiting to be checked`, detail: queue.n ? `Oldest waiting ${waitDays ? `${waitDays} day${waitDays === 1 ? '' : 's'}` : 'less than a day'}` : 'All caught up' },
+    ...(notices.n ? [{ name: `${notices.n} Blue Card notice${notices.n === 1 ? '' : 's'} open`, detail: 'Suspensions or cancellations to act on' }] : []),
+    ...(support.n ? [{ name: `${support.n} support request${support.n === 1 ? '' : 's'} open`, detail: '' }] : []),
+    ...(trials.length ? [{ name: `${trials.length} trial${trials.length === 1 ? '' : 's'} ending in the next 7 days`, detail: trials.map((t) => `${t.name} (${t.trial_ends_at.slice(8, 10)}/${t.trial_ends_at.slice(5, 7)})`).join(', ') }] : []),
+    ...(leads.length ? [{ name: `${leads.length} new lead${leads.length === 1 ? '' : 's'} since yesterday`, detail: leads.map((l) => `${l.organisation || l.name}${/^Started a free trial sign-up/.test(l.message || '') ? ' (didn’t finish sign-up)' : ''}`).join(', ') }] : []),
+    ...(overdue.n ? [{ name: `${overdue.n} invoice${overdue.n === 1 ? '' : 's'} overdue`, detail: '' }] : []),
+    ...(readFails.n ? [{ name: `Automatic reading failed ${readFails.n} time${readFails.n === 1 ? '' : 's'}`, detail: 'See Control Centre › System' }] : []),
+    ...(mailFails.n ? [{ name: `${mailFails.n} email${mailFails.n === 1 ? '' : 's'} failed to send`, detail: 'See the person’s Emails in Control Centre › People' }] : []),
+  ];
+  const staff = await all(db, 'SELECT id, email, given_name FROM people WHERE is_platform_admin = 1 AND closed_at IS NULL');
+  if (!staff.length) return null;
+  const subject = `SportsVIA today: ${queue.n} to check${trials.length ? `, ${trials.length} trial${trials.length === 1 ? '' : 's'} ending` : ''}${leads.length ? `, ${leads.length} new lead${leads.length === 1 ? '' : 's'}` : ''}`;
+  const { html, text } = emailLayout(env, { heading: 'Your daily summary', intro: 'What needs the SportsVIA team today.', items, button: { label: 'Open the Control Centre', path: '/admin/#/today' },
+    footer: 'Sent each morning to the SportsVIA team. Turn it off in the Control Centre › Verification queue › Settings.' });
+  await sendEmails(env, staff.map((x) => ({ to: x.email, personId: x.id, kind: 'staff_summary', subject, html, text })));
+  await run(db, "INSERT INTO sv_settings (key, value) VALUES ('staff_summary_day', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", today);
+  return { subject, items };
+}
+async function queueSettings(db) {
+  const s = Object.fromEntries((await all(db, "SELECT key, value FROM sv_settings WHERE key IN ('quick_approve', 'review_replies', 'daily_summary')")).map((r) => [r.key, r.value]));
+  return { quickApprove: s.quick_approve !== '0', replies: parseJSON(s.review_replies, null) || DEFAULT_REPLIES, customReplies: !!s.review_replies, dailySummary: s.daily_summary !== '0' };
+}
 function cleanQualType(b, oldExpiry) {
   const str = (v, n) => String(v ?? '').trim().slice(0, n);
   const name = str(b.name, 120), category = str(b.category, 40), evidence = str(b.evidence, 500);
