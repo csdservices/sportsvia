@@ -1620,3 +1620,30 @@ test('organisation structure chart: a PDF of the parts, their admins and roles',
   assert.match(page, /Kallangur/);
   assert.match(page, /ORGANISATION/);
 });
+
+test('SportsVIA sets which details a qualification asks for, and the passport and checks follow', async () => {
+  const fields = await import('../public/qualfields.js');
+  assert.deepEqual(fields.defaultFields({ wwccState: 'QLD' }), { number: 'required', cardType: 'required', issueDate: 'hidden', expiryDate: 'required', provider: 'hidden' });
+  // Can't leave it unable to work out the expiry
+  const bad = await call('/api/admin/qual-types/cpr', { cookie: admin, method: 'PUT', json: { name: 'Provide CPR', category: 'First aid', expiryType: 'keep', evidence: 'Certificate', fields: { issueDate: 'hidden', expiryDate: 'hidden' } } });
+  assert.equal(bad.status, 400);
+  // CPR: certificate number required, provider not asked
+  const cpr = (await (await call('/api/admin/qual-types', { cookie: admin })).json()).find((t) => t.id === 'cpr');
+  const r = await call('/api/admin/qual-types/cpr', { cookie: admin, method: 'PUT', json: { name: cpr.name, category: cpr.category, unitCode: cpr.unitCode, expiryType: 'keep', evidence: cpr.evidence, evidenceDocuments: cpr.evidenceDocuments, fields: { number: 'required', provider: 'hidden' } } });
+  assert.equal(r.status, 200);
+  const after = (await (await call('/api/admin/qual-types', { cookie: admin })).json()).find((t) => t.id === 'cpr');
+  assert.equal(after.fields.number, 'required'); assert.equal(after.customFields, true);
+  // An edit that doesn't send fields keeps them
+  await call('/api/admin/qual-types/cpr', { cookie: admin, method: 'PUT', json: { name: cpr.name, category: cpr.category, unitCode: cpr.unitCode, expiryType: 'keep', evidence: cpr.evidence, evidenceDocuments: cpr.evidenceDocuments } });
+  assert.equal((await (await call('/api/admin/qual-types', { cookie: admin })).json()).find((t) => t.id === 'cpr').fields.number, 'required');
+  const p = await signIn('fields@example.com', 'Fi', 'Elds');
+  const passportTypes = await (await call('/api/qualification-types', { cookie: p })).json();
+  assert.equal(passportTypes.find((t) => t.id === 'cpr').fields.provider, 'hidden', 'the passport is told');
+  const noNumber = await submit(p, { qualTypeId: 'cpr', issueDate: '2026-11-01' });
+  assert.match((await noNumber.json()).error, /certificate number/);
+  assert.equal((await submit(p, { qualTypeId: 'cpr', issueDate: '2026-11-01', licenceNumber: 'C-1', provider: 'Ignored' })).status, 201);
+  assert.equal(env.DB._raw.prepare("SELECT provider FROM qualification_records WHERE person_id = (SELECT id FROM people WHERE email = 'fields@example.com')").get().provider, null, 'a detail that isn’t asked isn’t kept');
+  // Back to the defaults
+  await call('/api/admin/qual-types/cpr', { cookie: admin, method: 'PUT', json: { name: cpr.name, category: cpr.category, unitCode: cpr.unitCode, expiryType: 'keep', evidence: cpr.evidence, evidenceDocuments: cpr.evidenceDocuments, fields: fields.defaultFields({ expiryType: cpr.expiry.type }) } });
+  assert.equal((await (await call('/api/admin/qual-types', { cookie: admin })).json()).find((t) => t.id === 'cpr').customFields, false);
+});

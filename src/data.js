@@ -1,3 +1,4 @@
+import { effectiveFields } from '../public/qualfields.js';
 import { DATA_NOTICE_VERSION } from './version.js';
 import { proposals, unitPath, loadUnitsFor } from './structure.js';
 // Database access and the views built on top of the compliance engine.
@@ -21,6 +22,8 @@ export async function loadCatalogue(db) {
     expiry_rule: parseJSON(t.expiry_rule, { type: 'none' }),
     approved_providers: parseJSON(t.approved_providers, null),
     states: parseJSON(t.states, null),
+    // Which details it asks for (required / optional / hidden)
+    fields: effectiveFields({ wwccState: t.wwcc_state, expiryType: parseJSON(t.expiry_rule, { type: 'none' }).type, approvedProviders: parseJSON(t.approved_providers, null) }, parseJSON(t.fields, null)),
   }]));
 }
 

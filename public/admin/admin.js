@@ -1,4 +1,5 @@
 import { openViewer } from '../viewer.js';
+import { FIELDS, defaultFields, fieldsProblem } from '../qualfields.js';
 // SportsVIA admin portal: the verification queue, Blue Card notices, qualification requests,
 // organisations and system settings, for SportsVIA staff.
 const root = document.getElementById('org');
@@ -205,14 +206,14 @@ async function start() {
 const NAV_GROUPS = [
   ['Overview', [['today', 'Today', 'home'], ['business', 'Business', 'chart']]],
   ['Customers', [['orgs', 'Customers', 'building'], ['pipeline', 'Pipeline', 'flow'], ['invoices', 'Invoices', 'receipt'], ['licences', 'Licence keys', 'key']]],
-  ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['requests', 'Qualification requests', 'inbox']]],
+  ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['quals', 'Qualifications', 'list'], ['requests', 'Qualification requests', 'inbox']]],
   ['People and messages', [['support', 'Support requests', 'inbox'], ['people', 'People', 'users'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
   ['Insights', [['reports', 'Reports', 'report'], ['activity', 'Activity log', 'list'], ['system', 'System', 'gear']]],
   ['Team', [['team', 'SportsVIA team', 'users']]],
 ];
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 // What each page needs from the person's SportsVIA role (no entry: any staff member)
-const PAGE_PERM = { business: 'billing', orgs: 'customers', org: 'customers', person: 'customers', pipeline: 'sales', invoices: 'billing', licences: 'billing', queue: 'check', notices: 'check', requests: 'check',
+const PAGE_PERM = { business: 'billing', orgs: 'customers', org: 'customers', person: 'customers', pipeline: 'sales', invoices: 'billing', licences: 'billing', queue: 'check', notices: 'check', requests: 'check', quals: 'check', qual: 'check',
   people: 'customers', support: 'support', announce: 'sales', enquiries: 'sales', reports: 'system', activity: 'customers', system: 'system', team: 'team', search: 'customers' };
 const can = (perm) => !perm || (me?.person?.adminPerms || []).includes(perm);
 const canPage = (id) => can(PAGE_PERM[id]);
@@ -220,7 +221,7 @@ const navGroups = () => NAV_GROUPS.map(([g, items]) => [g, items.filter(([id]) =
 const phoneBar = () => PHONE_BAR.filter(([id]) => id === 'more' || canPage(id));
 const PHONE_BAR = [['today', 'Today', 'home'], ['queue', 'Queue', 'check'], ['search', 'Search', 'search'], ['orgs', 'Customers', 'building'], ['more', 'More', 'more']];
 // Pages reached from another page (kept highlighted under their parent in the menu)
-const SUB = { person: 'people', org: 'orgs' };
+const SUB = { person: 'people', org: 'orgs', qual: 'quals' };
 // Search everything (Ctrl/Cmd + K): people, customers, licence keys, invoices, and jump to any section
 let searchTimer = null;
 function openSearch() {
@@ -284,7 +285,6 @@ function shell(content, active) {
           : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'}</button><a class="theme-btn cc-exit-top" href="/" aria-label="Exit Control Centre, back to my passport" title="Exit Control Centre">${svg('exit', 18, 2.2)}</a></div>
       ${can('customers') ? '' : '<!--'}<button type="button" class="cc-search-btn" id="ccsearch">${svg('search', 16, 2.4)}<span>Search everything</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></button>${can('customers') ? '' : '-->'}
       <nav class="navlist cc-nav" aria-label="Sections">${navGroups().map(([g, items]) => `<div class="cc-group">${esc(g)}</div>${items.map(([id, label, ic]) => `<a class="nav ${id === active ? 'on' : ''}" href="#/${id}">${svg(ic, 17, 2)}<span class="grow">${label}</span>${n[id] ? `<span class="badge-n">${n[id]}</span>` : ''}</a>`).join('')}`).join('')}
-        ${can('check') ? `<a class="nav" href="/#/catalogue">Qualification list ${svg('ext', 13)}</a>` : ''}
         ${can('system') ? `<a class="nav" href="/org/?org=demo#/overview">Demo organisation ${svg('ext', 13)}</a>` : ''}</nav>
       <a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18)}</span><span><b>Exit Control Centre</b><small>Go back to my passport</small></span></a>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
@@ -327,6 +327,8 @@ async function render() {
     if (page === 'org') return drawOrg(params.get('id'));
     if (page === 'notices') return drawNotices();
     if (page === 'requests') return drawRequests();
+    if (page === 'quals') return drawQuals();
+    if (page === 'qual') return drawQual(params.get('id'), params.get('req'));
     if (page === 'orgs') return drawCustomers(params);
     if (page === 'system') return drawSystem();
     if (page === 'reports') return drawReports();
@@ -641,7 +643,7 @@ function drawRequests() {
       ${pill({ open: 'info', added: 'ok', declined: 'bad' }[q.status], { open: 'Open', added: 'Added', declined: 'Declined' }[q.status])}</div>
     ${q.status === 'open' ? `<div class="reqact"><input class="reqreply" maxlength="300" placeholder="Reply to the organisation (needed to decline)" aria-label="Reply to the organisation">
       <button class="btn ghost sm" data-rs="declined">Decline</button><button class="btn ghost sm" data-rs="added">Already on the list</button>
-      <a class="btn sm" href="/#/catalogue?new=1&req=${encodeURIComponent(q.id)}">Add to the list</a></div>` : ''}</li>`;
+      <a class="btn sm" href="#/qual?id=new&req=${encodeURIComponent(q.id)}">Add to the list</a></div>` : ''}</li>`;
   main().innerHTML += `<div class="page-head"><h1>Qualification requests</h1></div>
     <p class="muted small" style="margin-top:-6px">Organisations can only use qualifications on the SportsVIA list. “Add to the list” creates it and tells them.</p>
     <section class="glass panel"><h2>Open ${open.length ? `<span class="badge-n">${open.length}</span>` : ''}</h2><ul class="alist">${open.map(card).join('') || '<li class="muted small">No open requests.</li>'}</ul></section>
@@ -1518,4 +1520,118 @@ async function drawOrg(id) {
   notesPanel(id);
   document.getElementById('orgact').onclick = (e) => { e.preventDefault(); actQ = d.org.name; location.hash = '#/activity'; };
   for (const tr of main().querySelectorAll('[data-p]')) { const go = () => { location.hash = '#/person?id=' + encodeURIComponent(tr.dataset.p); }; tr.onclick = go; tr.onkeydown = (e) => { if (e.key === 'Enter') go(); }; }
+}
+
+
+// ------------------------------------------------------------ the qualification list (what people can add, and what each asks for)
+const Q_STATES = [['QLD', 'Queensland'], ['NSW', 'New South Wales'], ['VIC', 'Victoria'], ['SA', 'South Australia'], ['WA', 'Western Australia'], ['TAS', 'Tasmania'], ['ACT', 'Australian Capital Territory'], ['NT', 'Northern Territory']];
+const Q_EXPIRY = (e) => ({ none: 'Doesn’t expire', years_from_issue: `${e.years} year${e.years === 1 ? '' : 's'} from issue`, annual_update: 'Annual update', calendar_annual: 'New edition each year',
+  membership_annual: 'While membership is current', while_parent_current: 'While the main licence is current', org_managed_annual: 'Renewed each year' }[e.type] || e.type);
+const MODE_WORD = { required: 'Required', optional: 'Optional', hidden: 'Not asked' };
+let qList = null, qQ = '', qRetired = false;
+async function drawQuals() {
+  qList = await api('/admin/qual-types');
+  const cats = [...new Set(qList.map((t) => t.category))].sort();
+  main().innerHTML += `<div class="page-head"><div><h1>Qualifications</h1><div class="muted small">What people can add to their passport, how each expires, and which details each asks for.</div></div>
+      <a class="btn" href="#/qual?id=new">${svg('plus', 16, 2.6)} Add a qualification</a></div>
+    <div class="tools" style="margin-top:0"><input type="search" id="qq" placeholder="Search ${qList.length} qualifications" value="${esc(qQ)}">
+      <label class="small" style="display:flex;gap:8px;align-items:center;white-space:nowrap"><input type="checkbox" id="qret" ${qRetired ? 'checked' : ''}> Show retired</label></div>
+    <div id="qcats"></div>`;
+  const list = () => {
+    const v = qQ.trim().toLowerCase();
+    const show = (t) => (qRetired || t.active) && (!v || `${t.name} ${t.unitCode || ''} ${t.category}`.toLowerCase().includes(v));
+    document.getElementById('qcats').innerHTML = cats.map((c) => {
+      const rows = qList.filter((t) => t.category === c && show(t));
+      return rows.length ? `<section class="glass panel" style="margin-bottom:14px"><h2>${esc(c)} <span class="muted small">${rows.length}</span></h2><ul class="olist">${rows.map((t) => `
+        <li><a class="orow" href="#/qual?id=${encodeURIComponent(t.id)}"><div class="grow"><div class="title">${esc(t.name)}${t.active ? '' : ' <span class="tag">Retired</span>'}${t.customFields ? ' <span class="tag">Custom fields</span>' : ''}</div>
+          <div class="meta">${esc([t.unitCode, Q_EXPIRY(t.expiry), t.wwccState ? `WWCC · ${t.wwccState}` : null, `asks ${FIELDS.filter(([k]) => t.fields[k] !== 'hidden').map(([k, l]) => (t.fields[k] === 'required' ? l : l + ' (optional)')).join(', ').toLowerCase() || 'no details'}`,
+            t.usedBy.length ? `${t.usedBy.length} role${t.usedBy.length === 1 ? '' : 's'}` : 'no roles', t.records ? `${t.records} uploaded` : null].filter(Boolean).join(' · '))}</div></div><span class="org-status-go">›</span></a></li>`).join('')}</ul></section>` : '';
+    }).join('') || '<section class="glass panel"><p class="muted small">No qualifications match.</p></section>';
+  };
+  list();
+  document.getElementById('qq').oninput = (e) => { qQ = e.target.value; list(); };
+  document.getElementById('qret').onchange = (e) => { qRetired = e.target.checked; list(); };
+}
+
+async function drawQual(id, reqId) {
+  if (!qList) qList = await api('/admin/qual-types');
+  const t = id && id !== 'new' ? qList.find((x) => x.id === id) : null;
+  if (id && id !== 'new' && !t) { location.hash = '#/quals'; return; }
+  const req = reqId ? (data.requests || []).find((q) => q.id === reqId) : null;
+  const cats = [...new Set(qList.map((x) => x.category))].sort();
+  const families = [...new Map(qList.filter((x) => x.family).map((x) => [x.family, x.familyLabel || x.family])).entries()];
+  const simple = !t || ['none', 'years_from_issue', 'annual_update'].includes(t.expiry.type);
+  const etype = t ? (simple ? t.expiry.type : 'keep') : 'years_from_issue';
+  let fields = { ...(t ? t.fields : defaultFields({ expiryType: 'years_from_issue' })) };
+  main().innerHTML += `<div class="page-head"><div><a class="small muted" href="${req ? '#/requests' : '#/quals'}">‹ ${req ? 'Qualification requests' : 'Qualifications'}</a><h1>${t ? esc(t.name) : 'Add a qualification'}</h1>
+      ${t ? `<div class="muted small">${t.usedBy.length ? `Needed by ${esc(t.usedBy.slice(0, 6).join(', '))}${t.usedBy.length > 6 ? ` and ${t.usedBy.length - 6} more` : ''}` : 'No roles use it yet'}${t.records ? ` · ${t.records} uploaded` : ''} · changes apply straight away to everyone</div>` : ''}</div></div>
+    ${req ? `<section class="glass panel" style="margin-bottom:14px"><div class="meta">Request from ${esc(req.org_name)}</div><div class="title">${esc(req.name)}</div>${req.details ? `<div class="small muted">${esc(req.details)}</div>` : ''}
+      <p class="small muted" style="margin:6px 0 0">Saving adds it to the list, marks the request as added and tells ${esc(req.requested_by_name || 'them')}.</p></section>` : ''}
+    <form id="qf" class="qedit">
+      <section class="glass panel"><h2>About it</h2>
+        <label class="field">Name<input name="name" required maxlength="120" value="${esc(t?.name || req?.name || '')}"></label>
+        <div class="two"><label class="field">Category<input name="category" list="qcatl" required maxlength="40" value="${esc(t?.category || '')}"></label>
+          <label class="field">Unit code <span class="muted">(optional)</span><input name="unitCode" maxlength="40" value="${esc(t?.unitCode || '')}"></label></div>
+        <datalist id="qcatl">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+        <div class="two"><label class="field">How it expires<select name="expiryType">
+          ${!simple ? `<option value="keep" selected>Keep current rule: ${esc(Q_EXPIRY(t.expiry))}</option>` : ''}
+          <option value="years_from_issue" ${etype === 'years_from_issue' ? 'selected' : ''}>A number of years after it’s issued</option>
+          <option value="annual_update" ${etype === 'annual_update' ? 'selected' : ''}>Needs an update every year</option>
+          <option value="none" ${etype === 'none' ? 'selected' : ''}>Doesn’t expire</option></select></label>
+          <label class="field" id="qyrs">Years<input name="expiryYears" type="number" min="1" max="10" value="${esc(t?.expiry.years || 1)}"></label></div>
+        <label class="field">What people need to upload<textarea name="evidence" rows="3" required maxlength="500">${esc(t?.evidence || '')}</textarea></label>
+        <div class="two"><label class="field">Documents needed<select name="evidenceDocuments">${[1, 2, 3].map((n) => `<option ${(t?.evidenceDocuments || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="field">Working with Children Check?<select name="wwccState"><option value="">No</option>${Q_STATES.map(([c, n]) => `<option value="${c}" ${t?.wwccState === c ? 'selected' : ''}>Yes: ${esc(n)}</option>`).join('')}</select></label></div>
+        <div class="field"><span>Valid in <span class="muted">(leave all unticked if it’s national)</span></span><div class="qstates">${Q_STATES.map(([c]) => `<label><input type="checkbox" name="st" value="${c}" ${(t?.states || []).includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div></div>
+        <div class="two"><label class="field">State version of <span class="muted">(roles ask for the group; the place picks the state)</span><select name="family"><option value="">Not a state version</option>
+          ${families.map(([f, l]) => `<option value="${esc(f)}" ${t?.family === f ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="__new">A new group…</option></select></label>
+          <label class="field" id="qfamnew" hidden>Group name<input name="familyLabel" maxlength="80" placeholder="e.g. Working with Children Check (paid)"></label></div>
+        <label class="field">Approved providers <span class="muted">(optional, one per line: people choose from these)</span><textarea name="approvedProviders" rows="3">${esc((t?.approvedProviders || []).join('\n'))}</textarea></label>
+        <label class="small" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" name="allowsProvisional" ${t?.allowsProvisional ? 'checked' : ''}> Can be accepted provisionally (e.g. an approval email before the card arrives)</label>
+        <label class="field">Note for reviewers <span class="muted">(optional)</span><input name="note" maxlength="300" value="${esc(t?.note || req?.details || '')}"></label>
+      </section>
+      <section class="glass panel" style="margin-top:14px"><div class="todo-head"><h2>Details people fill in</h2><button type="button" class="btn ghost sm" id="qreset">Use the defaults</button></div>
+        <p class="small muted" style="margin:-4px 0 10px">Choose what the passport asks when someone adds this. A photo or file is always required.</p>
+        <div id="qfields"></div><div id="qfprob" class="small bad-text" role="alert"></div></section>
+      <div class="row-btns" style="justify-content:flex-start;margin-top:14px"><button class="btn">${t ? 'Save changes' : req ? 'Add to the list and tell them' : 'Add to the list'}</button>
+        ${t ? `<button type="button" class="btn ghost" id="qretire">${t.active ? 'Retire' : 'Bring back'}</button>` : ''}</div>
+      <div id="qout"></div>
+    </form>`;
+  const f = document.getElementById('qf');
+  const expiryNow = () => (f.expiryType.value === 'keep' ? t.expiry.type : f.expiryType.value);
+  const defaults = () => defaultFields({ wwccState: f.wwccState.value || null, expiryType: expiryNow(), approvedProviders: f.approvedProviders.value.split('\n').map((x) => x.trim()).filter(Boolean) });
+  const drawFields = () => {
+    const d = defaults();
+    document.getElementById('qfields').innerHTML = FIELDS.map(([k, label]) => `<div class="qfrow"><div class="grow"><div class="title">${esc(label)}</div>${fields[k] === d[k] ? '<div class="meta">Default</div>' : `<div class="meta">Default: ${MODE_WORD[d[k]].toLowerCase()}</div>`}</div>
+      <div class="seg-mini" role="group" aria-label="${esc(label)}">${['required', 'optional', 'hidden'].map((mo) => `<button type="button" data-f="${k}" data-m="${mo}" class="${fields[k] === mo ? 'on' : ''}">${MODE_WORD[mo]}</button>`).join('')}</div></div>`).join('');
+    for (const b of document.querySelectorAll('[data-f]')) b.onclick = () => { fields[b.dataset.f] = b.dataset.m; drawFields(); };
+    document.getElementById('qfprob').textContent = fieldsProblem(fields, expiryNow()) || '';
+  };
+  const yrs = () => { document.getElementById('qyrs').hidden = f.expiryType.value !== 'years_from_issue'; };
+  // Changing what it is (expiry, WWCC, providers) moves any detail still on its default
+  let lastDefaults = defaults();
+  const moved = () => { const now = defaults(); for (const [k] of FIELDS) if (fields[k] === lastDefaults[k]) fields[k] = now[k]; lastDefaults = now; yrs(); drawFields(); };
+  f.expiryType.onchange = moved; f.approvedProviders.oninput = moved;
+  f.wwccState.onchange = () => { const v = f.wwccState.value; if (v) for (const c of f.querySelectorAll('[name=st]')) c.checked = c.value === v; moved(); };
+  f.family.onchange = () => { document.getElementById('qfamnew').hidden = f.family.value !== '__new'; };
+  document.getElementById('qreset').onclick = () => { fields = { ...defaults() }; drawFields(); };
+  yrs(); drawFields();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { name: f.name.value, category: f.category.value, unitCode: f.unitCode.value, expiryType: f.expiryType.value, expiryYears: Number(f.expiryYears.value),
+      evidence: f.evidence.value, evidenceDocuments: Number(f.evidenceDocuments.value), wwccState: f.wwccState.value || null,
+      approvedProviders: f.approvedProviders.value.split('\n').map((x) => x.trim()).filter(Boolean), allowsProvisional: f.allowsProvisional.checked, note: f.note.value, requestId: req?.id,
+      states: [...f.querySelectorAll('[name=st]:checked')].map((x) => x.value),
+      family: f.family.value === '__new' ? f.familyLabel.value : f.family.value || null,
+      familyLabel: f.family.value === '__new' ? f.familyLabel.value : families.find(([x]) => x === f.family.value)?.[1] || null, fields };
+    try {
+      await api(t ? `/admin/qual-types/${encodeURIComponent(t.id)}` : '/admin/qual-types', { method: t ? 'PUT' : 'POST', body: JSON.stringify(body) });
+      qList = null; flash(t ? 'Saved' : req ? 'Added, and the organisation has been told' : 'Added to the list'); location.hash = req ? '#/requests' : '#/quals';
+    } catch (x) { document.getElementById('qout').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+  };
+  document.getElementById('qretire')?.addEventListener('click', async () => {
+    if (t.active && !(await confirmBox(`Retire ${t.name}?`, 'People won’t be able to add it any more. What’s already been uploaded stays.', 'Retire', true))) return;
+    try { await api(`/admin/qual-types/${encodeURIComponent(t.id)}/${t.active ? 'retire' : 'restore'}`, { method: 'POST', body: '{}' }); qList = null; flash(t.active ? 'Retired' : 'Brought back'); location.hash = '#/quals'; }
+    catch (x) { document.getElementById('qout').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
+  });
 }

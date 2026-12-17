@@ -632,3 +632,13 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 /* Customer page: About them */
 .about-org { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 20px; }
 .about-org a { color: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+
+/* Qualifications editor */
+.qedit .field textarea, .qedit .field input, .qedit .field select { width: 100%; }
+.qstates { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.qstates label { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; }
+.qfrow { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(var(--tint), .08); flex-wrap: wrap; }
+.qfrow:first-child { border-top: 0; }
+.seg-mini { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(var(--tint), .07); gap: 2px; }
+.seg-mini button { border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 700; padding: 7px 12px; border-radius: 999px; cursor: pointer; min-height: 34px; }
+.seg-mini button.on { background: var(--accent, #c8f55a); color: #0b1a10; }

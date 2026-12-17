@@ -4,6 +4,10 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.78.0 — 2026-12-17
+- **Control Centre › Checking › Qualifications**: the qualification list is now in the Control Centre (it was a page in the passport): search, show retired, add, edit, retire or bring back. Qualification requests' **Add to the list** opens it there.
+- **Details people fill in**, set per qualification: certificate or card number, card type (Paid/Volunteer), date obtained, expiry date, training provider, each **Required**, **Optional** or **Not asked** (with the default shown, and **Use the defaults**). The passport form and the server's checks follow it; a detail that isn't asked isn't kept. It won't save settings that leave SportsVIA unable to work out the expiry. Only changes from the defaults are stored, so defaults keep up if a qualification changes (e.g. becomes a WWCC). Migration 0053.
+
 ## 0.77.2 — 2026-12-17
 - **Digital ID opens and closes smoothly**: the home screen behind it is no longer rebuilt each time; the background blur is fixed and faded in (animating a blur is slow on phones); the card no longer blurs a second time while it grows; quicker (open 0.46 s, close 0.28 s).
 

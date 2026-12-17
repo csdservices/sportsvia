@@ -22,6 +22,7 @@ import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runIn
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
 import { cleanOrgDetails, detailsOut, detailLists } from './orgdetails.js';
+import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem } from '../public/qualfields.js';
 import { publicContractorApi, orgContractorsApi, runContractorJobs } from './contractors.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
@@ -355,6 +356,7 @@ async function api(request, env, url) {
       evidenceDocuments: t.evidence_documents, approvedProviders: t.approved_providers,
       needsMembership: t.needs_membership, allowsProvisional: !!t.allows_provisional, note: t.note,
       expiryType: t.expiry_rule.type, expiryYears: t.expiry_rule.years || null, parentName: t.expiry_rule.parent ? cat[t.expiry_rule.parent]?.name || null : null,
+      fields: t.fields,
       wwccState: t.wwcc_state || null,
     })).sort((a, b) => a.name.localeCompare(b.name)));
   }
@@ -779,6 +781,8 @@ async function api(request, env, url) {
         evidenceDocuments: t.evidence_documents, approvedProviders: parseJSON(t.approved_providers, null), needsMembership: t.needs_membership,
         allowsProvisional: !!t.allows_provisional, note: t.note, wwccState: t.wwcc_state || null, active: !!t.active,
         states: parseJSON(t.states, null), family: t.family || null, familyLabel: t.family_label || null,
+        fields: effectiveFields({ wwccState: t.wwcc_state, expiryType: parseJSON(t.expiry_rule, { type: 'none' }).type, approvedProviders: parseJSON(t.approved_providers, null) }, parseJSON(t.fields, null)),
+        customFields: !!t.fields,
         usedBy: reqs.filter((r) => r.rule.includes(`"${t.id}"`)).map((r) => `${r.name} (${r.org_name})`), records: recs[t.id] || 0,
       })));
     }
@@ -787,9 +791,9 @@ async function api(request, env, url) {
       const t = cleanQualType(body, null);
       let id = (t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'qual').slice(0, 40), n = 1;
       while (await first(db, 'SELECT 1 AS x FROM qualification_types WHERE id = ?', id)) id = `${id.replace(/_\d+$/, '')}_${++n}`;
-      await run(db, `INSERT INTO qualification_types (id, org_id, name, category, unit_code, expiry_rule, evidence, evidence_documents, approved_providers, allows_provisional, note, wwcc_state, states, family, family_label, kind, created_by)
-        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'qualification', ?)`, id, t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments,
-        t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState, t.states ? JSON.stringify(t.states) : null, t.family, t.familyLabel, person.id);
+      await run(db, `INSERT INTO qualification_types (id, org_id, name, category, unit_code, expiry_rule, evidence, evidence_documents, approved_providers, allows_provisional, note, wwcc_state, states, family, family_label, kind, created_by, fields)
+        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'qualification', ?, ?)`, id, t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments,
+        t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState, t.states ? JSON.stringify(t.states) : null, t.family, t.familyLabel, person.id, t.fields ?? null);
       await audit(db, person.id, 'qual_type_created', 'qualification_type', id, { name: t.name });
       // Answering an organisation's request at the same time
       if (body.requestId) await resolveRequest(body.requestId, 'added', body.response || `Added to the SportsVIA list as “${t.name}”. You can now add it to your roles.`, id);
@@ -799,9 +803,9 @@ async function api(request, env, url) {
       const old = await first(db, 'SELECT * FROM qualification_types WHERE id = ? AND org_id IS NULL', match[1]);
       if (!old) throw new HttpError(404, 'Not found');
       const t = cleanQualType(await request.json(), parseJSON(old.expiry_rule, { type: 'none' }));
-      await run(db, `UPDATE qualification_types SET name = ?, category = ?, unit_code = ?, expiry_rule = ?, evidence = ?, evidence_documents = ?, approved_providers = ?, allows_provisional = ?, note = ?, wwcc_state = ?, states = ?, family = ?, family_label = ? WHERE id = ?`,
+      await run(db, `UPDATE qualification_types SET name = ?, category = ?, unit_code = ?, expiry_rule = ?, evidence = ?, evidence_documents = ?, approved_providers = ?, allows_provisional = ?, note = ?, wwcc_state = ?, states = ?, family = ?, family_label = ?, fields = ? WHERE id = ?`,
         t.name, t.category, t.unitCode, JSON.stringify(t.expiry), t.evidence, t.evidenceDocuments, t.approvedProviders ? JSON.stringify(t.approvedProviders) : null, t.allowsProvisional ? 1 : 0, t.note, t.wwccState,
-        t.states ? JSON.stringify(t.states) : null, t.family, t.familyLabel, old.id);
+        t.states ? JSON.stringify(t.states) : null, t.family, t.familyLabel, t.fields === undefined ? old.fields : t.fields, old.id);
       await audit(db, person.id, 'qual_type_updated', 'qualification_type', old.id, { before: { name: old.name, expiry: old.expiry_rule }, after: { name: t.name, expiry: t.expiry } });
       return json({ ok: true });
     }
@@ -957,9 +961,11 @@ async function createRecord(request, env, person) {
     last_update_date: get('lastUpdateDate'), membership_expiry: get('membershipExpiry'),
   };
   for (const [k, v] of Object.entries(fields)) if (v && !isDate(v)) throw new HttpError(400, 'Please check the date: ' + k);
-  // Working with Children cards: only the expiry matters (an approval email, before the card arrives, gives its date instead)
-  if (type.wwcc_state) { if (!fields.expiry_date && !fields.issue_date) throw new HttpError(400, 'Please enter the expiry date on your card'); }
-  else if (!fields.issue_date) throw new HttpError(400, 'Please enter the date you obtained it');
+  // Which details this qualification asks for (set per qualification in the Control Centre)
+  const F = effectiveFields({ wwccState: type.wwcc_state, expiryType: rule.type, approvedProviders: parseJSON(type.approved_providers, null) }, parseJSON(type.fields, null));
+  // An approval email before the card arrives gives its date instead of an expiry
+  if (F.expiryDate === 'required' && !fields.expiry_date && !(type.allows_provisional && fields.issue_date)) throw new HttpError(400, type.wwcc_state ? 'Please enter the expiry date on your card' : 'Please enter the expiry date');
+  if (F.issueDate === 'required' && !fields.issue_date) throw new HttpError(400, 'Please enter the date you obtained it');
   if (fields.issue_date && fields.issue_date > todayBrisbane()) throw new HttpError(400, 'The issue date can’t be in the future');
   if (rule.type === 'membership_annual' && !fields.membership_expiry) throw new HttpError(400, `Please enter when your ${type.needs_membership || ''} membership expires`.replace('  ', ' '));
 
@@ -974,11 +980,11 @@ async function createRecord(request, env, person) {
   const id = newId();
   const licence = get('licenceNumber');
   const note = get('note');
-  // Working with Children Checks: the card number is how it's checked, so it's required
-  if (type.wwcc_state && !licence) throw new HttpError(400, 'Please enter your card number');
+  if (F.number === 'required' && !licence) throw new HttpError(400, type.wwcc_state ? 'Please enter your card number' : 'Please enter the certificate number');
   // QLD Blue Cards say P (paid) or V (volunteer). A volunteer card can't count for paid work.
-  const cardType = ['paid', 'volunteer'].includes(get('cardType')) ? get('cardType') : null;
-  if (type.wwcc_state === 'QLD' && !cardType) throw new HttpError(400, 'Please choose whether your card is Paid (P) or Volunteer (V)');
+  const cardType = F.cardType !== 'hidden' && ['paid', 'volunteer'].includes(get('cardType')) ? get('cardType') : null;
+  if (F.cardType === 'required' && !cardType) throw new HttpError(400, 'Please choose whether your card is Paid (P) or Volunteer (V)');
+  if (F.provider === 'required' && !get('provider')) throw new HttpError(400, 'Please choose the provider');
   if (type.id === 'wwcc_paid' && cardType === 'volunteer') throw new HttpError(400, 'A Volunteer (V) Blue Card can’t be accepted for paid work. You need a Paid (P) Blue Card. You can add this one as a Volunteer Blue Card instead.');
   // Updating an earlier certificate of the same qualification
   let replacesId = null;
@@ -1005,7 +1011,7 @@ async function createRecord(request, env, person) {
   if (twin) throw new HttpError(409, 'You’ve already added this certificate. Open it from My qualifications to see where it’s up to.');
   // Working with Children cards: the issuer is always that state's government (no training provider)
   const WWCC_ISSUER = { QLD: 'Queensland Government', NSW: 'NSW Government', VIC: 'Victorian Government', SA: 'South Australian Government', WA: 'WA Government', TAS: 'Tasmanian Government', ACT: 'ACT Government', NT: 'NT Government' };
-  const provider = type.wwcc_state ? (WWCC_ISSUER[type.wwcc_state] || null) : (get('provider') || '').slice(0, 120) || null;
+  const provider = F.provider !== 'hidden' ? (get('provider') || '').slice(0, 120) || null : type.wwcc_state ? (WWCC_ISSUER[type.wwcc_state] || null) : null;
   await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id, card_type)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?)`,
     id, person.id, type.id, encLicence, provider,
@@ -2619,9 +2625,19 @@ function cleanQualType(b, oldExpiry) {
   const familyLabel = family ? str(b.familyLabel, 80) : null;
   if (family && !familyLabel) throw new HttpError(400, 'Give the group a name, e.g. “Working with Children Check (paid)”');
   if (family && !states.length) throw new HttpError(400, 'A state version needs the state(s) it’s for');
+  // Which details it asks for: only what differs from the defaults is stored
+  let storedFields; // undefined: not sent, so an edit keeps what was there
+  if (b.fields && typeof b.fields === 'object') {
+    const base = defaultFields({ wwccState, expiryType: expiry.type, approvedProviders: providers.length ? providers : null });
+    const chosen = {};
+    for (const [k] of FIELDS) { const v = b.fields[k]; if (v !== undefined && !MODES.includes(v)) throw new HttpError(400, 'Choose Required, Optional or Not asked for each detail'); if (v && v !== base[k]) chosen[k] = v; }
+    const problem = fieldsProblem({ ...base, ...chosen }, expiry.type);
+    if (problem) throw new HttpError(400, problem);
+    storedFields = Object.keys(chosen).length ? JSON.stringify(chosen) : null;
+  }
   return { name, category, unitCode: str(b.unitCode, 40) || null, expiry, evidence, evidenceDocuments: Math.min(3, Math.max(1, docs)),
     approvedProviders: providers.length ? providers : null, allowsProvisional: !!b.allowsProvisional, note: str(b.note, 300) || null, wwccState,
-    states: states.length ? states : null, family, familyLabel };
+    states: states.length ? states : null, family, familyLabel, fields: storedFields };
 }
 
 // Phone numbers: blank -> null; Australian mobiles tidied to "0412 345 678";
