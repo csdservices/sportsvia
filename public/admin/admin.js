@@ -1563,37 +1563,43 @@ async function drawQual(id, reqId) {
   const simple = !t || ['none', 'years_from_issue', 'annual_update'].includes(t.expiry.type);
   const etype = t ? (simple ? t.expiry.type : 'keep') : 'years_from_issue';
   let fields = { ...(t ? t.fields : defaultFields({ expiryType: 'years_from_issue' })) };
+  const L = (text, hint) => `<span class="ql">${text}${hint ? ` <small>${hint}</small>` : ''}</span>`;
+  // An existing qualification opens locked: readable, but editing needs a confirmation
+  let locked = !!t;
   main().innerHTML += `<div class="page-head"><div><a class="small muted" href="${req ? '#/requests' : '#/quals'}">‹ ${req ? 'Qualification requests' : 'Qualifications'}</a><h1>${t ? esc(t.name) : 'Add a qualification'}</h1>
-      ${t ? `<div class="muted small">${t.usedBy.length ? `Needed by ${esc(t.usedBy.slice(0, 6).join(', '))}${t.usedBy.length > 6 ? ` and ${t.usedBy.length - 6} more` : ''}` : 'No roles use it yet'}${t.records ? ` · ${t.records} uploaded` : ''} · changes apply straight away to everyone</div>` : ''}</div></div>
+      ${t ? `<div class="qmeta">${t.wwccState ? `<span class="tag">WWCC · ${esc(t.wwccState)}</span>` : ''}${t.active ? '' : '<span class="tag">Retired</span>'}<span>${t.usedBy.length} role${t.usedBy.length === 1 ? '' : 's'}</span><span>${t.records} uploaded</span></div>
+        ${t.usedBy.length ? `<details class="qused"><summary>Which roles need it</summary><ul>${t.usedBy.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></details>` : ''}` : ''}</div></div>
+    ${t ? `<div class="glass qlock" id="qlock"><span class="qlock-ic">${svg('lock', 18, 2.4)}</span><div class="grow"><b>Locked</b><div class="small muted">Qualifications rarely change, so editing needs a confirmation. Changes apply straight away to everyone.</div></div>
+      <button type="button" class="btn" id="qunlock">Edit</button></div>` : ''}
     ${req ? `<section class="glass panel" style="margin-bottom:14px"><div class="meta">Request from ${esc(req.org_name)}</div><div class="title">${esc(req.name)}</div>${req.details ? `<div class="small muted">${esc(req.details)}</div>` : ''}
       <p class="small muted" style="margin:6px 0 0">Saving adds it to the list, marks the request as added and tells ${esc(req.requested_by_name || 'them')}.</p></section>` : ''}
     <form id="qf" class="qedit">
       <section class="glass panel"><h2>About it</h2>
-        <label class="field">Name<input name="name" required maxlength="120" value="${esc(t?.name || req?.name || '')}"></label>
-        <div class="two"><label class="field">Category<input name="category" list="qcatl" required maxlength="40" value="${esc(t?.category || '')}"></label>
-          <label class="field">Unit code <span class="muted">(optional)</span><input name="unitCode" maxlength="40" value="${esc(t?.unitCode || '')}"></label></div>
+        <label class="field">${L('Name')}<input name="name" required maxlength="120" value="${esc(t?.name || req?.name || '')}"></label>
+        <div class="two"><label class="field">${L('Category')}<input name="category" list="qcatl" required maxlength="40" value="${esc(t?.category || '')}"></label>
+          <label class="field">${L('Unit code', 'optional')}<input name="unitCode" maxlength="40" value="${esc(t?.unitCode || '')}"></label></div>
         <datalist id="qcatl">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-        <div class="two"><label class="field">How it expires<select name="expiryType">
+        <div class="two"><label class="field">${L('How it expires')}<select name="expiryType">
           ${!simple ? `<option value="keep" selected>Keep current rule: ${esc(Q_EXPIRY(t.expiry))}</option>` : ''}
           <option value="years_from_issue" ${etype === 'years_from_issue' ? 'selected' : ''}>A number of years after it’s issued</option>
           <option value="annual_update" ${etype === 'annual_update' ? 'selected' : ''}>Needs an update every year</option>
           <option value="none" ${etype === 'none' ? 'selected' : ''}>Doesn’t expire</option></select></label>
-          <label class="field" id="qyrs">Years<input name="expiryYears" type="number" min="1" max="10" value="${esc(t?.expiry.years || 1)}"></label></div>
-        <label class="field">What people need to upload<textarea name="evidence" rows="3" required maxlength="500">${esc(t?.evidence || '')}</textarea></label>
-        <div class="two"><label class="field">Documents needed<select name="evidenceDocuments">${[1, 2, 3].map((n) => `<option ${(t?.evidenceDocuments || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-          <label class="field">Working with Children Check?<select name="wwccState"><option value="">No</option>${Q_STATES.map(([c, n]) => `<option value="${c}" ${t?.wwccState === c ? 'selected' : ''}>Yes: ${esc(n)}</option>`).join('')}</select></label></div>
-        <div class="field"><span>Valid in <span class="muted">(leave all unticked if it’s national)</span></span><div class="qstates">${Q_STATES.map(([c]) => `<label><input type="checkbox" name="st" value="${c}" ${(t?.states || []).includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div></div>
-        <div class="two"><label class="field">State version of <span class="muted">(roles ask for the group; the place picks the state)</span><select name="family"><option value="">Not a state version</option>
+          <label class="field" id="qyrs">${L('Years')}<input name="expiryYears" type="number" min="1" max="10" value="${esc(t?.expiry.years || 1)}"></label></div>
+        <label class="field">${L('What people need to upload')}<textarea name="evidence" rows="3" required maxlength="500">${esc(t?.evidence || '')}</textarea></label>
+        <div class="two"><label class="field">${L('Documents needed')}<select name="evidenceDocuments">${[1, 2, 3].map((n) => `<option ${(t?.evidenceDocuments || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="field">${L('Working with Children Check?')}<select name="wwccState"><option value="">No</option>${Q_STATES.map(([c, n]) => `<option value="${c}" ${t?.wwccState === c ? 'selected' : ''}>Yes: ${esc(n)}</option>`).join('')}</select></label></div>
+        <div class="field">${L('Valid in', 'none ticked = national')}<div class="qstates">${Q_STATES.map(([c]) => `<label class="qst"><input type="checkbox" name="st" value="${c}" ${(t?.states || []).includes(c) ? 'checked' : ''}><span>${c}</span></label>`).join('')}</div></div>
+        <div class="two"><label class="field">${L('State version of', 'roles ask for the group; the place picks the state')}<select name="family"><option value="">Not a state version</option>
           ${families.map(([f, l]) => `<option value="${esc(f)}" ${t?.family === f ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="__new">A new group…</option></select></label>
-          <label class="field" id="qfamnew" hidden>Group name<input name="familyLabel" maxlength="80" placeholder="e.g. Working with Children Check (paid)"></label></div>
-        <label class="field">Approved providers <span class="muted">(optional, one per line: people choose from these)</span><textarea name="approvedProviders" rows="3">${esc((t?.approvedProviders || []).join('\n'))}</textarea></label>
-        <label class="small" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" name="allowsProvisional" ${t?.allowsProvisional ? 'checked' : ''}> Can be accepted provisionally (e.g. an approval email before the card arrives)</label>
-        <label class="field">Note for reviewers <span class="muted">(optional)</span><input name="note" maxlength="300" value="${esc(t?.note || req?.details || '')}"></label>
+          <label class="field" id="qfamnew" hidden>${L('Group name')}<input name="familyLabel" maxlength="80" placeholder="e.g. Working with Children Check (paid)"></label></div>
+        <label class="field">${L('Approved providers', 'optional · one per line · people choose from these')}<textarea name="approvedProviders" rows="3">${esc((t?.approvedProviders || []).join('\n'))}</textarea></label>
+        <label class="qcheck"><input type="checkbox" name="allowsProvisional" ${t?.allowsProvisional ? 'checked' : ''}> Can be accepted provisionally (e.g. an approval email before the card arrives)</label>
+        <label class="field">${L('Note for reviewers', 'optional')}<input name="note" maxlength="300" value="${esc(t?.note || req?.details || '')}"></label>
       </section>
-      <section class="glass panel" style="margin-top:14px"><div class="todo-head"><h2>Details people fill in</h2><button type="button" class="btn ghost sm" id="qreset">Use the defaults</button></div>
+      <section class="glass panel" style="margin-top:14px"><div class="todo-head"><h2>Details people fill in</h2><button type="button" class="btn ghost sm qedit-only" id="qreset">Use the defaults</button></div>
         <p class="small muted" style="margin:-4px 0 10px">Choose what the passport asks when someone adds this. A photo or file is always required.</p>
         <div id="qfields"></div><div id="qfprob" class="small bad-text" role="alert"></div></section>
-      <div class="row-btns" style="justify-content:flex-start;margin-top:14px"><button class="btn">${t ? 'Save changes' : req ? 'Add to the list and tell them' : 'Add to the list'}</button>
+      <div class="row-btns qsave" style="justify-content:flex-start;margin-top:14px"><button class="btn">${t ? 'Save changes' : req ? 'Add to the list and tell them' : 'Add to the list'}</button>
         ${t ? `<button type="button" class="btn ghost" id="qretire">${t.active ? 'Retire' : 'Bring back'}</button>` : ''}</div>
       <div id="qout"></div>
     </form>`;
@@ -1604,7 +1610,7 @@ async function drawQual(id, reqId) {
     const d = defaults();
     document.getElementById('qfields').innerHTML = FIELDS.map(([k, label]) => `<div class="qfrow"><div class="grow"><div class="title">${esc(label)}</div>${fields[k] === d[k] ? '<div class="meta">Default</div>' : `<div class="meta">Default: ${MODE_WORD[d[k]].toLowerCase()}</div>`}</div>
       <div class="seg-mini" role="group" aria-label="${esc(label)}">${['required', 'optional', 'hidden'].map((mo) => `<button type="button" data-f="${k}" data-m="${mo}" class="${fields[k] === mo ? 'on' : ''}">${MODE_WORD[mo]}</button>`).join('')}</div></div>`).join('');
-    for (const b of document.querySelectorAll('[data-f]')) b.onclick = () => { fields[b.dataset.f] = b.dataset.m; drawFields(); };
+    for (const b of document.querySelectorAll('[data-f]')) { b.disabled = locked; b.onclick = () => { fields[b.dataset.f] = b.dataset.m; drawFields(); }; }
     document.getElementById('qfprob').textContent = fieldsProblem(fields, expiryNow()) || '';
   };
   const yrs = () => { document.getElementById('qyrs').hidden = f.expiryType.value !== 'years_from_issue'; };
@@ -1616,6 +1622,22 @@ async function drawQual(id, reqId) {
   f.family.onchange = () => { document.getElementById('qfamnew').hidden = f.family.value !== '__new'; };
   document.getElementById('qreset').onclick = () => { fields = { ...defaults() }; drawFields(); };
   yrs(); drawFields();
+  // Locked: every control is read-only until they confirm
+  const setLocked = (on) => {
+    locked = on;
+    f.classList.toggle('locked', on);
+    for (const el of f.querySelectorAll('input, select, textarea, button')) el.disabled = on;
+    document.getElementById('qlock')?.classList.toggle('open', !on);
+  };
+  document.getElementById('qunlock')?.addEventListener('click', async () => {
+    const ok = await confirmBox(`Edit ${t.name}?`, `${t.usedBy.length ? `${t.usedBy.length} role${t.usedBy.length === 1 ? ' needs' : 's need'} it` : 'No roles use it yet'}${t.records ? ` and ${t.records} ${t.records === 1 ? 'person has' : 'people have'} uploaded it` : ''}. Saved changes apply straight away to everyone.`, 'Edit');
+    if (!ok) return;
+    setLocked(false);
+    const l = document.getElementById('qlock'); l.querySelector('b').textContent = 'Editing'; l.querySelector('.small').textContent = 'Save your changes, or go back to leave it as it was.';
+    l.querySelector('#qunlock').remove();
+    f.name.focus();
+  });
+  if (locked) setLocked(true);
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = { name: f.name.value, category: f.category.value, unitCode: f.unitCode.value, expiryType: f.expiryType.value, expiryYears: Number(f.expiryYears.value),

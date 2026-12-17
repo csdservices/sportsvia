@@ -642,3 +642,48 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width: 
 .seg-mini { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(var(--tint), .07); gap: 2px; }
 .seg-mini button { border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 700; padding: 7px 12px; border-radius: 999px; cursor: pointer; min-height: 34px; }
 .seg-mini button.on { background: var(--accent, #c8f55a); color: #0b1a10; }
+
+/* Selected filter chips: solid, readable in light and dark */
+button.chip.on, .chip.on, html body #org .chip.on { background: #c8f55a; color: #0b1a10; border-color: #b0e03c; }
+
+/* Qualifications editor: tidy on phones, and locked (read-only) */
+.qedit .field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-weight: 700; font-size: 13.5px; }
+.qedit .ql small { font-weight: 500; color: var(--muted); font-size: 12px; }
+.qedit .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.qedit .field input, .qedit .field select, .qedit .field textarea { font-size: 16px; }
+.qmeta { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 6px; font-size: 13.5px; color: var(--muted); }
+.qused { margin-top: 6px; font-size: 13.5px; }
+.qused summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+.qused ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+.qstates { display: flex; flex-wrap: wrap; gap: 8px; }
+.qst { position: relative; }
+.qst input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.qst span { display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(var(--tint), .16); font-weight: 700; font-size: 14px; }
+.qst input:checked + span { background: #c8f55a; color: #0b1a10; border-color: #b0e03c; }
+.qst input:focus-visible + span { outline: 2px solid #c8f55a; outline-offset: 2px; }
+.qcheck { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; font-size: 14px; font-weight: 600; }
+.qcheck input { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.qlock { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 22px; margin-bottom: 14px; }
+.qlock-ic { width: 38px; height: 38px; border-radius: 19px; display: grid; place-items: center; background: rgba(var(--tint), .08); flex: none; }
+.qlock.open .qlock-ic { background: #c8f55a; color: #0b1a10; }
+/* Locked: reads like a page, not a form */
+.qedit.locked .field input, .qedit.locked .field select, .qedit.locked .field textarea {
+  opacity: 1; color: var(--text); -webkit-text-fill-color: var(--text); background: rgba(var(--tint), .035); border-color: transparent; box-shadow: none;
+  appearance: none; -webkit-appearance: none; cursor: default; resize: none; }
+.qedit.locked .field input::placeholder { color: transparent; }
+.qedit.locked .qsave, .qedit.locked .qedit-only { display: none; }
+.qedit.locked .qst span { cursor: default; }
+.qedit.locked .qst input:not(:checked) + span { opacity: .45; }
+.qedit.locked .seg-mini button { cursor: default; opacity: 1; color: inherit; }
+.qedit.locked .seg-mini button:not(.on) { opacity: .4; }
+.qedit.locked .qcheck input { opacity: 1; }
+@media (max-width: 700px) {
+  .qedit .two { grid-template-columns: 1fr; }
+  .qfrow { gap: 8px; }
+  .qfrow .seg-mini { width: 100%; }
+  .qfrow .seg-mini button { flex: 1; }
+  .qlock { flex-wrap: wrap; }
+  .qlock .btn { width: 100%; }
+}
+.qedit .field, .qedit .ql { text-align: left; align-items: stretch; justify-content: flex-start; }
+.qedit .panel h2, .qfrow { text-align: left; }
