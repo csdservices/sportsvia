@@ -1264,7 +1264,9 @@ test('date obtained is required (a WWCC needs its expiry instead), a WWCC needs 
   // A paid card is fine for volunteer work
   const pv = await submit(p, { qualTypeId: 'wwcc_volunteer', expiryDate: '2029-09-01', licenceNumber: '3333333/1', cardType: 'paid' });
   assert.equal(pv.status, 201);
-  assert.equal(env.DB._raw.prepare('SELECT card_type FROM qualification_records WHERE id = ?').get((await pv.json()).id).card_type, 'paid');
+  const pvRow = env.DB._raw.prepare('SELECT card_type, provider FROM qualification_records WHERE id = ?').get((await pv.json()).id);
+  assert.equal(pvRow.card_type, 'paid');
+  assert.equal(pvRow.provider, 'Queensland Government', 'a Blue Card is always issued by the Queensland Government');
 });
 
 test('a new certificate updates the old one, which is kept as history', async () => {

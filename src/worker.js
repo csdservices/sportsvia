@@ -1003,9 +1003,12 @@ async function createRecord(request, env, person) {
   const twin = await first(db, `SELECT id FROM qualification_records WHERE person_id = ? AND qual_type_id = ? AND status NOT IN ('rejected','withdrawn')
     AND issue_date IS ? AND expiry_date IS ? AND licence_number IS ?`, person.id, type.id, fields.issue_date ?? null, fields.expiry_date ?? null, encLicence);
   if (twin) throw new HttpError(409, 'You’ve already added this certificate. Open it from My qualifications to see where it’s up to.');
+  // Working with Children cards: the issuer is always that state's government (no training provider)
+  const WWCC_ISSUER = { QLD: 'Queensland Government', NSW: 'NSW Government', VIC: 'Victorian Government', SA: 'South Australian Government', WA: 'WA Government', TAS: 'Tasmanian Government', ACT: 'ACT Government', NT: 'NT Government' };
+  const provider = type.wwcc_state ? (WWCC_ISSUER[type.wwcc_state] || null) : (get('provider') || '').slice(0, 120) || null;
   await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id, card_type)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?)`,
-    id, person.id, type.id, encLicence, (get('provider') || '').slice(0, 120) || null,
+    id, person.id, type.id, encLicence, provider,
     fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead, replacesId, cardType);
   for (const f of files) {
     const docId = newId();

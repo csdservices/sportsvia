@@ -1988,7 +1988,8 @@ async function viewAdd(typeId, replacesId = null) {
   const wwcc = !!t.wwccState;
   const autoYears = t.expiryType === 'years_from_issue' ? t.expiryYears : null;
   const showExpiry = ['years_from_issue', 'annual_update', 'org_managed_annual'].includes(t.expiryType);
-  const providerField = t.approvedProviders
+  // Working with Children cards are always issued by the state government: nothing to ask
+  const providerField = wwcc ? '' : t.approvedProviders
     ? `<label class="field">Provider <span class="req">required</span><select name="provider" required><option value="">Choose…</option>${t.approvedProviders.map((p) => `<option>${esc(p)}</option>`).join('')}</select></label>`
     : `<label class="field">Training provider <span class="hint">optional</span><input name="provider" maxlength="120" placeholder="e.g. Royal Life Saving Society"></label>`;
   const expiryText = { years_from_issue: `Valid for ${t.expiryYears} year${t.expiryYears === 1 ? '' : 's'} from the date you obtained it.`, annual_update: 'Needs an annual update.',

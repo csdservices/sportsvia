@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.77.1 — 2026-12-17
+- **Working with Children cards don't ask for a training provider.** The issuer is recorded automatically as that state's government (QLD Blue Card: Queensland Government).
+
 ## 0.77.0 — 2026-12-16
 - **QLD Blue Card: Paid (P) or Volunteer (V)** is recorded with every card (new **Card type**, required on QLD cards; read automatically from the big P or V). A **Volunteer (V) card can't be accepted for paid work**: the form says so and points to adding it as a Volunteer Blue Card; the server refuses it too. A Paid card is fine for volunteer work. Card type shows on the record and in the verifier's check, with the read value; a mismatch is flagged. Migration 0052.
 - **Working with Children cards (e.g. QLD Blue Card)**: only the **expiry date** is asked (required); the date obtained isn't. Waiting for the card with an approval email: the approval email's date instead.
