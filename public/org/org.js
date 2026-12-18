@@ -169,7 +169,7 @@ function shell(content, active) {
       <div class="org-phonebar">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="opb-logo">` : `<span class="org-mono opb-logo">${esc(initialsOf(o.name))}</span>`}
         <div class="grow opb-txt"><span class="opb-tag">${svg('tree', 11, 2.6)} ${o.support ? 'SportsVIA support view' : esc([{ owner: 'Owner', admin: 'Admin', approver: 'Approver' }[o.role] || 'Organisation portal', o.scopeName].filter(Boolean).join(' · '))}</span><b>${esc(o.name)}</b></div>
         <button type="button" class="opb-btn" id="opbsearch" aria-label="Search">${svg('search', 18, 2.4)}</button>
-        <a class="opb-btn opb-exit" href="${o.support ? `/admin/#/org?id=${encodeURIComponent(o.id)}` : '/'}" aria-label="${o.support ? 'Exit support view' : 'Exit organisation view, back to my passport'}">${svg('exit', 18, 2.4)}<span>Exit</span></a></div>
+        <a class="opb-btn opb-exit" href="${o.support ? `/admin/#/org?id=${encodeURIComponent(o.id)}` : '/#/me'}" aria-label="${o.support ? 'Exit support view' : 'Exit organisation view, back to my passport'}">${svg('exit', 18, 2.4)}<span>Exit</span></a></div>
       <div class="brand org-brand">${o.logoUrl ? `<img src="${esc(o.logoUrl)}" alt="" class="org-logo">` : `<span class="org-mono">${esc(initialsOf(o.name))}</span>`}
         <div class="grow"><div class="org-name">${esc(o.name)}</div>${o.scopeName ? `<div class="meta">${esc(ROLE_NAME[o.role])} · ${esc(o.scopeName)}</div>` : ''}</div></div>
       ${comp ? `<a href="#/overview" class="org-status t-${comp.tone}">${orb(comp.tone, 40)}<span class="grow"><b>${esc(comp.word)}</b><small>${comp.pct === null ? 'Add roles to see status' : `${comp.pct}% compliant${comp.non ? ` · ${comp.non} need${comp.non === 1 ? 's' : ''} action` : ''}`}</small></span><span class="org-status-go" aria-hidden="true">›</span></a>` : ''}
@@ -182,7 +182,7 @@ function shell(content, active) {
       </nav>
 
       ${o.support ? `<a class="exit-org" href="/admin/#/org?id=${encodeURIComponent(o.id)}"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit support view</b><small>Back to the Control Centre</small></span></a>`
-        : `<a class="exit-org" href="/"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>`}
+        : `<a class="exit-org" href="/#/me"><span class="exit-ic">${svg('exit', 18, 2.4)}</span><span><b>Exit organisation view</b><small>Go back to my passport</small></span></a>`}
       <div class="powered"><img src="/brand/orb.svg" alt="" width="22" height="22"> Powered by SportsVIA</div>
       <div class="small" style="color:var(--faint);padding:6px 12px 0" id="ver"></div>
     </aside>
