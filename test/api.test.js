@@ -1177,6 +1177,33 @@ test('staff can download all their data, and close their account', async () => {
   assert.equal((await get('/api/me', again)).records.length, 0);
 });
 
+test('when someone unlinks themselves, admins are told and must acknowledge it with CONFIRM; former records stay viewable', async () => {
+  const p = await signIn('quitter@example.com', 'Quinn', 'Quitter');
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'Quitter role', requirements: [{ level: 'mandatory', rule: 'cpr' }] })).json();
+  await post('/api/org/gsa/invitations', owner, { email: 'quitter@example.com', positionIds: [role.id] });
+  const inv = (await get('/api/me', p)).invitations[0].id;
+  await post(`/api/memberships/${inv}/accept`, p, {});
+  const rec = (await (await submit(p, { qualTypeId: 'cpr', issueDate: '2026-06-01' })).json()).id;
+  await post(`/api/org/gsa/records/${rec}/approval`, owner, { decision: 'approved' });
+  assert.equal((await post(`/api/memberships/${inv}/leave`, p)).status, 200);
+  // Bell for the owner, and listed until acknowledged
+  const bell = await get('/api/org/gsa/inbox', owner);
+  assert.ok(bell.items.some((x) => /Quinn Quitter unlinked/.test(x.title) && x.tone === 'bad'));
+  const l = await get('/api/org/gsa/leavers', owner);
+  assert.ok(l.some((x) => x.membershipId === inv && x.roles.includes('Quitter role')));
+  // Former page: roles and the approved record
+  const f = await get(`/api/org/gsa/members/${inv}/former`, owner);
+  assert.equal(f.how, 'left'); assert.equal(f.needsAck, true);
+  assert.ok(f.roles.some((r) => r.positionName === 'Quitter role'));
+  assert.ok(f.records.some((r) => r.id === rec && r.decision === 'approved'));
+  // Needs CONFIRM typed
+  assert.equal((await post(`/api/org/gsa/members/${inv}/acknowledge-left`, owner, { confirm: 'yes' })).status, 400);
+  assert.equal((await post(`/api/org/gsa/members/${inv}/acknowledge-left`, owner, { confirm: 'CONFIRM' })).status, 200);
+  assert.ok(!(await get('/api/org/gsa/leavers', owner)).some((x) => x.membershipId === inv));
+  const after = await get(`/api/org/gsa/members/${inv}/former`, owner);
+  assert.equal(after.needsAck, false); assert.ok(after.ackAt);
+});
+
 test('nobody can lock themselves out by changing their own organisation access', async () => {
   const units = await get('/api/org/gsa/units', owner);
   const club = units.units.find((u) => u.kind === 'club') || units.units[0];

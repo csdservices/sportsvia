@@ -31,6 +31,7 @@ import { siteApi, adminEnquiries } from './site.js';
 import { customerSupportApi, adminSupportApi } from './support.js';
 import { adminLicenceApi, subscriptionInfo } from './licences.js';
 import { businessApi } from './business.js';
+import { tellOrgSomeoneLeft } from './leavers.js';
 import { wrapDb, encField, encryptExisting, runBackup, runRetention } from './protect.js';
 // The database as the app sees it: dates of birth and licence numbers decrypted (see protect.js)
 const protectEnv = (env) => (env.DB?.__protected ? env : { ...env, DB: wrapDb(env.DB, env) });
@@ -216,7 +217,10 @@ async function api(request, env, url) {
     // Organisations keep what they reviewed (see the Privacy Policy). Everything else of yours is deleted.
     const mems = await all(db, "SELECT * FROM memberships WHERE person_id = ? AND status IN ('active','invited')", person.id);
     for (const mem of mems) {
-      if (mem.status === 'active') await endMembership(db, mem, person.id);
+      if (mem.status === 'active') {
+        await endMembership(db, mem, person.id);
+        try { await tellOrgSomeoneLeft(env, { ...mem, ended_on: todayBrisbane() }, person); } catch (e) { console.error('leaver alert failed', e); }
+      }
       else await run(db, "UPDATE memberships SET status = 'declined', responded_at = datetime('now') WHERE id = ?", mem.id);
     }
     const mine = await all(db, `SELECT r.id, (SELECT count(*) FROM record_approvals a WHERE a.record_id = r.id) AS reviewed FROM qualification_records r WHERE r.person_id = ?`, person.id);
@@ -1299,7 +1303,9 @@ async function respondToMembership(env, person, id, action) {
   if (action === 'leave') {
     if (mem.status !== 'active') throw new HttpError(400, 'You are not linked to this organisation');
     await endMembership(db, mem, person.id);
+    await run(db, 'UPDATE memberships SET left_ack_at = NULL, left_ack_by = NULL WHERE id = ?', mem.id);
     await audit(db, person.id, 'membership_left', 'membership', id, { orgId: mem.org_id });
+    try { await tellOrgSomeoneLeft(env, { ...mem, ended_on: todayBrisbane() }, person); } catch (e) { console.error('leaver alert failed', e); }
     return json({ ok: true });
   }
   if (mem.status !== 'invited') throw new HttpError(400, 'This invitation has already been answered');
@@ -1842,6 +1848,61 @@ async function orgApi(request, env, person, orgId, p) {
     return json({ ok: true });
   }
 
+  // People who unlinked themselves and haven't been acknowledged yet (shown under Requires attention)
+  if (p === '/leavers' && m === 'GET') {
+    const inScope = await scopeSet();
+    const rows = (await all(db, `SELECT m.id, m.email, m.ended_at, pe.given_name, pe.family_name FROM memberships m JOIN people pe ON pe.id = m.person_id
+      WHERE m.org_id = ? AND m.status = 'ended' AND m.ended_by = m.person_id AND m.left_ack_at IS NULL ORDER BY m.ended_at DESC LIMIT 100`, orgId)).filter((x) => !inScope || inScope.has(x.id));
+    const roles = rows.length ? await all(db, `SELECT a.membership_id, a.unit_id, po.name FROM appointments a JOIN positions po ON po.id = a.position_id
+      WHERE a.org_id = ? AND a.membership_id IN (${rows.map(() => '?').join(',')})`, orgId, ...rows.map((x) => x.id)) : [];
+    return json(rows.map((x) => ({ membershipId: x.id, name: `${x.given_name || ''} ${x.family_name || ''}`.trim() || x.email, endedAt: x.ended_at,
+      roles: [...new Set(roles.filter((r) => r.membership_id === x.id && unitInScope(scope, r.unit_id)).map((r) => r.name))] })));
+  }
+  // Someone who has left or been removed: what they did here, and the records you reviewed (kept 7 years)
+  if ((match = p.match(/^\/members\/([^/]+)\/former$/)) && m === 'GET') {
+    const mem = await first(db, `SELECT m.*, pe.given_name, pe.family_name, pe.public_id, pe.date_of_birth FROM memberships m LEFT JOIN people pe ON pe.id = m.person_id
+      WHERE m.id = ? AND m.org_id = ? AND m.status = 'ended'`, match[1], orgId);
+    if (!mem) throw new HttpError(404, 'Not found');
+    await needMember(mem.id);
+    const kept = retained(mem.ended_at, today);
+    const catalogue = await loadCatalogue(db);
+    const recs = kept ? await orgAccessibleRecords(db, orgId, mem, catalogue, today) : [];
+    const ids = recs.map((r) => r.id), inl = ids.map(() => '?').join(',');
+    const docs = ids.length ? await all(db, `SELECT id, record_id, filename, content_type FROM documents WHERE record_id IN (${inl}) ORDER BY uploaded_at`, ...ids) : [];
+    const decisions = ids.length ? await all(db, `SELECT ra.record_id, ra.decision, ra.note, ra.decided_at, pe.given_name, pe.family_name FROM record_approvals ra LEFT JOIN people pe ON pe.id = ra.decided_by
+      WHERE ra.org_id = ? AND ra.record_id IN (${inl}) ORDER BY ra.decided_at`, orgId, ...ids) : [];
+    const roles = await all(db, `SELECT a.unit_id, a.start_date, a.end_date, po.name FROM appointments a JOIN positions po ON po.id = a.position_id
+      WHERE a.membership_id = ? AND a.org_id = ? ORDER BY a.start_date`, mem.id, orgId);
+    const who = async (id) => { const x = id && await first(db, 'SELECT given_name, family_name FROM people WHERE id = ?', id); return x ? `${x.given_name || ''} ${x.family_name || ''}`.trim() : null; };
+    return json({
+      membershipId: mem.id, name: `${mem.given_name || ''} ${mem.family_name || ''}`.trim() || mem.invited_name || mem.email, email: mem.email, publicId: mem.public_id,
+      dateOfBirth: mem.date_of_birth || null, since: mem.responded_at, endedAt: mem.ended_at, how: mem.ended_by && mem.ended_by === mem.person_id ? 'left' : 'removed',
+      removedBy: mem.ended_by && mem.ended_by !== mem.person_id ? await who(mem.ended_by) : null,
+      keptUntil: mem.ended_at ? `${Number(mem.ended_at.slice(0, 4)) + 7}${mem.ended_at.slice(4, 10)}` : null, kept,
+      needsAck: mem.ended_by === mem.person_id && !mem.left_ack_at, ackAt: mem.left_ack_at, ackBy: await who(mem.left_ack_by), canAck: canManage,
+      roles: roles.filter((r) => unitInScope(scope, r.unit_id)).map((r) => ({ positionName: r.name, place: r.unit_id ? unitPath(units, r.unit_id) : null, startDate: r.start_date, endDate: r.end_date })),
+      records: recs.map((r) => {
+        const last = decisions.filter((d) => d.record_id === r.id).pop();
+        return { id: r.id, name: catalogue[r.qual_type_id]?.name || r.qual_type_id, licenceNumber: r.licence_number, provider: r.provider, issueDate: r.issue_date, expiryDate: r.expiry_date,
+          sportsviaStatus: r.status, decision: last?.decision || null, decidedAt: last?.decided_at || null, decidedBy: last ? `${last.given_name || ''} ${last.family_name || ''}`.trim() : null,
+          documents: docs.filter((d) => d.record_id === r.id).map((d) => ({ id: d.id, filename: d.filename, contentType: d.content_type })) };
+      }),
+    });
+  }
+  // Acknowledge that someone unlinked themselves (typed CONFIRM)
+  if ((match = p.match(/^\/members\/([^/]+)\/acknowledge-left$/)) && m === 'POST') {
+    needManage();
+    const b = await request.json().catch(() => ({}));
+    if (String(b.confirm || '').trim() !== 'CONFIRM') throw new HttpError(400, 'Type CONFIRM to acknowledge');
+    const mem = await first(db, "SELECT * FROM memberships WHERE id = ? AND org_id = ? AND status = 'ended' AND ended_by = person_id", match[1], orgId);
+    if (!mem) throw new HttpError(404, 'Not found');
+    await needMember(mem.id);
+    if (mem.left_ack_at) return json({ ok: true, already: true });
+    await run(db, "UPDATE memberships SET left_ack_at = datetime('now'), left_ack_by = ? WHERE id = ?", person.id, mem.id);
+    await run(db, "UPDATE notifications SET read_at = COALESCE(read_at, datetime('now')) WHERE audience = 'org' AND org_id = ? AND kind = 'member_left' AND link LIKE ?", orgId, `%left=${mem.id}`);
+    await audit(db, person.id, 'member_left_acknowledged', 'membership', mem.id, { orgId });
+    return json({ ok: true });
+  }
   if ((match = p.match(/^\/members\/([^/]+)\/end$/)) && m === 'POST') {
     needManage();
     const mem = await first(db, "SELECT * FROM memberships WHERE id = ? AND org_id = ? AND status IN ('invited','active')", match[1], orgId);
@@ -1850,6 +1911,7 @@ async function orgApi(request, env, person, orgId, p) {
     // Removing someone from the whole organisation is for organisation admins; others can cancel their own invitations
     if (mem.status === 'active') needOrgAdmin();
     await endMembership(db, mem, person.id);
+    await run(db, "UPDATE memberships SET left_ack_at = datetime('now'), left_ack_by = ? WHERE id = ?", person.id, mem.id);
     await audit(db, person.id, 'membership_ended', 'membership', mem.id, { orgId });
     return json({ ok: true });
   }

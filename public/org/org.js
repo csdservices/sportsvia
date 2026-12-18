@@ -253,6 +253,8 @@ async function renderPage() {
   if (!pageOn(page)) { shell('', navPage); return drawLocked(PAGE_FEATURE[page]); }
   try {
     if (page === 'person') {
+      const left = new URLSearchParams(location.hash.split('?')[1] || '').get('left');
+      if (left) { shell('', navPage); window.scrollTo(0, 0); return drawFormer(left); }
       const id = new URLSearchParams(location.hash.split('?')[1] || '').get('m');
       const [members, approvals] = await Promise.all([load('members'), load('approvals'), load('positions'), load('units')]);
       shell('', navPage);
@@ -277,7 +279,7 @@ async function renderPage() {
     }
     if (page === 'wwcc') { const [w] = await Promise.all([load('wwcc'), load('members').catch(() => {})]); shell('', page); return drawWwcc(w); }
     if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
-    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null, page === 'overview' ? load('documents').catch(() => null) : null, page === 'overview' ? load('wwcc').catch(() => null) : null]);
+    const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null, page === 'overview' ? load('documents').catch(() => null) : null, page === 'overview' ? load('wwcc').catch(() => null) : null, ['overview', 'members'].includes(page) ? load('leavers').catch(() => null) : null]);
     shell('', page);
     if (page === 'training') {
       const tid = new URLSearchParams(location.hash.split('?')[1] || '').get('t');
@@ -1354,6 +1356,8 @@ function todoItems(members, approvals) {
   for (const e of eqAll.filter((e) => e.status === 'out' && !(cache.equipment?.problems || []).some((x) => x.equipmentId === e.id))) items.push({ rank: 0.6, tone: 'bad', title: `${e.name} is out of service`, sub: e.outOfService?.note || 'Put it back in service once it’s fixed', go: pg(e)[0], goLabel: pg(e)[1] });
   for (const e of eqAll.filter((e) => e.status === 'overdue')) items.push({ rank: 1.5, tone: 'bad', title: `${e.name} ${e.kind === 'checklist' ? '' : 'check '}is overdue`, sub: `It was due by ${timeWord(e.dueTime)} today`, go: pg(e)[0], goLabel: pg(e)[1] });
   for (const e of eqAll.filter((e) => e.status === 'missed')) items.push({ rank: 4.5, tone: 'warn', title: `${e.name} wasn’t ${e.kind === 'checklist' ? 'done' : 'checked'} last ${({ daily: 'day', weekly: 'week', monthly: 'month' })[e.frequency]}`, sub: [e.place, e.frequencyWord + (e.kind === 'checklist' ? '' : ' check')].filter(Boolean).join(' · '), go: pg(e)[0], goLabel: pg(e)[1] });
+  // People who unlinked themselves: stays here until an admin acknowledges it
+  for (const x of cache.leavers || []) items.push({ rank: 0.1, tone: 'bad', title: `${x.name} unlinked themselves`, sub: `${x.roles.length ? `Was ${x.roles.join(', ')}. ` : ''}Make sure they’re not rostered, then acknowledge it.`, go: `#/person?left=${encodeURIComponent(x.membershipId)}`, goLabel: 'Review' });
   const active = members.filter((m) => m.status === 'active');
   const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
   const blocking = (m) => m.roles.filter((r) => !r.ended).flatMap((r) => r.blocking);
@@ -2098,6 +2102,7 @@ function drawMembers(members) {
       const start = act.filter((m) => (m.roles || []).filter((r) => !r.ended).every((r) => r.upcoming)).length, norole = members.filter((m) => m.status === 'active').length - act.length;
       return `<section class="glass panel mcount"><div class="mc-main"><b>${act.length}</b><span><span class="mc-l">active member${act.length === 1 ? '' : 's'}</span><span class="meta">Linked with a current role${start ? `, including ${start} starting soon` : ''}.${isOrgAdmin() ? ' <a href="#/billing">This is what you’re billed for</a>.' : ''}</span></span></div>
         <div class="mc-side">${inv ? `<span><b>${inv}</b> invited</span>` : ''}${norole ? `<span><b>${norole}</b> with no current role</span>` : ''}</div></section>`; })()}
+    ${leaversBanner()}
     ${expiryPanelHtml(members)}
     <div class="tools" style="margin-top:0">
       <input type="search" id="mtext" placeholder="Search name, email or role" value="${esc(mfilter.text)}" aria-label="Search members">
@@ -2153,7 +2158,7 @@ async function drawInactive(members) {
   const group = (title, help, list) => list ? `<div class="inact-group"><div class="label">${title}</div><p class="small muted" style="margin:2px 0 6px">${help}</p><ul class="olist">${list}</ul></div>` : '';
   box.innerHTML = n ? `
     ${group('No current role', 'Still linked, but none of their roles here are current. Add a role, or remove them if they’ve finished.', d.noRole.map((x) => row(x, [x.email, x.lastRole ? `Last role: ${x.lastRole}` : 'Never had a role'].filter(Boolean).join(' · '), `<button class="btn ghost sm" data-open="${esc(x.membershipId)}">Open</button>`)).join(''))}
-    ${group('Left or removed', 'Their records you reviewed are kept for 7 years after they finish, then deleted.', d.left.map((x) => row(x, [x.how === 'left' ? 'Unlinked themselves' : 'Removed', x.endedAt ? dmy(x.endedAt.slice(0, 10)) : '', x.roles.join(', '), x.keptUntil ? `kept until ${dmy(x.keptUntil)}` : ''].filter(Boolean).join(' · '), again(x))).join(''))}
+    ${group('Left or removed', 'Open someone to see the roles they held and the qualifications you reviewed. These are kept for 7 years after they finish, then deleted.', d.left.map((x) => row(x, [x.how === 'left' ? 'Unlinked themselves' : 'Removed', x.endedAt ? dmy(x.endedAt.slice(0, 10)) : '', x.roles.join(', '), x.keptUntil ? `kept until ${dmy(x.keptUntil)}` : ''].filter(Boolean).join(' · '), `<a class="btn ghost sm" href="#/person?left=${encodeURIComponent(x.membershipId)}">Records</a>${again(x)}`)).join(''))}
     ${group('Declined invitations', 'They chose not to link with you.', d.declined.map((x) => row(x, [x.email, x.at ? `Declined ${dmy(x.at.slice(0, 10))}` : ''].filter(Boolean).join(' · '), again(x))).join(''))}`
     : '<p class="small muted">No one. People who leave, are removed, decline an invitation or have no current role show here.</p>';
   for (const b of box.querySelectorAll('[data-open]')) b.onclick = () => openMember(members, b.dataset.open);
@@ -2401,6 +2406,55 @@ async function remindMember(m, btn) {
 // ------------------------------------------------------------ person page
 const reqTone = (q) => ['met', 'manual_check', 'exempt'].includes(q.result) ? 'ok' : q.result === 'pending' && q.pendingWith === 'sportsvia' ? 'info'
   : ['expiring', 'grace', 'due_after_start', 'provisional', 'pending'].includes(q.result) && !q.blocks ? 'warn' : q.blocks ? 'bad' : 'warn';
+// Unacknowledged leavers, at the top of Members
+function leaversBanner() {
+  const l = cache.leavers || [];
+  if (!l.length) return '';
+  return `<section class="glass panel leaver-banner">${orb('bad', 22)}<div class="grow"><b>${l.length === 1 ? `${esc(l[0].name)} unlinked themselves` : `${l.length} people unlinked themselves`}</b>
+    <div class="meta">Their roles have ended and they no longer count towards your compliance. Make sure they’re not rostered, then acknowledge each one.</div>
+    <ul class="leaver-list">${l.map((x) => `<li><a href="#/person?left=${encodeURIComponent(x.membershipId)}">${esc(x.name)}</a><span class="meta">${esc([x.roles.join(', '), x.endedAt ? `left ${dmy(x.endedAt)}` : ''].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul></div></section>`;
+}
+// Someone who has left or been removed: read-only, with what you reviewed (kept 7 years)
+async function drawFormer(id) {
+  const main = document.querySelector('main');
+  let d;
+  try { d = await (await api(`/org/${encodeURIComponent(orgId)}/members/${encodeURIComponent(id)}/former`)).json(); }
+  catch { main.innerHTML = '<a class="backlink" href="#/members">‹ Back</a><section class="glass panel"><p class="muted">This person’s records couldn’t be found. They may be outside the places you look after.</p></section>'; return; }
+  const first = (d.name || '').split(' ')[0] || 'They';
+  const decisionPill = (r) => r.decision === 'approved' ? pill('ok', 'You approved') : r.decision === 'rejected' ? pill('bad', 'You didn’t approve') : pill('info', 'Reviewed');
+  main.innerHTML = `
+    <a class="backlink" href="#/members">‹ Back</a>
+    <section class="glass panel phead">
+      <span class="oavatar big">${esc(initialsOf(d.name))}</span>
+      <div class="grow"><h1>${esc(d.name)}</h1>
+        <div class="meta">${esc([d.publicId, d.since ? `linked ${dmy(d.since)}` : '', d.endedAt ? `${d.how === 'left' ? 'unlinked themselves' : `removed${d.removedBy ? ` by ${d.removedBy}` : ''}`} ${dmy(d.endedAt)}` : ''].filter(Boolean).join(' · '))}</div>
+        <div class="pcontact"><span>${esc(d.email)}</span>${d.dateOfBirth ? `<span>Born ${dmy(d.dateOfBirth)}</span>` : ''}</div></div>
+      <div class="pstatus">${orbLabel('none', d.how === 'left' ? 'Left' : 'Removed')}</div>
+    </section>
+    ${d.needsAck ? `<section class="glass panel leaver-banner">${orb('bad', 22)}<div class="grow"><b>${esc(first)} unlinked themselves${d.endedAt ? ` on ${dmy(d.endedAt)}` : ''}</b>
+      <div class="meta">All their roles here ended straight away, so they no longer count towards your compliance. If they’re still rostered or working, they aren’t covered by your checks. Remove them from rosters or invite them again.</div>
+      ${d.canAck ? '<div class="row-btns" style="margin-top:10px"><button class="btn" id="ack">Acknowledge…</button><button class="btn ghost" id="reinv">Invite again</button></div>' : '<p class="small muted" style="margin:8px 0 0">An admin needs to acknowledge this.</p>'}</div></section>`
+      : d.ackAt ? `<p class="small muted">Acknowledged${d.ackBy ? ` by ${esc(d.ackBy)}` : ''} on ${dmy(d.ackAt)}.</p>` : ''}
+    <h2 class="sect">Roles they held</h2>
+    <section class="glass panel"><ul class="reqs">${d.roles.map((r) => `<li><span class="grow"><b>${esc(r.positionName)}</b><br><span class="meta">${esc([r.place, `${dmy(r.startDate)} to ${r.endDate ? dmy(r.endDate) : '—'}`].filter(Boolean).join(' · '))}</span></span></li>`).join('') || '<li class="muted small">No roles recorded.</li>'}</ul></section>
+    <h2 class="sect">Qualifications you reviewed</h2>
+    <p class="small muted" style="margin:-4px 0 8px">${d.kept ? `Kept as part of your records until ${dmy(d.keptUntil)}, then deleted. Only what you reviewed while they were linked is kept. Anything they added later isn’t shared with you.` : 'The 7 years these were kept for have passed, so they’ve been deleted.'}</p>
+    <section class="glass panel"><ul class="reqs">${d.records.map((r) => `<li class="frec"><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? `obtained ${dmy(r.issueDate)}` : '', r.expiryDate ? `expires ${dmy(r.expiryDate)}` : '', r.decidedAt ? `reviewed ${dmy(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy}` : ''}` : ''].filter(Boolean).join(' · '))}</span>
+        ${r.documents.length ? `<span class="frec-docs">${r.documents.map((doc) => `<button class="link small" data-doc="${esc(doc.id)}">${svg('doc', 14, 2)} ${esc(doc.filename)}</button>`).join('')}</span>` : ''}</span>
+        <span class="stack">${decisionPill(r)}</span></li>`).join('') || '<li class="muted small">Nothing kept.</li>'}</ul></section>
+    <p class="small muted">For a PDF, use Reports &amp; data › Build an evidence pack.</p>`;
+  const docs = d.records.flatMap((r) => r.documents);
+  for (const b of main.querySelectorAll('[data-doc]')) b.onclick = () => { const doc = docs.find((x) => x.id === b.dataset.doc); openViewer({ src: `/api/documents/${doc.id}`, filename: doc.filename, contentType: doc.contentType }); };
+  document.getElementById('reinv')?.addEventListener('click', () => inviteForm({ email: d.email, name: d.name }));
+  document.getElementById('ack')?.addEventListener('click', async () => {
+    const ok = await typeConfirm(`Acknowledge that ${d.name} has left?`, `<p style="margin:0 0 8px">${esc(first)} unlinked themselves${d.endedAt ? ` on ${dmy(d.endedAt)}` : ''}. Their roles ended that day${d.roles.length ? ` (${esc([...new Set(d.roles.map((r) => r.positionName))].join(', '))})` : ''}.</p><p style="margin:0">By confirming, you’re saying your organisation knows they’ve left and has made sure they won’t work without being linked. This is recorded with your name.</p>`, 'Acknowledge');
+    if (!ok) return;
+    try { await api(`/org/${encodeURIComponent(orgId)}/members/${encodeURIComponent(d.membershipId)}/acknowledge-left`, { method: 'POST', body: JSON.stringify({ confirm: 'CONFIRM' }) }); }
+    catch (e) { return flash(e.message || 'Couldn’t save that', 'bad'); }
+    cache.leavers = null; cache.inactive = null; flash('Acknowledged');
+    drawFormer(id);
+  });
+}
 function drawPerson(m, ap) {
   const roles = m.roles.filter((r) => !r.ended);
   const waiting = ap.waiting.filter((a) => a.membershipId === m.membershipId);

@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.80.0 — 2026-12-19
+- **Passport organisation tiles**: with more than one organisation, they show as a grid of tiles (logo, full name, count badge) instead of a sideways strip, which clashed with swiping between tabs.
+- **Someone unlinks themselves**: the organisation's admins (and admins of the places they worked) get a bell and email straight away. It stays under **Requires attention** and as a banner on Members until an admin **acknowledges** it by typing CONFIRM (recorded with their name). Closing a passport account does the same. Admin removals need no acknowledgement. Migration 0056 (`memberships.left_ack_at/by`; earlier leavers marked acknowledged).
+- **Former members' records**: Members › Not active › **Records** opens a read-only page for anyone who left or was removed: roles held with dates, the qualifications you reviewed (decision, who and when, evidence in the viewer), kept-until date and acknowledgement.
+
 ## 0.79.0 — 2026-12-17
 - **Ready to approve** (verification queue): uploads where the automated read matches everything entered (name, number, dates, approved provider), nothing flagged, not expired and not a Blue Card are grouped; review thumbnails, untick any, approve the rest together (marked in the activity log). New **Settings** in the queue turns it on or off.
 - **Saved reasons for "Not accepted"** are now editable in the queue's Settings (one per line; first 6 have number keys; "Use the standard reasons").

@@ -2280,7 +2280,7 @@ function viewOrgs() {
       ${org.roles.filter((r) => !r.ended).map((r) => { const [t, l] = rolePill(r); return `<div class="row"><div class="grow"><div class="title">${esc(r.positionName)}</div><div class="meta">${esc(r.place || r.department)} · ${r.upcoming ? 'starts' : 'since'} ${fmt(r.startDate)}${r.endDate ? ` · ends ${fmt(r.endDate)}` : ''}</div></div>${pill(t, l)}</div>`; }).join('') || '<p class="meta">No role assigned yet</p>'}
       <p class="small muted">They can see: ${esc(org.visibleQualTypes.map((id) => s.records.find((x) => x.qualTypeId === id)?.name).filter(Boolean).join(', ') || 'nothing yet')}.</p>
       <details class="leave-box"><summary>Leave this organisation</summary>
-        <p class="small muted">Unlinking ends all your roles at ${esc(org.orgName)}. They’ll be told, and you’ll stop counting as working there. They keep copies of what they’ve already approved for 7 years, as part of their records. To work there again, they’ll need to invite you again.</p>
+        <p class="small muted">Unlinking ends all your roles at ${esc(org.orgName)}. Their admins are told straight away, and you’ll stop counting as working there. They keep copies of what they’ve already approved for 7 years, as part of their records. To work there again, they’ll need to invite you again.</p>
         <p class="small muted">If something’s wrong with a role or what they can see, talk to them first.</p>
         <button class="btn ghost danger-ghost" data-leave="${esc(org.membershipId)}" data-name="${esc(org.orgName)}">Unlink from ${esc(org.orgName)}…</button>
       </details>
@@ -2288,7 +2288,7 @@ function viewOrgs() {
     ${!s.organisations.length && !s.invitations.length ? `<div class="glass card center"><p>You’re not linked to any organisation.</p><p class="small muted">When a club, school or employer invites your email address, the invitation appears here. You choose whether to accept.</p></div>` : ''}`);
   bindInvitations();
   for (const b of document.querySelectorAll('[data-leave]')) b.onclick = async () => {
-    if (!(await typedConfirmSheet({ title: `Unlink from ${b.dataset.name}?`, text: 'All your roles there end straight away and they’re told. They keep copies of what they’ve already approved for 7 years. This can’t be undone: they’d need to invite you again.', word: 'UNLINK', ok: 'Unlink' }))) return;
+    if (!(await typedConfirmSheet({ title: `Unlink from ${b.dataset.name}?`, text: 'All your roles there end straight away and their admins are told. They keep copies of what they’ve already approved for 7 years. This can’t be undone: they’d need to invite you again.', word: 'UNLINK', ok: 'Unlink' }))) return;
     await api(`/memberships/${b.dataset.leave}/leave`, { method: 'POST' }); await refresh(); types = null; toast('Unlinked', 'none'); render();
   };
 }
