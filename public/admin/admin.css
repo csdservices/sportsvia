@@ -407,14 +407,16 @@ form.stack > p { text-align: left; }
 @keyframes ci-cur { 50% { border-color: rgba(200,245,90,.3); } }
 .ci-input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .ci-extra { display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 30px; }
-.ci-links { display: flex; gap: 22px; }
-.ci-link { background: none; border: 0; padding: 6px 2px; font: inherit; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: rgba(200,245,90,.6); text-decoration: none; cursor: pointer; }
-.ci-link:hover { color: #c8f55a; }
-.ci-rec { display: flex; gap: 8px; }
+.ci-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 440px; margin-top: 6px; }
+/* Same pill buttons as everywhere else, with colours fixed for the always-dark authorisation screen */
+.cc-intro .btn.ghost.ci-btn { min-height: 48px; padding: 0 14px; font-size: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.16); color: #e8efe9; }
+.cc-intro .btn.ghost.ci-btn:hover { background: rgba(255,255,255,.1); }
+@media (max-width: 380px) { .ci-links { grid-template-columns: 1fr; } }
+.ci-rec { display: flex; gap: 8px; width: 100%; max-width: 440px; justify-content: center; }
 .ci-rec[hidden] { display: none; }
-.ci-recin { font: inherit; font-size: 16px; letter-spacing: .2em; text-align: center; width: 190px; padding: 10px 12px; border-radius: 10px; color: #c8f55a; background: rgba(200,245,90,.06); border: 1px solid rgba(200,245,90,.35); outline: none; }
+.ci-recin { font: inherit; font-size: 16px; letter-spacing: .2em; text-align: center; flex: 1; min-width: 0; max-width: 280px; min-height: 48px; padding: 10px 16px; border-radius: 999px; color: #c8f55a; background: rgba(200,245,90,.06); border: 1px solid rgba(200,245,90,.35); outline: none; }
 .ci-recin:focus { border-color: #c8f55a; }
-.ci-go { font: inherit; font-size: 12px; letter-spacing: .18em; font-weight: 700; padding: 0 16px; border-radius: 10px; border: 0; background: #c8f55a; color: #0b1a10; cursor: pointer; }
+.cc-intro .btn.ci-go { min-height: 48px; padding: 0 22px; border: 0; background: #c8f55a; color: #0b1a10; box-shadow: none; }
 /* Denied */
 .cc-intro.ci-no { background: radial-gradient(900px 600px at 50% 40%, #2a0b0b, #0a0303 70%); color: #ff6b6b; transition: background .25s; }
 .cc-intro.ci-no .ci-grid { background-image: linear-gradient(rgba(255,90,90,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,90,90,.08) 1px, transparent 1px); }
@@ -464,8 +466,6 @@ form.stack > p { text-align: left; }
 .cc-intro .ci-bar i { box-shadow: none; }
 .cc-intro.ci-no .ci-bar i { background: #e5484d; box-shadow: none; }
 .cc-intro .ci-extra { margin-top: 16px; min-height: 0; }
-.cc-intro .ci-link { font-family: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; color: rgba(232,239,233,.65); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255,255,255,.2); }
-.cc-intro .ci-link:hover { color: #fff; }
 .cc-intro .ci-recin { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; background: #0a0f0c; border-color: rgba(255,255,255,.18); }
 .cc-intro .ci-foot { position: static; display: flex; justify-content: space-between; gap: 10px; padding: 12px 20px; border-top: 1px solid rgba(255,255,255,.07); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: rgba(232,239,233,.4); }
 /* Denied: the panel turns, not the whole room */
@@ -718,3 +718,4 @@ button.chip.on, .chip.on, html body #org .chip.on { background: #c8f55a; color: 
 .duprow { display: flex; gap: 10px; align-items: center; padding: 6px 0; cursor: pointer; }
 .duprow input { width: 20px; height: 20px; flex: none; }
 .duprow .grow { display: flex; flex-direction: column; min-width: 0; }
+.ci-recin::placeholder { letter-spacing: .05em; }

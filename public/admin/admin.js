@@ -136,8 +136,8 @@ const intro = (() => {
       w.classList.add('ci-gate'); status('Awaiting code', 'ci-wait');
       
       w.querySelector('.ci-extra').innerHTML = `<input class="ci-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Code from your authenticator app" autofocus>
-        <div class="ci-links"><button type="button" class="ci-link" id="cirec">Use a recovery code</button><a class="ci-link" href="/">Back to passport</a></div>
-        <form class="ci-rec" hidden><input class="ci-recin" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="Recovery code" aria-label="Recovery code"><button class="ci-go">Unlock</button></form>`;
+        <div class="ci-links"><button type="button" class="btn ghost ci-btn" id="cirec">Use a recovery code</button><a class="btn ghost ci-btn" href="/#/me">Back to passport</a></div>
+        <form class="ci-rec" hidden><input class="ci-recin" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="Recovery code" aria-label="Recovery code"><button class="btn ci-go">Unlock</button></form>`;
       const inp = w.querySelector('.ci-input'), rec = w.querySelector('.ci-rec');
       ds.forEach((d) => { d.textContent = ''; });
       let busy = false;

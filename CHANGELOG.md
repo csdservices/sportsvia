@@ -6,6 +6,7 @@ organisation app's menu, and on the Digital ID scan page. It is set in
 
 ## 0.81.0 — 2026-12-19
 - **Who approved it**: organisation side only, never in the person's passport. Member pages show "Approved by **Caitlin Weldon** on 12/12/2026" under each qualification (or "Not approved by…"); Blue Cards shows who marked a card as linked; former members' pages say who approved; the qualification report / evidence pack has an **Approved by** column (name and date) and names the approver on each evidence page; Download all data's Qualifications.csv adds Decided by / Decided on. Nothing new is stored (decisions already recorded who and when). Someone whose account has closed shows as "a former admin".
+- **Control Centre authorisation screen**: Use a recovery code and Back to passport are now the standard pill buttons (side by side, stacked on very narrow phones), Unlock and the recovery code box match; Back to passport opens Settings.
 
 ## 0.80.0 — 2026-12-19
 - **Passport organisation tiles**: with more than one organisation, they show as a grid of tiles (logo, full name, count badge) instead of a sideways strip, which clashed with swiping between tabs.
