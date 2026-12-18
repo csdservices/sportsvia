@@ -1323,3 +1323,4 @@ button.tile { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 .leaver-list a { font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: 3px; min-height: 32px; display: inline-flex; align-items: center; }
 .frec-docs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
 .frec-docs .link { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.approver b { font-weight: 700; }

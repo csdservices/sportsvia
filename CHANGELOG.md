@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.81.0 — 2026-12-19
+- **Who approved it**: organisation side only, never in the person's passport. Member pages show "Approved by **Caitlin Weldon** on 12/12/2026" under each qualification (or "Not approved by…"); Blue Cards shows who marked a card as linked; former members' pages say who approved; the qualification report / evidence pack has an **Approved by** column (name and date) and names the approver on each evidence page; Download all data's Qualifications.csv adds Decided by / Decided on. Nothing new is stored (decisions already recorded who and when). Someone whose account has closed shows as "a former admin".
+
 ## 0.80.0 — 2026-12-19
 - **Passport organisation tiles**: with more than one organisation, they show as a grid of tiles (logo, full name, count badge) instead of a sideways strip, which clashed with swiping between tabs.
 - **Someone unlinks themselves**: the organisation's admins (and admins of the places they worked) get a bell and email straight away. It stays under **Requires attention** and as a banner on Members until an admin **acknowledges** it by typing CONFIRM (recorded with their name). Closing a passport account does the same. Admin removals need no acknowledgement. Migration 0056 (`memberships.left_ack_at/by`; earlier leavers marked acknowledged).

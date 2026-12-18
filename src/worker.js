@@ -1681,11 +1681,21 @@ async function orgApi(request, env, person, orgId, p) {
           id: r.id, qualTypeId: r.qual_type_id, name: catalogue[r.qual_type_id]?.name, sportsviaStatus: r.status,
           orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date, source: r.source, kind: catalogue[r.qual_type_id]?.kind,
           provider: r.provider, licenceNumber: r.licence_number, validityCheckedAt: r.validity_checked_at || null,
+          decidedAt: ev.latest[r.id]?.decided_at || null, decidedBy: ev.latest[r.id]?.decided_by || null,
         })),
       });
     }
+    // Who approved each one (organisation side only; never shown in the person's passport)
+    await fillNames(out.flatMap((x) => x.records || []), 'decidedBy');
     return out;
   };
+  // Swaps person ids for names in place: [{ [key]: personId }] -> [{ [key]: 'Caitlin Weldon' }]
+  async function fillNames(list, key) {
+    const ids = [...new Set(list.map((x) => x[key]).filter(Boolean))];
+    const names = ids.length ? Object.fromEntries((await all(db, `SELECT id, given_name, family_name FROM people WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids))
+      .map((x) => [x.id, `${x.given_name || ''} ${x.family_name || ''}`.trim()])) : {};
+    for (const x of list) if (x[key]) x[key] = names[x[key]] || 'a former admin';
+  }
   if (p === '/members' && m === 'GET') {
     const list = await buildMembersList();
     // Today's compliance snapshot for the whole organisation (only from an organisation-level view)
@@ -1763,8 +1773,8 @@ async function orgApi(request, env, person, orgId, p) {
       { name: 'Members.csv', data: csv([['Name', 'Email', 'SportsVIA ID', 'Status', 'Roles', 'Compliance', 'Linked since', 'Invited'],
         ...members.map((x) => [x.name, x.email, x.publicId, x.status === 'active' ? 'Linked' : 'Invited', (x.roles || x.invitedTo || []).map((r) => r.positionName + (r.place ? ` (${r.place})` : '')).join('; '),
           x.status === 'active' ? word[x.overall] || x.overall : '', x.since, x.invitedAt])]) },
-      { name: 'Qualifications.csv', data: csv([['Name', 'Email', 'Qualification', 'Number', 'Provider', 'Date obtained', 'Expires', 'SportsVIA check', 'Your decision'],
-        ...members.flatMap((x) => (x.records || []).map((r) => [x.name, x.email, r.name, r.licenceNumber, r.provider, r.issueDate, r.expiryDate, r.sportsviaStatus, r.orgDecision])) ]) },
+      { name: 'Qualifications.csv', data: csv([['Name', 'Email', 'Qualification', 'Number', 'Provider', 'Date obtained', 'Expires', 'SportsVIA check', 'Your decision', 'Decided by', 'Decided on'],
+        ...members.flatMap((x) => (x.records || []).map((r) => [x.name, x.email, r.name, r.licenceNumber, r.provider, r.issueDate, r.expiryDate, r.sportsviaStatus, r.orgDecision, r.decidedBy, r.decidedAt ? r.decidedAt.slice(0, 10) : ''])) ]) },
     ];
     // Evidence: the files behind each qualification above, in a folder per person
     const recordOwner = new Map(members.flatMap((x) => (x.records || []).map((r) => [r.id, { person: x.name || x.email, qual: r.name }])));
@@ -2627,7 +2637,8 @@ async function orgApi(request, env, person, orgId, p) {
     const active = mems.filter((x) => x.status === 'active');
     const bulk = await loadPeopleBulk(db, active.map((x) => x.person_id), today);
     const bc = await orgBlueCard();
-    const links = Object.fromEntries((await all(db, 'SELECT person_id, linked_on, unlinked_on FROM bluecard_links WHERE org_id = ?', orgId)).map((l) => [l.person_id, l]));
+    const links = Object.fromEntries((await all(db, 'SELECT person_id, linked_on, linked_by, unlinked_on FROM bluecard_links WHERE org_id = ?', orgId)).map((l) => [l.person_id, l]));
+    await fillNames(Object.values(links), 'linked_by');
     const notices = await all(db, `SELECT n.*, r.given_name || ' ' || r.family_name AS reported_name FROM bluecard_notices n LEFT JOIN people r ON r.id = n.reported_by WHERE n.org_id = ? ORDER BY n.created_at DESC`, orgId);
     const people = [];
     for (const mem of active) {
@@ -2641,7 +2652,7 @@ async function orgApi(request, env, person, orgId, p) {
       people.push({
         membershipId: mem.id, name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id, neededBy: [...new Set(needs)],
         card: card ? { recordId: card.id, number: card.licence_number, expiryDate: card.expiry_date, sportsviaStatus: card.status, approved: ev.latest[card.id]?.decision || null, type: catalogue[card.qual_type_id]?.name, validityCheckedAt: card.validity_checked_at || null } : null,
-        result: q?.result || null, linkedOn: links[mem.person_id]?.unlinked_on ? null : links[mem.person_id]?.linked_on || null,
+        result: q?.result || null, linkedOn: links[mem.person_id]?.unlinked_on ? null : links[mem.person_id]?.linked_on || null, linkedBy: links[mem.person_id]?.unlinked_on ? null : links[mem.person_id]?.linked_by || null,
         notice: notices.find((n) => n.person_id === mem.person_id && !n.cleared_at) ? (({ id, kind, notice_date }) => ({ id, kind, noticeDate: notice_date }))(notices.find((n) => n.person_id === mem.person_id && !n.cleared_at)) : null,
       });
     }

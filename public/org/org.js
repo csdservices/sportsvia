@@ -1952,7 +1952,7 @@ function blueCardInfo() {
 function bcStatus(x) {
   if (x.notice) return pill('bad', `${x.notice.kind === 'suspended' ? 'Suspended' : 'Cancelled'} · ${dmy(x.notice.noticeDate)}`);
   if (!x.card) return pill('none', 'No card uploaded yet');
-  if (x.linkedOn) return pill('ok', `Linked · ${dmy(x.linkedOn)}`);
+  if (x.linkedOn) return pill('ok', `Linked · ${dmy(x.linkedOn)}${x.linkedBy ? ` · ${x.linkedBy}` : ''}`);
   return pill('warn', 'Not linked yet');
 }
 function drawBlueCards(bc) {
@@ -2439,7 +2439,7 @@ async function drawFormer(id) {
     <section class="glass panel"><ul class="reqs">${d.roles.map((r) => `<li><span class="grow"><b>${esc(r.positionName)}</b><br><span class="meta">${esc([r.place, `${dmy(r.startDate)} to ${r.endDate ? dmy(r.endDate) : '—'}`].filter(Boolean).join(' · '))}</span></span></li>`).join('') || '<li class="muted small">No roles recorded.</li>'}</ul></section>
     <h2 class="sect">Qualifications you reviewed</h2>
     <p class="small muted" style="margin:-4px 0 8px">${d.kept ? `Kept as part of your records until ${dmy(d.keptUntil)}, then deleted. Only what you reviewed while they were linked is kept. Anything they added later isn’t shared with you.` : 'The 7 years these were kept for have passed, so they’ve been deleted.'}</p>
-    <section class="glass panel"><ul class="reqs">${d.records.map((r) => `<li class="frec"><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? `obtained ${dmy(r.issueDate)}` : '', r.expiryDate ? `expires ${dmy(r.expiryDate)}` : '', r.decidedAt ? `reviewed ${dmy(r.decidedAt)}${r.decidedBy ? ` by ${r.decidedBy}` : ''}` : ''].filter(Boolean).join(' · '))}</span>
+    <section class="glass panel"><ul class="reqs">${d.records.map((r) => `<li class="frec"><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? `obtained ${dmy(r.issueDate)}` : '', r.expiryDate ? `expires ${dmy(r.expiryDate)}` : '', r.decidedAt ? `${r.decision === 'approved' ? 'approved' : 'reviewed'}${r.decidedBy ? ` by ${r.decidedBy}` : ''} on ${dmy(r.decidedAt)}` : ''].filter(Boolean).join(' · '))}</span>
         ${r.documents.length ? `<span class="frec-docs">${r.documents.map((doc) => `<button class="link small" data-doc="${esc(doc.id)}">${svg('doc', 14, 2)} ${esc(doc.filename)}</button>`).join('')}</span>` : ''}</span>
         <span class="stack">${decisionPill(r)}</span></li>`).join('') || '<li class="muted small">Nothing kept.</li>'}</ul></section>
     <p class="small muted">For a PDF, use Reports &amp; data › Build an evidence pack.</p>`;
@@ -2487,7 +2487,7 @@ function drawPerson(m, ap) {
       }).join('')}</ul>` : ''}</section>`).join('') || '<section class="glass panel"><p class="muted small" style="margin:0">No role assigned.</p></section>'}
     ${m.status === 'active' ? `<h2 class="sect">Compliance work</h2><section class="glass panel" id="pwork"><p class="muted small" style="margin:0">Loading…</p></section>` : ''}
     <h2 class="sect">Qualifications shared with you</h2>
-    <section class="glass panel"><ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? (r.source === 'organisation' ? 'completed ' : 'obtained ') + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span></span>
+    <section class="glass panel"><ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? (r.source === 'organisation' ? 'completed ' : 'obtained ') + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span>${r.decidedBy && r.orgDecision !== 'pending' ? `<br><span class="meta approver">${r.orgDecision === 'approved' ? 'Approved' : 'Not approved'} by <b>${esc(r.decidedBy)}</b>${r.decidedAt ? ` on ${dmy(r.decidedAt)}` : ''}</span>` : ''}</span>
       <span class="stack">${r.source === 'organisation' ? pill('ok', 'Staff training · recorded by you') : `${pill(r.sportsviaStatus === 'verified' ? 'ok' : r.sportsviaStatus === 'provisional' ? 'warn' : r.sportsviaStatus === 'rejected' ? 'bad' : 'info', 'SportsVIA: ' + ({ submitted: 'checking', verified: 'verified', provisional: 'provisional', rejected: 'not accepted', withdrawn: 'withdrawn' }[r.sportsviaStatus] || r.sportsviaStatus))}
       ${pill(r.orgDecision === 'approved' ? 'ok' : r.orgDecision === 'rejected' ? 'bad' : 'warn', 'You: ' + ({ approved: 'approved', rejected: 'not approved', pending: 'to review' }[r.orgDecision]))}`}</span></li>`).join('') || '<li class="muted small">Nothing yet.</li>'}</ul></section>
     <h2 class="sect">Reminder history</h2>

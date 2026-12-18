@@ -140,6 +140,11 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
   // This organisation's latest decision on every record, in one query
   const appr = Object.fromEntries((await all(db, `SELECT a.* FROM record_approvals a WHERE a.org_id = ?
     AND a.id = (SELECT max(b.id) FROM record_approvals b WHERE b.record_id = a.record_id AND b.org_id = a.org_id)`, org.id)).map((a) => [a.record_id, a]));
+  // Who made each decision (shown in the report; organisations keep this as part of their records)
+  const deciderIds = [...new Set(Object.values(appr).map((a) => a.decided_by).filter(Boolean))];
+  const deciders = deciderIds.length ? Object.fromEntries((await all(db, `SELECT id, given_name, family_name FROM people WHERE id IN (${deciderIds.map(() => '?').join(',')})`, ...deciderIds))
+    .map((x) => [x.id, `${x.given_name || ''} ${x.family_name || ''}`.trim()])) : {};
+  for (const a of Object.values(appr)) a.decider = (a.decided_by && deciders[a.decided_by]) || null;
   const chosen = [];
   for (const m of members) {
     const recs = accessible.get(m.id).records;
@@ -205,7 +210,7 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
   y += 36;
 
   // Summary table
-  const cols = [['Name', 112], ['Qualification', 130], ['Number', 76], ['Issued', 58], ['Expires', 58], ['Status', W - 434]];
+  const cols = [['Name', 84], ['Qualification', 92], ['Number', 56], ['Issued', 58], ['Expires', 58], ['Approved by', 80], ['Status', W - 428]];
   const tableHead = () => {
     page.roundRect(M, y, W, 20, 6, { fill: INK });
     let cx = M + 8;
@@ -216,11 +221,18 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
   rows.forEach((r, i) => {
     if (y > A4.h - 70) { page = doc.addPage(); header(page); y = 56; tableHead(); }
     if (i % 2) page.rect(M, y, W, 18, { fill: '#f4f7f2' });
+    const ap = r.approval;
     const vals = [r.name + (r.former ? ' (former)' : ''), r.qual.name, r.rec?.licence_number || '–', fmtShort(r.rec?.issue_date), fmtShort(r.status.expires || r.rec?.expiry_date)];
     let cx = M + 6;
     cols.slice(0, 5).forEach(([, w], k) => { page.text(cx, y + 12.5, fit(vals[k], 8.5, w - 8, k === 0), { size: 8.5, bold: k === 0, color: vals[k] === '–' ? C.none : C.ink }); cx += w; });
+    // Approved by: name on top, date underneath (small)
+    if (ap) {
+      page.text(cx, y + 8.5, fit(`${ap.decision === 'approved' ? '' : 'Declined: '}${ap.decider || 'Former admin'}`, 7.5, cols[5][1] - 8), { size: 7.5 });
+      page.text(cx, y + 16, fmtShort(ap.decided_at), { size: 6.5, color: C.muted });
+    } else page.text(cx, y + 12.5, '–', { size: 8.5, color: C.none });
+    cx += cols[5][1];
     drawOrb(page, cx + 4, y + 9, 4.5, r.status.tone, false);
-    page.text(cx + 12, y + 12.5, fit(r.status.text, 8.5, cols[5][1] - 18), { size: 8.5, color: C[r.status.tone], bold: true });
+    page.text(cx + 12, y + 12.5, fit(r.status.text, 8.5, cols[6][1] - 18), { size: 8.5, color: C[r.status.tone], bold: true });
     y += 18;
   });
   page.line(M, y, A4.w - M, y);
@@ -249,7 +261,7 @@ export async function buildReport(env, { org, generatedBy, membershipIds, qualTy
       page.text(M + 10, top + 31, fit(facts, 8.5, W - 20), { size: 8.5, color: C.muted });
       const checks = [
         ['verified', 'provisional'].includes(r.rec.status) && r.rec.reviewed_at ? `SportsVIA verified ${fmtDate(r.rec.reviewed_at)}` : 'SportsVIA check pending',
-        r.approval ? `${r.approval.decision === 'approved' ? 'Approved' : 'Not approved'} by ${org.name} ${fmtDate(r.approval.decided_at)}` : `Awaiting ${org.name} approval`,
+        r.approval ? `${r.approval.decision === 'approved' ? 'Approved' : 'Not approved'} by ${r.approval.decider ? `${r.approval.decider}, ` : ''}${org.name}, ${fmtDate(r.approval.decided_at)}` : `Awaiting ${org.name} approval`,
       ].join('   ·   ');
       page.text(M + 10, top + 41, fit(checks, 7.5, W - 20), { size: 7.5, color: C.muted });
       const imgTop = top + 52, imgH = boxH - 56;

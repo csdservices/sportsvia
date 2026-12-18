@@ -1204,6 +1204,22 @@ test('when someone unlinks themselves, admins are told and must acknowledge it w
   assert.equal(after.needsAck, false); assert.ok(after.ackAt);
 });
 
+test('organisations see who approved each qualification and when; the person does not', async () => {
+  const p = await signIn('approved@example.com', 'Ari', 'Approved');
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'Approver test role', requirements: [{ level: 'mandatory', rule: 'cpr' }] })).json();
+  await post('/api/org/gsa/invitations', owner, { email: 'approved@example.com', positionIds: [role.id] });
+  await post(`/api/memberships/${(await get('/api/me', p)).invitations[0].id}/accept`, p, {});
+  const rec = (await (await submit(p, { qualTypeId: 'cpr', issueDate: '2026-06-01' })).json()).id;
+  await post(`/api/org/gsa/records/${rec}/approval`, owner, { decision: 'approved' });
+  const ownerName = (await get('/api/me', owner)).person;
+  const m = (await get('/api/org/gsa/members', owner)).find((x) => x.name === 'Ari Approved');
+  const r = m.records.find((x) => x.id === rec);
+  assert.equal(r.decidedBy, `${ownerName.givenName} ${ownerName.familyName}`.trim());
+  assert.ok(r.decidedAt);
+  const mine = JSON.stringify(await get('/api/me', p));
+  assert.ok(!mine.includes('decidedBy') && !mine.includes(ownerName.familyName), 'not in the passport');
+});
+
 test('nobody can lock themselves out by changing their own organisation access', async () => {
   const units = await get('/api/org/gsa/units', owner);
   const club = units.units.find((u) => u.kind === 'club') || units.units[0];
