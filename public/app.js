@@ -1315,7 +1315,7 @@ function viewMyOrg() {
     ${homeHeader('org')}
     ${queuedNote()}
     ${s.invitations.map(invitationCard).join('')}
-    ${s.organisations.length > 1 ? `<div class="org-switch" role="tablist">${s.organisations.map((o) => `<button role="tab" aria-selected="${o === org}" class="${o === org ? 'on' : ''}" data-org="${esc(o.orgId)}">${logo(o, 'org-logo-xs')}<span>${esc(o.orgName.replace(/\s*\(.*?\)\s*/g, ' ').trim())}</span>${pendingFor(o) ? `<b class="count-badge">${pendingFor(o)}</b>` : ''}</button>`).join('')}</div>` : ''}
+    ${s.organisations.length > 1 ? `<div class="org-switch" role="tablist">${s.organisations.map((o) => `<button role="tab" aria-selected="${o === org}" class="${o === org ? 'on' : ''}" data-org="${esc(o.orgId)}">${logo(o, 'org-logo-xs')}<span class="org-tile-name">${esc(o.orgName.replace(/\s*\(.*?\)\s*/g, ' ').trim())}</span>${pendingFor(o) ? `<b class="count-badge">${pendingFor(o)}</b>` : ''}</button>`).join('')}</div>` : ''}
     <section class="org-hero" style="${org.accent ? `--org-accent:${esc(org.accent)}` : ''}">
       ${logo(org)}
       <div class="grow"><div class="org-hero-name">${esc(org.orgName)}</div>
