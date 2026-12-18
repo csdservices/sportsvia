@@ -275,7 +275,7 @@ nav.tabbar .add { border: none; cursor: pointer; display: flex; align-items: cen
 .doc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 /* ---- full-screen QR ---- */
-.bigqr { position: fixed; inset: 0; z-index: 60; background: #fff; color: #0b1a10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; cursor: zoom-out; }
+.bigqr { position: fixed; inset: 0; z-index: 90; background: #fff; color: #0b1a10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; cursor: zoom-out; }
 .bigqr-name { font-size: 22px; font-weight: 800; }
 .bigqr-status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px; font-weight: 800; }
 .bigqr-status.ok { background: var(--ok); } .bigqr-status.bad { background: var(--bad); color: var(--bad-ink); }

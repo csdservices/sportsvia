@@ -1779,7 +1779,11 @@ function openIdCard() {
   document.addEventListener('keydown', idCardKeys);
   loadIdCode();
 }
-function idCardKeys(e) { if (e.key === 'Escape' && idCardEl) location.hash = '#/'; }
+function idCardKeys(e) {
+  if (e.key !== 'Escape' || !idCardEl) return;
+  const big = document.querySelector('.bigqr'); // the big QR sits above the card: close that first
+  if (big) big.remove(); else location.hash = '#/';
+}
 function closeIdCard() {
   const back = idCardEl;
   if (!back) return;
