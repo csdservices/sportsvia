@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.88.1 — 2026-12-19
+- **Position descriptions**: the upload is a SportsVIA-style **Upload PDF** / **Replace PDF** button showing the chosen file's name, with a checkbox **Staff must confirm they've read and agree to it** (on by default; can be changed later without re-uploading). Staff are asked to "read and agree" in their passport: *I've read and agree to my position description*.
+- **Document audit PDF**: a **Position descriptions** section lists each role, its position description (file, version, updated), whether agreement is required, and how many people in the role have read and agreed. The main table shows which role a position description is for.
+- **Control Centre two-step screen on phones**: the box sits at the top and fits above the keyboard, so the code boxes and buttons aren't covered.
+
 ## 0.88.0 — 2026-12-19
 - **SportsVIA checks South Australian certificates.** When an organisation uploads a Certificate of Interrogation, the step shows **With SportsVIA** (not done yet, not on their to-do count) until SportsVIA verifies it. New Control Centre page **Checking › SA certificates**: name, date of birth, SRN, type and expiry beside the certificate, then **Verify** or **Not accepted** (reason required). Not accepted puts the step back on the organisation's To do with the reason, and tells their admins. Verified steps show "checked by SportsVIA". Certificates already uploaded go to SportsVIA to check (migration 0067). Demo: Zoe's certificate is waiting; Ethan's and Ruby's are verified.
 - **Overdue checklist notifications** open the Checklists page (not Inspections) and say "Overdue: Opening checklist" rather than "Opening checklist check".

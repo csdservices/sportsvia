@@ -3273,13 +3273,16 @@ function positionDescHtml(role, manage) {
   if (!hasFeature('documents')) return `<div class="field"><span>Position description</span><p class="small muted" style="margin:0">${svg('lock', 13, 2.4)} Upload a position description for each role, and staff in the role always have it in their passport. Part of Plus. <a href="#/billing">Upgrade to Plus</a></p></div>`;
   return `<div class="field"><span>Position description <span class="hint">PDF, optional</span></span>
     ${doc ? `<div class="pd-row">${svg('doc', 16, 2)} <button type="button" class="link" id="pd-view">${esc(doc.filename)}</button><span class="meta">version ${doc.version} · ${doc.confirmed}/${doc.audience} read</span>${manage ? '<button type="button" class="link small danger-text" id="pd-rm">Remove</button>' : ''}</div>` : ''}
-    ${manage ? `<input type="file" id="pd-file" accept="application/pdf,.pdf"><small class="muted">${doc ? 'Choose a new PDF to replace it; staff in the role are asked to read the new version.' : 'Staff given this role see it in their passport’s documents, for as long as they hold the role.'}</small>` : ''}</div>`;
+    ${manage ? `<div class="pd-pick"><input type="file" id="pd-file" accept="application/pdf,.pdf" hidden>
+      <button type="button" class="btn ghost sm" id="pd-choose">${svg('up', 14, 2.4)} ${doc ? 'Replace PDF' : 'Upload PDF'}</button><span class="meta" id="pd-name"></span></div>
+      <label class="pd-agree"><input type="checkbox" id="pd-agree" ${doc ? (doc.mustRead ? 'checked' : '') : 'checked'}> <span>Staff must confirm they’ve read and agree to it</span></label>
+      <small class="muted">${doc ? 'A new PDF asks everyone in the role to read and agree again.' : 'Staff given this role see it in their passport’s documents for as long as they hold the role.'}</small>` : ''}</div>`;
 }
-async function savePositionDesc(roleId, roleName, file) {
-  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) throw new Error('Upload the position description as a PDF');
+async function savePositionDesc(roleId, roleName, file, mustRead) {
+  if (file && file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) throw new Error('Upload the position description as a PDF');
   const doc = pdOf(roleId), fd = new FormData();
   fd.set('title', `${roleName} position description`); fd.set('category', 'position'); fd.set('positions', JSON.stringify([roleId]));
-  fd.set('description', `For the ${roleName} role.`); fd.set('mustRead', '1'); fd.set('file', file);
+  fd.set('description', `For the ${roleName} role.`); fd.set('mustRead', mustRead ? '1' : '0'); if (file) fd.set('file', file);
   await api(`/org/${encodeURIComponent(orgId)}/documents${doc ? `/${doc.id}` : ''}`, { method: 'POST', body: fd });
 }
 function roleEditor(role, roles, catalogue) {
@@ -3386,6 +3389,8 @@ function roleEditor(role, roles, catalogue) {
   };
   drawReqs(); drawTip();
   const pdDoc = pdOf(role?.id);
+  d.querySelector('#pd-choose')?.addEventListener('click', () => d.querySelector('#pd-file').click());
+  d.querySelector('#pd-file')?.addEventListener('change', (e) => { const fl = e.target.files[0]; d.querySelector('#pd-name').textContent = fl ? fl.name : ''; });
   d.querySelector('#pd-view')?.addEventListener('click', () => openViewer({ src: pdDoc.fileUrl, filename: pdDoc.filename, contentType: 'application/pdf' }));
   d.querySelector('#pd-rm')?.addEventListener('click', async () => {
     if (!(await confirmBox('Remove the position description?', 'Staff in this role won’t see it in their passport any more.', 'Remove', true))) return;
@@ -3405,8 +3410,9 @@ function roleEditor(role, roles, catalogue) {
       let id = role?.id;
       if (editing) await api(`/org/${encodeURIComponent(orgId)}/roles/${encodeURIComponent(role.id)}`, { method: 'PUT', body: JSON.stringify(body) });
       else id = (await (await api(`/org/${encodeURIComponent(orgId)}/roles`, { method: 'POST', body: JSON.stringify(body) })).json()).id;
-      const pdf = d.querySelector('#pd-file')?.files[0];
-      if (pdf) await savePositionDesc(id, f.name.value.trim(), pdf);
+      const pdf = d.querySelector('#pd-file')?.files[0], agree = !!d.querySelector('#pd-agree')?.checked, pdDoc0 = pdOf(id);
+      // Upload or replace the PDF, or just change whether staff must agree to it
+      if (pdf || (pdDoc0 && pdDoc0.mustRead !== agree)) await savePositionDesc(id, f.name.value.trim(), pdf || null, agree);
       fresh(); flash(editing ? 'Role saved' : 'Role created'); closeDrawer(); render();
     } catch (err) { d.querySelector('#rout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };

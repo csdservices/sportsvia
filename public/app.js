@@ -1472,7 +1472,8 @@ function viewDoc(id) {
       ${d.viewable ? `<a class="btn block" style="margin-top:16px" href="#/read/${esc(d.id)}" id="openit">${icon('doc', 18)} Read it</a>`
         : `<p class="small muted" style="margin:14px 0 0">This file can’t be shown in SportsVIA. Ask ${esc(d.orgName)} to share it as a PDF.</p>`}</section>
     ${d.mustRead ? (d.readAt
-      ? `<div class="glass card row" style="padding:14px">${dot('ok')}<div class="grow"><div class="title">You’ve confirmed you’ve read this</div><div class="meta">${fmt(d.readAt.slice(0, 10))}</div></div></div>`
+      ? `<div class="glass card row" style="padding:14px">${dot('ok')}<div class="grow"><div class="title">${d.category === 'position' ? 'You’ve confirmed you’ve read and agree to this' : 'You’ve confirmed you’ve read this'}</div><div class="meta">${fmt(d.readAt.slice(0, 10))}</div></div></div>`
+      : d.category === 'position' ? `<section class="glass card"><h2>Read and agree to it</h2><p class="small muted" style="margin:0">${esc(d.orgName)} asks you to read your position description and confirm you agree to it. Tap <b>Read it</b>, then confirm at the bottom.</p></section>`
       : `<section class="glass card"><h2>Confirm you’ve read it</h2><p class="small muted" style="margin:0">${esc(d.orgName)} has asked everyone in your role to read this ${esc(d.categoryWord.toLowerCase())}. Tap <b>Read it</b>, then confirm at the bottom once you’ve read it.</p></section>`)
       : ''}
   `);
@@ -1527,7 +1528,7 @@ async function viewReader(id) {
       <div class="grow"><div class="title">${esc(d.title)}</div><div class="meta" id="rdmeta">${esc(d.orgName)}</div></div>
       <div class="reader-zoom" ${d.contentType === 'application/pdf' ? '' : 'hidden'}><button class="icon-btn" id="zout" aria-label="Zoom out">−</button><button class="icon-btn" id="zin" aria-label="Zoom in">+</button></div></header>
     <div class="reader-body" id="rdbody"><div class="reader-wait">Opening…</div></div>
-    ${canConfirm ? `<div class="reader-foot"><button class="btn block" id="rdconfirm">I’ve read and understood this</button></div>` : ''}
+    ${canConfirm ? `<div class="reader-foot"><button class="btn block" id="rdconfirm">${d.category === 'position' ? 'I’ve read and agree to my position description' : 'I’ve read and understood this'}</button></div>` : ''}
   </div>`, { nav: false });
   const body = document.getElementById('rdbody');
   body.oncontextmenu = (e) => e.preventDefault();

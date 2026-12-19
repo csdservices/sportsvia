@@ -152,7 +152,7 @@ export async function orgDocumentsApi(ctx) {
     if (!d.must_read && !updated) return;
     await notify(db, people.map((ms) => ({ personId: ms.person_id, orgId, kind: 'document', audience: 'staff', tone: d.must_read ? 'info' : null, link: `/#/doc/${d.id}`,
       title: `${updated ? 'Updated' : 'New'} ${(CATEGORIES[d.category] || 'document').toLowerCase()}: ${d.title}`,
-      body: d.must_read ? 'Please read it and confirm in your SportsVIA Passport.' : 'It’s in your SportsVIA Passport.' })));
+      body: d.must_read ? (d.category === 'position' ? 'Please read it and confirm you agree in your SportsVIA Passport.' : 'Please read it and confirm in your SportsVIA Passport.') : 'It’s in your SportsVIA Passport.' })));
   };
 
   if ((p === '/documents' || p === '/documents/audit.pdf') && m === 'GET') {
@@ -165,6 +165,7 @@ export async function orgDocumentsApi(ctx) {
       const people = aud.get(d.id), done = people.filter((ms) => reads.some((r) => r.document_id === d.id && r.person_id === ms.person_id && r.version === d.version));
       return { id: d.id, title: d.title, category: d.category, categoryWord: CATEGORIES[d.category], description: d.description, filename: d.filename, type: TYPES[d.content_type] || 'file', iconColor: d.icon_color || null, iconEmoji: d.icon_emoji || null,
         size: d.size, unitId: d.unit_id, place: d.unit_id ? unitPath(units, d.unit_id) : null, positions: parseJSON(d.audience_positions, []) || [], mustRead: !!d.must_read,
+        roleNames: (parseJSON(d.audience_positions, []) || []).map((id) => positions.find((x) => x.id === id)?.name).filter(Boolean),
         version: d.version, reviewDate: d.review_date, updatedAt: d.updated_at, audience: people.length, confirmed: done.length,
         addedBy: [d.by_given, d.by_family].filter(Boolean).join(' ') || null, audit: auditState(d),
         fileUrl: `/api/org/${encodeURIComponent(orgId)}/documents/${d.id}/file` };

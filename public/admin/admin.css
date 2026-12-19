@@ -748,3 +748,10 @@ button.chip.on, .chip.on, html body #org .chip.on { background: #c8f55a; color: 
 [data-theme="light"] .cc-intro .btn.ghost.ci-btn { background: #fff; border-color: rgba(16,37,26,.16); color: #10251a; }
 [data-theme="light"] .cc-intro .btn.ghost.ci-btn:hover { background: #f4f7f2; }
 [data-theme="light"] .cc-intro .btn.ci-go { background: #3f8a1f; color: #fff; }
+/* Phones: the sign-in box sits near the top, above where the keyboard opens, and scrolls if the screen is short */
+@media (max-width: 600px) {
+  .cc-intro { align-items: flex-start; overflow-y: auto; bottom: auto; height: 100dvh; padding: max(14px, env(safe-area-inset-top)) 0 14px; }
+  .cc-intro .ci-panel { margin: 0 auto; }
+  .cc-intro .ci-core { padding: 20px 18px 16px; }
+  .cc-intro .ci-sub { margin-bottom: 16px; }
+}

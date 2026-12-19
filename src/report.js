@@ -561,7 +561,7 @@ export async function buildDocumentAudit({ org, scopeName, generatedBy, document
   else head();
   const order = { bad: 0, warn: 1, none: 2, ok: 3 };
   [...documents].sort((a, b) => order[a.audit.state] - order[b.audit.state] || a.title.localeCompare(b.title)).forEach((d, n) => {
-    const left = [...wrap(d.title, 8.5, 182).slice(0, 2), fit([d.categoryWord, d.place || 'Whole organisation', d.type.toUpperCase()].join(' · '), 7, 182)];
+    const left = [...wrap(d.title, 8.5, 182).slice(0, 2), fit([d.categoryWord, d.category === 'position' && d.roleNames?.length ? `for ${d.roleNames.join(', ')}` : (d.place || 'Whole organisation'), d.type.toUpperCase()].join(' · '), 7, 182)];
     const st = [d.audit.word, ...wrap(d.audit.why, 7, 112).slice(0, 2)];
     const h = Math.max(24, 8 + Math.max(left.length, st.length, 2) * 10);
     ensure(h, head);
@@ -577,6 +577,29 @@ export async function buildDocumentAudit({ org, scopeName, generatedBy, document
     page.text(rx, y + 22.5, fit(d.mustRead ? 'have confirmed this version' : `shared with ${d.audience}`, 7, W - 426), { size: 7, color: C.muted });
     y += h;
   });
+  // Position descriptions: which role each belongs to, whether staff must agree to it, and who has
+  const pds = documents.filter((d) => d.category === 'position');
+  if (pds.length) {
+    y += 22; ensure(60);
+    page.text(M, y, 'Position descriptions', { size: 13, bold: true }); y += 8;
+    const pcols = [['Role', 150], ['Position description', 170], ['Agreement', 90], ['Read and agreed', W - 410]];
+    const phead = () => { page.roundRect(M, y, W, 20, 6, { fill: INK }); let cx = M + 6; for (const [h, w] of pcols) { page.text(cx, y + 13.5, h.toUpperCase(), { size: 7, bold: true, color: LIME }); cx += w; } y += 20; };
+    y += 6; phead();
+    const rows = pds.flatMap((d) => (d.roleNames.length ? d.roleNames : ['No role (removed)']).map((role) => ({ role, d }))).sort((a, b) => a.role.localeCompare(b.role));
+    rows.forEach(({ role, d }, n) => {
+      const h = 26; ensure(h, phead);
+      if (n % 2) page.rect(M, y, W, h, { fill: '#f4f7f2' });
+      page.text(M + 6, y + 12.5, fit(role, 8.5, 140, true), { size: 8.5, bold: true });
+      page.text(M + 6, y + 22.5, fit(d.place || 'Whole organisation', 7, 140), { size: 7, color: C.muted });
+      page.text(M + 156, y + 12.5, fit(d.filename, 8, 162), { size: 8 });
+      page.text(M + 156, y + 22.5, fit(`Version ${d.version} · updated ${fmtShort(String(d.updatedAt).slice(0, 10))}`, 7, 162), { size: 7, color: C.muted });
+      page.text(M + 326, y + 12.5, d.mustRead ? 'Required' : 'Not required', { size: 8, bold: d.mustRead, color: d.mustRead ? C.ink : C.muted });
+      page.text(M + 326, y + 22.5, d.mustRead ? 'staff confirm they agree' : 'shared to read', { size: 7, color: C.muted });
+      page.text(M + 416, y + 12.5, d.mustRead ? `${d.confirmed} of ${d.audience}` : `shared with ${d.audience}`, { size: 8, bold: d.mustRead, color: d.mustRead && d.confirmed < d.audience ? C.warn : C.ink });
+      if (d.mustRead) page.text(M + 416, y + 22.5, fit('have read and agreed to this version', 7, W - 422), { size: 7, color: C.muted });
+      y += h;
+    });
+  }
   y += 18;
   const notes = ['“Current” means the file can be opened in SportsVIA and its review date hasn’t passed. Documents without a review date are flagged once they haven’t been updated for a year.',
     'Read confirmations count only the current version: when a new version is uploaded, everyone who must read it is asked again. Shared with = people who currently hold a role it’s shared with.'];

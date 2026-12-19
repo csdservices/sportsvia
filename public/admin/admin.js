@@ -124,6 +124,9 @@ const intro = (() => {
       <div class="ci-foot"><span>${new Date().toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', hour12: false, dateStyle: 'medium', timeStyle: 'short' })} AEST</span><span>Re-authorise every 2 hours</span></div>
     </div>`;
   document.body.appendChild(w);
+  // Phones: keep the screen the size of the visible area, so the keyboard never covers the code boxes or buttons
+  const vv = window.visualViewport;
+  if (vv) { const fit = () => { if (!w.isConnected) return vv.removeEventListener('resize', fit); w.style.height = `${vv.height}px`; w.style.top = `${vv.offsetTop}px`; }; vv.addEventListener('resize', fit); fit(); }
   ds = [...w.querySelectorAll('.ci-d')]; st = w.querySelector('.ci-st');
   }
   const clear = () => { timers.forEach(clearInterval); timers.forEach(clearTimeout); timers.length = 0; };

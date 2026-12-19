@@ -1384,3 +1384,6 @@ table.bd td .muted { opacity: .35; }
 .phead h1 { overflow-wrap: anywhere; }
 .phead h1.h1-email { font-size: 22px; line-height: 1.25; word-break: break-all; }
 .phead .grow { min-width: 0; }
+.pd-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 8px; }
+.pd-agree { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; margin: 4px 0 6px; cursor: pointer; }
+.pd-agree input { width: 20px; height: 20px; accent-color: var(--accent, #c8f55a); flex: none; }
