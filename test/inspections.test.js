@@ -348,3 +348,15 @@ test('equipment inspections need the QR code scanned in the app; checklists donâ
   const cl = (await get('/api/me', staff)).checks.find((c) => c.kind === 'checklist');
   if (cl) assert.equal(cl.needsScan, false);
 });
+
+test('position descriptions: PDF only, shown to the people in that role', async () => {
+  const fd = (fields, file) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.set(k, v); if (file) f.set('file', file); return f; };
+  const png = new File([new Uint8Array([137, 80, 78, 71])], 'pd.png', { type: 'image/png' });
+  assert.equal((await call(`/api/org/${orgId}/documents`, { cookie: owner, method: 'POST', form: fd({ title: 'Lifeguard position description', category: 'position', positions: JSON.stringify(['lg']) }, png) })).status, 400, 'must be a PDF');
+  const pdf = new File([new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])], 'Lifeguard PD.pdf', { type: 'application/pdf' });
+  const r = await call(`/api/org/${orgId}/documents`, { cookie: owner, method: 'POST', form: fd({ title: 'Lifeguard position description', category: 'position', mustRead: '1', positions: JSON.stringify(['lg']) }, pdf) });
+  assert.equal(r.status, 201);
+  const pd = (await get('/api/me', staff)).documents.find((d) => d.category === 'position');
+  assert.equal(pd.categoryWord, 'Position description');
+  assert.ok(!(await get('/api/me', other)).documents.some((d) => d.category === 'position'), 'only people in the role');
+});

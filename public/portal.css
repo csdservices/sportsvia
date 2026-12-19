@@ -1336,3 +1336,42 @@ table.bd td .muted { opacity: .35; }
 .bd-n { font-weight: 700; font-size: 15px; text-decoration: none; } .bd-n.t-bad { color: #ff6b6f; } .bd-n.t-warn { color: #f5b82e; }
 .gate-panel { border-left: 4px solid #e5484d; }
 .duty { margin-top: 8px; } .duty .wwlist { margin: 8px 0 0; padding-left: 20px; } .duty .wwlist li { margin: 5px 0; font-size: 14px; }
+/* Role editor: Working with Children suggestion, position description */
+#rq-tip .notice { margin-top: 4px; } #rq-tip .notice .btn.sm { vertical-align: middle; }
+.pd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+/* Working with Children on phones: state cards instead of the wide table, buttons under each step */
+.bd-phone { display: none; }
+.bd-card { padding: 12px 0; border-bottom: 1px solid rgba(127,127,127,.18); }
+.bd-card:last-child { border-bottom: 0; }
+.bd-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bd-card-name { font-weight: 800; font-size: 16px; text-align: left; text-decoration: none; color: inherit; }
+.bd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bd-chip { border: 1px solid rgba(127,127,127,.3); background: rgba(127,127,127,.08); color: inherit; border-radius: 999px; padding: 6px 11px; font-size: 13.5px; min-height: 36px; cursor: pointer; }
+.bd-chip.t-bad { border-color: rgba(229,72,77,.55); background: rgba(229,72,77,.1); }
+.bd-chip.t-warn { border-color: rgba(240,180,41,.6); background: rgba(240,180,41,.12); }
+.bd-chip.t-ok { border-color: rgba(120,200,90,.5); background: rgba(120,200,90,.1); }
+.bd-places { margin-top: 8px; } .bd-places summary { font-size: 13.5px; cursor: pointer; opacity: .8; }
+.bd-place-row { margin-top: 8px; }
+@media (max-width: 820px) {
+  .bd-wrap { display: none; }
+  .bd-phone { display: block; }
+  .desk-text { display: none; }
+  .wwcc-page .panel, .wwcc-page section { min-width: 0; max-width: 100%; }
+  .wwcc-page .olist .orow { flex-wrap: wrap; }
+  .wwcc-page .olist .orow .grow { flex: 1 1 calc(100% - 46px); min-width: 0; }
+  .wwcc-page .olist .orow .row-btns, .wwcc-page .olist .orow > .btn { width: calc(100% - 42px); display: flex; flex-wrap: wrap; gap: 8px; margin-left: 42px; }
+  .wwcc-page .olist .orow .row-btns .btn { flex: 1 1 0; min-width: 0; }
+  .wwcc-page .panel-head { flex-wrap: wrap; gap: 8px; }
+}
+.bc-about { display: block; font-weight: 500; font-size: 12.5px; margin-top: 3px; text-align: left; }
+.bd-card-head .bc-about { display: inline-flex; margin: 0 auto 0 4px; }
+@media (max-width: 820px) { .bd-card-head { flex-wrap: wrap; } .bd-card-head .bc-about { order: 3; width: 100%; margin: 2px 0 0; } }
+.phone-text, .fold-more { display: none; }
+@media (max-width: 820px) {
+  .phone-text { display: inline; }
+  .fold-more { display: flex; margin-top: 8px; }
+  ul.folded > li:nth-child(n+5) { display: none; }
+  main .wwcc-page .tiles { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px; overflow: visible; }
+  main .wwcc-page .tiles .tile { flex: none; }
+  .wwcc-page .tile { padding: 12px 10px; min-width: 0; } .wwcc-page .tile .n { font-size: 26px; } .wwcc-page .tile .l { font-size: 12px; line-height: 1.25; }
+}

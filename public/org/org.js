@@ -300,7 +300,7 @@ async function renderPage() {
     if (page === 'inspections' || page === 'checklists') { await Promise.all([load('equipment'), load('units').catch(() => null)]); shell('', page); return drawInspections(page); }
     if (page === 'billing') { await load('members').catch(() => {}); shell('', page); return drawBilling(); }
     if (page === 'setup') { const [units, roles] = await Promise.all([load('units'), load('roles'), load('members').catch(() => [])]); shell('', page); return drawSetup(units, roles, cache.members || []); }
-    if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests')]); return drawRoles(roles, catalogue, requests); }
+    if (page === 'roles') { const [roles, catalogue, requests] = await Promise.all([load('roles'), load('catalogue'), load('qualification-requests'), load('documents').catch(() => null)]); return drawRoles(roles, catalogue, requests); }
     if (page === 'overview') drawOverview(members, approvals);
     if (page === 'expiring') drawOutlook(members);
     if (page === 'check') { await load('units').catch(() => {}); drawRoleCheck(members); }
@@ -793,7 +793,7 @@ function drawLocked(f) {
 }
 
 // ------------------------------------------------------------ Policies and documents
-const DOC_CATS = [['policy', 'Policy'], ['procedure', 'Procedure'], ['form', 'Form'], ['guide', 'Guide'], ['other', 'Other']];
+const DOC_CATS = [['policy', 'Policy'], ['procedure', 'Procedure'], ['form', 'Form'], ['guide', 'Guide'], ['position', 'Position description'], ['other', 'Other']];
 const fileSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const docIcon = (x) => x.iconColor || x.iconEmoji ? `<span class="doc-ico c-${esc(x.iconColor || 'grey')}${x.iconEmoji ? '' : ' txt'}" aria-hidden="true">${x.iconEmoji ? esc(x.iconEmoji) : esc(String(x.type).toUpperCase())}</span>` : typeBadge(x.type);
 const typeBadge = (t) => `<span class="doc-type t-${esc(t)}">${esc(String(t).toUpperCase())}</span>`;
@@ -1879,10 +1879,15 @@ function boardHtml(rows) {
   return `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">National dashboard</h2><span class="muted small">Tap a number to see who</span></div>
     <div class="bd-wrap"><table class="bd"><thead><tr><th>State and place</th>${BOARD_COLS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead><tbody>
     ${states.map((st) => { const sl = rows.filter((x) => x.state === st); const places = [...new Set(sl.map((x) => x.place))].sort();
-      return `<tr class="bd-state"><th>${esc(STATE_NAME[st] || st)}</th>${cells(sl, st, '')}<td><button class="btn ghost sm" data-reg="${esc(st)}" title="Download the ${esc(st)} register">${svg('down', 13, 2.6)} Register</button></td></tr>
+      return `<tr class="bd-state"><th>${esc(STATE_NAME[st] || st)}${st === 'QLD' ? `<button class="link small bc-about" data-bcinfo="1">${svg('i', 13, 2.4)} What’s the Blue Card portal?</button>` : ''}</th>${cells(sl, st, '')}<td><button class="btn ghost sm" data-reg="${esc(st)}" title="Download the ${esc(st)} register">${svg('down', 13, 2.6)} Register</button></td></tr>
         ${places.length > 1 || places[0] !== 'Organisation-wide' ? places.map((pl) => `<tr class="bd-place"><th>${esc(pl)}</th>${cells(sl.filter((x) => x.place === pl), st, pl)}<td></td></tr>`).join('') : ''}`; }).join('')}
     </tbody></table></div>
-    <p class="small muted" style="margin:8px 0 0">Each register lists everyone who needs that state’s check: their number, type, expiry, your decision and who made it, the state steps you’ve done, and any exemption. Victoria’s starts with the first 8 characters of the card number and the surname, ready to copy into the status checker’s bulk check.</p></section>`;
+    <div class="bd-phone">${states.map((st) => { const sl = rows.filter((x) => x.state === st); const places = [...new Set(sl.map((x) => x.place))].sort();
+      const chips = (list, place) => BOARD_COLS.slice(1).map(([k, l, f]) => [k, l, list.filter(f).length]).filter(([, , n]) => n).map(([k, l, n]) => `<button class="bd-chip ${k === 'missing' || k === 'd30' ? 't-bad' : k === 'pending' || k === 'd60' ? 't-warn' : k === 'ok' ? 't-ok' : ''}" data-bd="${esc(`${st}|${place || ''}|${k}`)}"><b>${n}</b> ${esc(l === '≤30 days' ? 'expire ≤30 days' : l === '31–60' ? 'expire 31–60 days' : l === '61–90' ? 'expire 61–90 days' : l.toLowerCase())}</button>`).join('');
+      return `<div class="bd-card"><div class="bd-card-head"><button class="link bd-card-name" data-bd="${esc(`${st}||all`)}">${esc(STATE_NAME[st] || st)} <span class="muted">· ${sl.length} ${sl.length === 1 ? 'person' : 'people'}</span></button>${st === 'QLD' ? `<button class="link small bc-about" data-bcinfo="1">${svg('i', 13, 2.4)} What’s the Blue Card portal?</button>` : ''}<button class="btn ghost sm" data-reg="${esc(st)}">${svg('down', 13, 2.6)} Register</button></div>
+        <div class="bd-chips">${chips(sl, '')}</div>
+        ${places.length > 1 ? `<details class="bd-places"><summary>By place</summary>${places.map((pl) => `<div class="bd-place-row"><div class="meta">${esc(pl)}</div><div class="bd-chips">${chips(sl.filter((x) => x.place === pl), pl)}</div></div>`).join('')}</details>` : ''}</div>`; }).join('')}</div>
+    <p class="small muted desk-text" style="margin:8px 0 0">Each register lists everyone who needs that state’s check: their number, type, expiry, your decision and who made it, the state steps you’ve done, and any exemption. Victoria’s starts with the first 8 characters of the card number and the surname, ready to copy into the status checker’s bulk check.</p></section>`;
 }
 function boardList(rows, key) {
   const [st, place, col] = key.split('|');
@@ -1897,8 +1902,8 @@ function gateHtml(rows) {
   const g = rows.filter((x) => x.gate).sort((a, b) => a.startIn - b.startIn);
   if (!g.length) return '';
   return `<section class="glass panel gate-panel"><h2>Starting without a check <span class="badge-n bad">${g.length}</span></h2>
-    <p class="muted small" style="margin-top:0">These people start, or started in the last two weeks, and their Working with Children Check isn’t met or approved for that state yet. Don’t roster them for child-related work until it is${g.some((x) => x.status === 'pending') ? ', unless that state lets them start on a pending application' : ''}.</p>
-    <ul class="olist">${g.map((x) => `<li><a class="orow" href="#/person?m=${encodeURIComponent(x.membershipId)}">${orb(x.status === 'missing' ? 'bad' : 'warn', 30)}<div class="grow"><div class="title">${esc(x.name)} · ${esc(x.state)}</div>
+    <p class="muted small desk-text" style="margin-top:0">These people start, or started in the last two weeks, and their Working with Children Check isn’t met or approved for that state yet. Don’t roster them for child-related work until it is${g.some((x) => x.status === 'pending') ? ', unless that state lets them start on a pending application' : ''}.</p>
+    <ul class="olist" data-fold>${g.map((x) => `<li><a class="orow" href="#/person?m=${encodeURIComponent(x.membershipId)}">${orb(x.status === 'missing' ? 'bad' : 'warn', 30)}<div class="grow"><div class="title">${esc(x.name)} · ${esc(x.state)}</div>
       <div class="meta">${x.startIn > 0 ? `Starts ${dmy(x.startDate)} (in ${x.startIn} day${x.startIn === 1 ? '' : 's'})` : x.startIn === 0 ? 'Starts today' : `Started ${dmy(x.startDate)}`} · ${esc(x.roles.join(', '))} · ${x.status === 'pending' ? 'Pending' : 'No check yet'}</div></div></a></li>`).join('')}</ul></section>`;
 }
 function dutiesHtml(rows) {
@@ -1929,7 +1934,7 @@ function drawWwcc(w) {
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
   const doneList = w.people.filter((p2) => p2.done.length);
   main.innerHTML = `
-    <div class="page-head"><h1>Working with Children</h1>${bc.people.length || bc.former.length ? `<div class="head-btns"><button class="btn ghost" id="bcinfo">What’s the Blue Card portal?</button>${canManage() && bc.people.length ? '<button class="btn ghost danger-text" id="bcpick">Record a blue card notice</button>' : ''}</div>` : '<span class="muted small">Every state’s checks, steps and exemptions in one place</span>'}</div>
+    <div class="page-head"><h1>Working with Children</h1>${bc.people.length || bc.former.length ? `<div class="head-btns">${canManage() && bc.people.length ? '<button class="btn ghost danger-text" id="bcpick"><span class="desk-text">Record a blue card notice</span><span class="phone-text">Record a notice</span></button>' : ''}</div>` : '<span class="muted small">Every state’s checks, steps and exemptions in one place</span>'}</div>
     <div class="wwcc-page">
     <div class="tiles">
       <div class="glass tile ${w.overdue || notices.length ? 'bad' : todoN ? 'warn' : 'ok'}"><div class="n">${todoN}</div><div class="l">State steps to do${w.overdue ? ` · ${w.overdue} overdue` : ''}</div></div>
@@ -1953,12 +1958,12 @@ function drawWwcc(w) {
         ${r.hasFile ? `<button class="link small" data-exfile="${esc(r.id)}">${svg('doc', 14, 2)} ${esc(r.fileName || 'View proof')}</button>` : ''}</div>
         ${canManage() ? `<span class="rbtns" style="flex-direction:column;gap:6px"><button class="btn sm" data-exok="${esc(r.id)}">Approve</button><button class="btn ghost sm" data-exno="${esc(r.id)}">Decline</button></span>` : ''}</div></li>`).join('')}</ul></section>` : ''}
     <section class="glass panel"><h2>To do</h2>
-      ${todoN ? `<ul class="olist">${qldLink.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)}: Link them in the Blue Card Organisation Portal</div>
+      ${todoN ? `<ul class="olist" data-fold>${qldLink.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)}: Link them in the Blue Card Organisation Portal</div>
         <div class="meta">Queensland · their blue card only counts once you’ve linked them · ${esc(x.card.number || '')}${x.card.expiryDate ? ` · expires ${dmy(x.card.expiryDate)}` : ''}</div></div>
-        <div class="row-btns"><a class="btn ghost sm" href="${BC_PORTAL}" target="_blank" rel="noopener">Open the Organisation Portal</a>${canManage() ? `<button class="btn sm" data-link="${esc(x.membershipId)}" data-name="${esc(x.name)}">Mark done</button>` : ''}</div></div></li>`).join('')}
+        <div class="row-btns"><a class="btn ghost sm" href="${BC_PORTAL}" target="_blank" rel="noopener"><span class="desk-text">Open the Organisation Portal</span><span class="phone-text">Open portal</span></a>${canManage() ? `<button class="btn sm" data-link="${esc(x.membershipId)}" data-name="${esc(x.name)}">Mark done</button>` : ''}</div></div></li>`).join('')}
         ${qldFormer.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)} <span class="meta">(left)</span>: Delink them in the Blue Card Organisation Portal</div>
         <div class="meta">Queensland · linked ${dmy(x.linkedOn)}</div></div>
-        <div class="row-btns"><a class="btn ghost sm" href="${BC_PORTAL}" target="_blank" rel="noopener">Open the Organisation Portal</a>${canManage() ? `<button class="btn sm" data-delink="${esc(x.membershipId)}">Mark done</button>` : ''}</div></div></li>`).join('')}
+        <div class="row-btns"><a class="btn ghost sm" href="${BC_PORTAL}" target="_blank" rel="noopener"><span class="desk-text">Open the Organisation Portal</span><span class="phone-text">Open portal</span></a>${canManage() ? `<button class="btn sm" data-delink="${esc(x.membershipId)}">Mark done</button>` : ''}</div></div></li>`).join('')}
         ${w.people.filter((p2) => p2.due.length).map((p2) => p2.due.map((d2) => `<li><div class="orow">${orb(d2.overdue ? 'bad' : 'warn', 30)}
         <div class="grow"><div class="title">${esc(p2.name)}${p2.left ? ' <span class="meta">(left)</span>' : ''}: ${esc(d2.word)}</div>
         <div class="meta">${d2.overdue ? '<b class="t-bad">Overdue</b> · was due' : 'Due'} ${dmy(d2.dueBy)} · ${esc(d2.why)}</div></div>
@@ -1991,6 +1996,15 @@ function drawWwcc(w) {
   for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => stepForm(b.dataset.mid, b.dataset.step, b.dataset.name);
   for (const b of main.querySelectorAll('[data-bd]')) b.onclick = () => boardList(board, b.dataset.bd);
   for (const b of main.querySelectorAll('[data-reg]')) b.onclick = () => downloadRegister(b.dataset.reg);
+  for (const b of main.querySelectorAll('[data-bcinfo]')) b.onclick = blueCardInfo;
+  // Phones: long lists show the first four, with a button for the rest
+  for (const ul of main.querySelectorAll('ul[data-fold]')) {
+    const n = ul.children.length; if (n <= 4) continue;
+    ul.classList.add('folded');
+    const more = document.createElement('button'); more.className = 'btn ghost block fold-more'; more.textContent = `Show all ${n}`;
+    more.onclick = () => { ul.classList.remove('folded'); more.remove(); };
+    ul.after(more);
+  }
   for (const b of main.querySelectorAll('[data-undo]')) b.onclick = async () => {
     try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body: JSON.stringify({ membershipId: b.dataset.mid, step: b.dataset.undo, clear: true }) }); fresh(); render(); } catch (e) { flash(e.message, 'bad'); }
   };
@@ -2080,7 +2094,7 @@ function blueCardInfo() {
         <li>SportsVIA checks each Blue Card on the official validity checker before verifying it.</li>
       </ul>
       <div class="bc-links">
-        <a class="btn" href="${BC_PORTAL}" target="_blank" rel="noopener">Open the Organisation Portal</a>
+        <a class="btn" href="${BC_PORTAL}" target="_blank" rel="noopener"><span class="desk-text">Open the Organisation Portal</span><span class="phone-text">Open portal</span></a>
         <a class="btn ghost" href="${BC_LINKING}" target="_blank" rel="noopener">Linking requirements (qld.gov.au)</a>
         <a class="btn ghost" href="${BC_CHECKER}" target="_blank" rel="noopener">Check a card’s validity</a>
       </div>
@@ -3248,10 +3262,27 @@ function requestForm(prefill = '') {
     } catch (err) { d.querySelector('#rqout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };
 }
+// Plus: a position description (PDF) for a role. It's a document for that role's holders, so they always have it in their passport.
+const pdOf = (roleId) => roleId && (cache.documents?.documents || []).find((x) => x.category === 'position' && (x.positions || []).includes(roleId));
+function positionDescHtml(role, manage) {
+  const doc = pdOf(role?.id);
+  if (!hasFeature('documents')) return `<div class="field"><span>Position description</span><p class="small muted" style="margin:0">${svg('lock', 13, 2.4)} Upload a position description for each role, and staff in the role always have it in their passport. Part of Plus. <a href="#/billing">Upgrade to Plus</a></p></div>`;
+  return `<div class="field"><span>Position description <span class="hint">PDF, optional</span></span>
+    ${doc ? `<div class="pd-row">${svg('doc', 16, 2)} <button type="button" class="link" id="pd-view">${esc(doc.filename)}</button><span class="meta">version ${doc.version} · ${doc.confirmed}/${doc.audience} read</span>${manage ? '<button type="button" class="link small danger-text" id="pd-rm">Remove</button>' : ''}</div>` : ''}
+    ${manage ? `<input type="file" id="pd-file" accept="application/pdf,.pdf"><small class="muted">${doc ? 'Choose a new PDF to replace it; staff in the role are asked to read the new version.' : 'Staff given this role see it in their passport’s documents, for as long as they hold the role.'}</small>` : ''}</div>`;
+}
+async function savePositionDesc(roleId, roleName, file) {
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) throw new Error('Upload the position description as a PDF');
+  const doc = pdOf(roleId), fd = new FormData();
+  fd.set('title', `${roleName} position description`); fd.set('category', 'position'); fd.set('positions', JSON.stringify([roleId]));
+  fd.set('description', `For the ${roleName} role.`); fd.set('mustRead', '1'); fd.set('file', file);
+  await api(`/org/${encodeURIComponent(orgId)}/documents${doc ? `/${doc.id}` : ''}`, { method: 'POST', body: fd });
+}
 function roleEditor(role, roles, catalogue) {
   const editing = !!role, manage = isOrgAdmin();
   // Working copy of requirements: { level, rule }
   let reqs = role ? role.requirements.map((r) => ({ level: r.level, rule: JSON.parse(JSON.stringify(r.rule)) })) : [];
+  let paid = role?.paid || null, kids = role?.withChildren ?? null;
   const depts = [...new Set(roles.map((r) => r.department))].sort();
   const d = modal(`
     <h2>${editing ? esc(role.name) : 'New role'}</h2>
@@ -3261,6 +3292,10 @@ function roleEditor(role, roles, catalogue) {
       <label class="field">Role name<input name="name" required maxlength="80" value="${esc(role?.name || '')}" ${manage ? '' : 'disabled'} placeholder="e.g. Swim Teacher"></label>
       <label class="field">Department or area<input name="department" maxlength="60" list="deptlist" value="${esc(role?.department || '')}" ${manage ? '' : 'disabled'} placeholder="e.g. Learn to Swim"><datalist id="deptlist">${depts.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></label>
       <label class="field">Notes <span class="hint">optional</span><textarea name="notes" rows="2" maxlength="500" ${manage ? '' : 'disabled'}>${esc(role?.notes || '')}</textarea></label>
+      <div class="field"><span>Is this a paid or volunteer role?</span><div class="seg-theme" role="group" id="rq-paid">${[['paid', 'Paid'], ['volunteer', 'Volunteer']].map(([v, l]) => `<button type="button" data-v="${v}" class="${role?.paid === v ? 'on' : ''}" ${manage ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>
+      <div class="field"><span>Does this role involve working with children?</span><div class="seg-theme" role="group" id="rq-kids">${[['yes', 'Yes'], ['no', 'No']].map(([v, l]) => `<button type="button" data-v="${v}" class="${role?.withChildren === (v === 'yes') ? 'on' : ''}" ${manage ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>
+      <div id="rq-tip"></div>
+      ${positionDescHtml(role, manage)}
       <h3>Qualifications for this role</h3>
       <div id="reqlist"></div>
       ${manage ? `<div class="addreq">
@@ -3291,12 +3326,30 @@ function roleEditor(role, roles, catalogue) {
       </div>`;
     }).join('') : '<p class="small muted">No qualifications yet. Search below to add one.</p>';
     for (const b of list.querySelectorAll('[data-lvl]')) b.onclick = () => { reqs[+b.dataset.lvl].level = b.dataset.v; drawReqs(); };
-    for (const b of list.querySelectorAll('[data-rm]')) b.onclick = () => { reqs.splice(+b.dataset.rm, 1); drawReqs(); drawResults(); };
+    for (const b of list.querySelectorAll('[data-rm]')) b.onclick = () => { reqs.splice(+b.dataset.rm, 1); drawReqs(); drawResults(); drawTip(); };
     for (const c of list.querySelectorAll('[data-grace]')) c.onchange = () => {
       const r = reqs[+c.dataset.grace]; const id = typeof r.rule === 'string' ? r.rule : r.rule.qual;
       r.rule = c.checked ? { qual: id, when: 'once_employed' } : id;
     };
   };
+  // Paid or volunteer + works with children → which Working with Children Check to require
+  const wwIdx = () => reqs.findIndex((r) => r.rule && r.rule.family && [].concat(r.rule.family).some((f) => /^wwcc_/.test(f)));
+  const drawTip = () => {
+    const box = d.querySelector('#rq-tip'), i = wwIdx(), cur = i < 0 ? null : [].concat(reqs[i].rule.family)[0];
+    const want = paid === 'volunteer' ? 'wwcc_volunteer' : 'wwcc_paid', wantWord = want === 'wwcc_paid' ? 'Working with Children Check (paid work)' : 'Working with Children Check (volunteers)';
+    const states = `<p class="small muted" style="margin:6px 0 0">${svg('i', 13, 2.4)} This one requirement works in every state. Each person needs the check for the <b>state where they work this role</b>: the address of the place you give them the role at decides it. A coach at your Geelong pool needs Victoria’s check, the same role at your Gold Coast pool needs a Queensland blue card, and someone in both needs both. They’re asked for the right one in their passport.</p>`;
+    let html = '';
+    if (kids === true && !paid) html = '<div class="notice info">Is it paid or volunteer? That decides which check to ask for.</div>';
+    else if (kids === true && cur === want) html = `<div class="notice upd">✓ Requires a ${esc(wantWord)}.</div>${states}`;
+    else if (kids === true && cur) html = `<div class="notice warn">This ${paid} role asks for the ${cur === 'wwcc_paid' ? 'paid' : 'volunteer'} check. ${paid === 'paid' ? 'In most states a volunteer check doesn’t cover paid work.' : 'A paid check also covers volunteering, so this works, but asking for the volunteer check lets volunteers use theirs.'} ${manage ? `<button type="button" class="link" id="rq-swap">Switch to the ${paid} check</button>` : ''}</div>${states}`;
+    else if (kids === true) html = `<div class="notice warn">We suggest requiring a <b>${esc(wantWord)}</b>. ${manage ? `<button type="button" class="btn sm" id="rq-add" style="margin-left:6px">Add it</button>` : ''}</div>${states}`;
+    else if (kids === false && cur) html = '<div class="notice info">This role has a Working with Children Check but doesn’t work with children. Keep it if they could still have contact with children, or remove it below.</div>';
+    box.innerHTML = html;
+    box.querySelector('#rq-add')?.addEventListener('click', () => { reqs.unshift({ level: 'mandatory', rule: { family: want } }); drawReqs(); drawResults(); drawTip(); });
+    box.querySelector('#rq-swap')?.addEventListener('click', () => { reqs[wwIdx()].rule = { family: want }; drawReqs(); drawResults(); drawTip(); });
+  };
+  for (const b of d.querySelectorAll('#rq-paid [data-v]')) b.onclick = () => { paid = b.dataset.v; for (const x of d.querySelectorAll('#rq-paid [data-v]')) x.classList.toggle('on', x === b); drawTip(); };
+  for (const b of d.querySelectorAll('#rq-kids [data-v]')) b.onclick = () => { kids = b.dataset.v === 'yes'; for (const x of d.querySelectorAll('#rq-kids [data-v]')) x.classList.toggle('on', x === b); drawTip(); };
   const used = () => new Set(reqs.flatMap((r) => typeof r.rule === 'string' ? [r.rule] : r.rule.qual ? [r.rule.qual] : r.rule.family ? [].concat(r.rule.family).map((f) => 'fam:' + f) : r.rule.any_of || []));
   // Families (state versions) are offered as one choice; their individual versions aren't listed
   const fams = [...new Map(catalogue.filter((q) => q.family).map((q) => [q.family, { id: 'fam:' + q.family, name: q.familyLabel || q.family, category: q.category,
@@ -3320,14 +3373,20 @@ function roleEditor(role, roles, catalogue) {
           : `<p class="small muted" style="padding:6px 4px">No match on the SportsVIA list or your staff training. <button type="button" class="link" data-askname="${esc(t)}">Request “${esc(t)}” from SportsVIA</button> or create it on the Training page if your organisation delivers it.</p>`)}`;
     for (const b of box.querySelectorAll('[data-add]')) b.onclick = () => {
       const id = b.dataset.add;
-      reqs.push({ level: 'mandatory', rule: id.startsWith('fam:') ? { family: id.slice(4) } : id }); anyPick.delete(id); drawReqs(); drawResults();
+      reqs.push({ level: 'mandatory', rule: id.startsWith('fam:') ? { family: id.slice(4) } : id }); anyPick.delete(id); drawReqs(); drawResults(); drawTip();
     };
     for (const c of box.querySelectorAll('[data-any]')) c.onchange = () => { c.checked ? anyPick.add(c.dataset.any) : anyPick.delete(c.dataset.any); drawResults(); };
     box.querySelector('#anyclear')?.addEventListener('click', () => { anyPick.clear(); drawResults(); });
     box.querySelector('#anyadd')?.addEventListener('click', () => { reqs.push({ level: 'mandatory', rule: { any_of: [...anyPick] } }); anyPick.clear(); drawReqs(); drawResults(); });
     box.querySelector('[data-askname]')?.addEventListener('click', (e) => requestForm(e.currentTarget.dataset.askname));
   };
-  drawReqs();
+  drawReqs(); drawTip();
+  const pdDoc = pdOf(role?.id);
+  d.querySelector('#pd-view')?.addEventListener('click', () => openViewer({ src: pdDoc.fileUrl, filename: pdDoc.filename, contentType: 'application/pdf' }));
+  d.querySelector('#pd-rm')?.addEventListener('click', async () => {
+    if (!(await confirmBox('Remove the position description?', 'Staff in this role won’t see it in their passport any more.', 'Remove', true))) return;
+    try { await api(`/org/${encodeURIComponent(orgId)}/documents/${pdDoc.id}/archive`, { method: 'POST', body: '{}' }); fresh(); flash('Position description removed'); closeDrawer(); render(); } catch (e) { flash(e.message, 'bad'); }
+  });
   if (manage) {
     d.querySelector('#qsearch').oninput = drawResults;
     drawResults();
@@ -3336,10 +3395,14 @@ function roleEditor(role, roles, catalogue) {
   const f = d.querySelector('#rf');
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const body = { name: f.name.value, department: f.department.value, notes: f.notes.value, requirements: reqs };
+    if (kids === true && wwIdx() < 0 && !(await confirmBox('No Working with Children Check?', 'You said this role works with children, but it doesn’t require a Working with Children Check. Save it anyway?', 'Save anyway'))) return;
+    const body = { name: f.name.value, department: f.department.value, notes: f.notes.value, requirements: reqs, paid, withChildren: kids };
     try {
+      let id = role?.id;
       if (editing) await api(`/org/${encodeURIComponent(orgId)}/roles/${encodeURIComponent(role.id)}`, { method: 'PUT', body: JSON.stringify(body) });
-      else await api(`/org/${encodeURIComponent(orgId)}/roles`, { method: 'POST', body: JSON.stringify(body) });
+      else id = (await (await api(`/org/${encodeURIComponent(orgId)}/roles`, { method: 'POST', body: JSON.stringify(body) })).json()).id;
+      const pdf = d.querySelector('#pd-file')?.files[0];
+      if (pdf) await savePositionDesc(id, f.name.value.trim(), pdf);
       fresh(); flash(editing ? 'Role saved' : 'Role created'); closeDrawer(); render();
     } catch (err) { d.querySelector('#rout').innerHTML = `<div class="error">${esc(err.message)}</div>`; }
   };

@@ -4,6 +4,12 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.86.0 — 2026-12-19
+- **Working with Children on phones**: the national dashboard becomes a card per state with tappable chips (e.g. "3 pending", "1 not met", "1 expire ≤30 days") instead of the wide table, so the page no longer stretches sideways; tiles fit in three columns; long lists (Starting without a check, To do) show four with **Show all**; step buttons sit under each step with shorter labels (Open portal, Record a notice).
+- **What's the Blue Card portal?** now sits beside Queensland in the national dashboard (desktop and phone) instead of the page header.
+- **Setting up a role asks two questions**: *Is this a paid or volunteer role?* and *Does this role involve working with children?* From the answers it suggests the right **Working with Children Check (paid work or volunteers)** with an **Add it** button, warns when the check doesn't match (e.g. a volunteer check on a paid role) with a **Switch** button, and asks before saving a children's role with no check. A note explains the one requirement works in every state: each person needs the check for the state of the place they hold the role at. Answers are saved on the role (migration 0066).
+- **Position descriptions (Plus)**: upload a PDF position description on a role. Everyone holding the role gets it in their passport under **Your position descriptions** for as long as they hold it, and is asked to read it; replacing the PDF asks them to read the new version. PDF only. It also lists under Documents as a Position description. Locked roles show "Part of Plus".
+
 ## 0.85.1 — 2026-12-19
 - **Queensland blue cards are part of the one Working with Children page** (no separate Blue Cards page or tabs). Linking someone in the Blue Card Organisation Portal is now a state step in the same **To do** list as Victoria's WWC Connect, Tasmania's registration and South Australia's register an interest, and delinking leavers sits there too. Suspended or cancelled blue cards show in red at the top; **Record a blue card notice** is in the page header (and beside each linked person under Steps already done); linked people and notice history are under Steps already done. Old Blue Cards links and notifications open this page.
 

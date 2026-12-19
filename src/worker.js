@@ -2274,20 +2274,20 @@ async function orgApi(request, env, person, orgId, p) {
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)));
   }
   if (p === '/roles' && m === 'GET') {
-    const rows = await all(db, `SELECT p.id, p.active, p.notes, p.updated_at,
+    const rows = await all(db, `SELECT p.id, p.active, p.notes, p.updated_at, p.paid, p.with_children,
         (SELECT count(*) FROM appointments a JOIN memberships ms ON ms.id = a.membership_id
           WHERE a.position_id = p.id AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)) AS holders
       FROM positions p WHERE p.org_id = ? ORDER BY p.department, p.name`, todayBrisbane(), orgId);
     const pos = await loadPositions(db, rows.map((r) => r.id));
-    return json(rows.map((r) => ({ ...pos[r.id], active: !!r.active, holders: r.holders, notes: parseJSON(r.notes, [])?.join('\n') || '', updatedAt: r.updated_at })));
+    return json(rows.map((r) => ({ ...pos[r.id], active: !!r.active, holders: r.holders, paid: r.paid || null, withChildren: r.with_children === null || r.with_children === undefined ? null : !!r.with_children, notes: parseJSON(r.notes, [])?.join('\n') || '', updatedAt: r.updated_at })));
   }
   if (p === '/roles' && m === 'POST') {
     needOrgAdmin();
     const role = await cleanRole(db, orgId, await request.json());
     const id = newId();
     try {
-      await run(db, "INSERT INTO positions (id, org_id, department, name, notes, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))",
-        id, orgId, role.department, role.name, role.notes, person.id);
+      await run(db, "INSERT INTO positions (id, org_id, department, name, notes, paid, with_children, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+        id, orgId, role.department, role.name, role.notes, role.paid, role.withChildren, person.id);
     } catch (e) { if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'You already have a role with this name'); throw e; }
     await saveRequirements(db, id, role.requirements);
     await audit(db, person.id, 'role_created', 'position', id, { orgId, name: role.name });
@@ -2299,7 +2299,7 @@ async function orgApi(request, env, person, orgId, p) {
     if (!pos) throw new HttpError(404, 'Not found');
     const role = await cleanRole(db, orgId, await request.json());
     try {
-      await run(db, "UPDATE positions SET department = ?, name = ?, notes = ?, updated_at = datetime('now') WHERE id = ?", role.department, role.name, role.notes, pos.id);
+      await run(db, "UPDATE positions SET department = ?, name = ?, notes = ?, paid = ?, with_children = ?, updated_at = datetime('now') WHERE id = ?", role.department, role.name, role.notes, role.paid, role.withChildren, pos.id);
     } catch (e) { if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'You already have a role with this name'); throw e; }
     await saveRequirements(db, pos.id, role.requirements);
     await audit(db, person.id, 'role_updated', 'position', pos.id, { orgId, name: role.name, requirements: role.requirements.length });
@@ -2925,6 +2925,8 @@ async function cleanRole(db, orgId, body) {
   const department = String(body.department || '').trim().slice(0, 60) || 'General';
   if (!name) throw new HttpError(400, 'Please give the role a name');
   const notesText = String(body.notes || '').trim().slice(0, 500);
+  const paid = ['paid', 'volunteer'].includes(body.paid) ? body.paid : null;
+  const withChildren = body.withChildren === true ? 1 : body.withChildren === false ? 0 : null;
   const reqs = Array.isArray(body.requirements) ? body.requirements : [];
   if (reqs.length > 40) throw new HttpError(400, 'Too many requirements');
   const cat = await loadCatalogue(db);
@@ -2948,7 +2950,7 @@ async function cleanRole(db, orgId, body) {
     if (rule && typeof rule.free_text === 'string' && rule.free_text.trim()) return { level: r.level, rule: { free_text: rule.free_text.trim().slice(0, 200) } };
     throw new HttpError(400, 'Unknown requirement');
   });
-  return { name, department, notes: notesText ? JSON.stringify([notesText]) : null, requirements };
+  return { name, department, notes: notesText ? JSON.stringify([notesText]) : null, requirements, paid, withChildren };
 }
 async function saveRequirements(db, positionId, requirements) {
   await db.batch([

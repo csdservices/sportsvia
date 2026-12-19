@@ -1791,6 +1791,22 @@ test('WWCC: someone leaving Queensland while linked asks you to delink them, and
   assert.ok(!w.people.find((x) => x.email === 'delink.coach@example.com').due.some((d) => d.step === 'qld_delinked'));
 });
 
+test('roles keep the paid/volunteer and working-with-children answers', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Question Club', ownerEmail: 'question.owner@example.com' })).json();
+  const O = created.id;
+  const ow = await signIn('question.owner@example.com', 'Quin', 'Owner');
+  const r = await (await post(`/api/org/${O}/roles`, ow, { name: 'Junior Coach', paid: 'volunteer', withChildren: true, requirements: [{ level: 'mandatory', rule: { family: 'wwcc_volunteer' } }] })).json();
+  let role = (await get(`/api/org/${O}/roles`, ow)).find((x) => x.id === r.id);
+  assert.equal(role.paid, 'volunteer');
+  assert.equal(role.withChildren, true);
+  assert.equal((await call(`/api/org/${O}/roles/${r.id}`, { cookie: ow, method: 'PUT', json: { name: 'Junior Coach', paid: 'paid', withChildren: false, requirements: [] } })).status, 200);
+  role = (await get(`/api/org/${O}/roles`, ow)).find((x) => x.id === r.id);
+  assert.equal(role.paid, 'paid');
+  assert.equal(role.withChildren, false);
+  const plain = await (await post(`/api/org/${O}/roles`, ow, { name: 'Office', paid: 'nonsense', requirements: [] })).json();
+  assert.equal((await get(`/api/org/${O}/roles`, ow)).find((x) => x.id === plain.id).withChildren, null, 'not answered');
+});
+
 test('WWCC: yearly re-checks come back, and each state has a register to download', async () => {
   const created = await (await post('/api/admin/organisations', admin, { name: 'Recheck Club', ownerEmail: 'recheck.owner@example.com' })).json();
   const O = created.id;

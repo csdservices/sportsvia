@@ -20,7 +20,7 @@ function cleanEmoji(v) {
   return /\p{Extended_Pictographic}/u.test(first) && first.length <= 16 ? first : null;
 }
 
-export const CATEGORIES = { policy: 'Policy', procedure: 'Procedure', form: 'Form', guide: 'Guide', other: 'Other' };
+export const CATEGORIES = { policy: 'Policy', procedure: 'Procedure', form: 'Form', guide: 'Guide', position: 'Position description', other: 'Other' };
 const MAX_FILE = 10 * 1024 * 1024;
 const TYPES = {
   'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'text/plain': 'txt',
@@ -184,6 +184,7 @@ export async function orgDocumentsApi(ctx) {
     const form = await request.formData();
     const meta = readMetaFrom(form), file = fileFrom(form);
     if (!file) throw new HttpError(400, 'Choose a file to upload');
+    if (meta.category === 'position' && file.type !== 'application/pdf') throw new HttpError(400, 'Upload the position description as a PDF');
     await roomFor(file.f.size);
     const id = newId(), key = `org-docs/${orgId}/${id}/1-${Date.now()}`;
     await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: file.type } });
@@ -223,6 +224,7 @@ export async function orgDocumentsApi(ctx) {
       const meta = readMetaFrom(form), file = fileFrom(form);
       let key = d.storage_key, version = d.version, name = d.filename, type = d.content_type, size = d.size;
       if (file) {
+        if (meta.category === 'position' && file.type !== 'application/pdf') throw new HttpError(400, 'Upload the position description as a PDF');
         await roomFor(file.f.size, d.size);
         version = d.version + 1; key = `org-docs/${orgId}/${d.id}/${version}-${Date.now()}`; name = file.name; type = file.type; size = file.f.size;
         await env.DOCS.put(key, await file.f.arrayBuffer(), { httpMetadata: { contentType: type } });

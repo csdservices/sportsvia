@@ -1428,8 +1428,8 @@ function viewMyOrg() {
 
 // ------------------------------------------------------------ policies and documents
 const docToRead = (d) => d.mustRead && !d.readAt;
-const DOC_ORDER = ['policy', 'procedure', 'form', 'guide', 'other'];
-const DOC_PLURAL = { policy: 'Policies', procedure: 'Procedures', form: 'Forms', guide: 'Guides', other: 'Other documents' };
+const DOC_ORDER = ['position', 'policy', 'procedure', 'form', 'guide', 'other'];
+const DOC_PLURAL = { position: 'Your position descriptions', policy: 'Policies', procedure: 'Procedures', form: 'Forms', guide: 'Guides', other: 'Other documents' };
 const typeTag = (t) => `<span class="doc-tag t-${esc(t)}">${esc(String(t).toUpperCase())}</span>`;
 // The organisation's chosen colour and emoji for a document, or the file type if they haven't chosen one
 const docIcon = (d) => d.iconColor || d.iconEmoji ? `<span class="doc-ico c-${esc(d.iconColor || 'grey')}${d.iconEmoji ? '' : ' txt'}" aria-hidden="true">${d.iconEmoji ? esc(d.iconEmoji) : esc(String(d.type).toUpperCase())}</span>` : typeTag(d.type);
