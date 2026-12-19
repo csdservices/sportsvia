@@ -522,7 +522,7 @@ async function api(request, env, url) {
         failed: parsed.filter((x) => x.error).length, models: [...new Set(parsed.map((x) => x.model).filter(Boolean))], problems: parsed.filter((x) => x.error).slice(0, 5).map((x) => ({ at: x.at, error: x.error })) });
     }
     if (p === '/admin/demo/reset' && m === 'POST') {
-      const r = await resetDemo(db, { ownerId: person.id, today: todayBrisbane() });
+      const r = await resetDemo(db, { ownerId: person.id, today: todayBrisbane(), docs: env.DOCS });
       await audit(db, person.id, 'demo_reset', 'organisation', DEMO_ORG, { people: r.people });
       return json(r);
     }

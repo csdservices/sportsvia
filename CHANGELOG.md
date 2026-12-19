@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.87.0 — 2026-12-19
+- **Demo: South Australia.** Reset demo now adds **Glenelg pool (SA)** with seven people at each stage of SA's process: SRN waiting for your approval (Priya), SRN waiting on SportsVIA (Marcus), approved but certificate not uploaded (Sam), certificate uploaded but interest overdue (Zoe), all done (Ethan), a tertiary student check all done (Ruby), and a volunteer starting in 3 days with no check (Lucy). Done certificates open an example **Certificate of Interrogation** PDF marked as an illustration.
+- **Demo: a form and a checklist.** An **Incident report** form with two reports at the SA pool (one closed with a manager's review, one high priority in progress), and a daily **Opening checklist** (one task per screen) for swim teachers and lifeguards with four days of history, one with a problem that was sorted.
+- Computers no longer show a "Show all" button under lists that are already showing in full.
+
 ## 0.86.1 — 2026-12-19
 - Passport: choosing a qualification (or Working with Children) from the Add list now opens its details page at the top, not scrolled down to where you were in the list.
 - Portal Members on phones: **Working with Children** is a full-width button on its own row under the invite buttons.

@@ -1127,7 +1127,7 @@ test('the demo organisation resets to a known state and never emails anyone', as
   env.DB._queries.n = 0;
   const r = await (await post('/api/admin/demo/reset', admin, {})).json();
   assert.ok(env.DB._queries.n < 50, `used ${env.DB._queries.n} queries`);
-  assert.equal(r.people, 14);
+  assert.equal(r.people, 21);
   const members = await get('/api/org/demo/members', admin);
   const by = (first) => members.find((m) => (m.name || '').startsWith(first));
   assert.equal(by('Ava').overall, 'cleared');
@@ -1137,10 +1137,27 @@ test('the demo organisation resets to a known state and never emails anyone', as
   assert.equal(by('Grace').roles[0].blocking[0].pendingWith, 'sportsvia');
   assert.equal(by('Isla').roles[0].blocking[0].blueCard.notice.kind, 'suspended');
   assert.equal(by('Noah').status, 'invited');
-  assert.equal((await get('/api/org/demo/approvals', admin)).waiting.length, 1, 'Harry is waiting for approval');
+  assert.equal((await get('/api/org/demo/approvals', admin)).waiting.length, 3, 'Harry, Priya and Marcus are waiting for approval');
+  // South Australia: each person at a different stage of the certificate process
+  assert.equal(by('Lucy').overall, 'starting', 'Lucy starts in 3 days with no check');
+  const w = await get('/api/org/demo/wwcc', admin);
+  const steps = (first) => w.people.find((x) => x.name.startsWith(first));
+  assert.ok(steps('Sam').due.some((d) => d.step === 'sa_verified'), 'Sam: certificate to upload');
+  assert.ok(steps('Zoe').due.find((d) => d.step === 'sa_interest').overdue, 'Zoe: interest overdue');
+  assert.ok(steps('Zoe').done.find((d) => d.step === 'sa_verified').hasFile);
+  assert.equal(steps('Ethan').due.length, 0);
+  const cert = await call(`/api/org/demo/wwcc/steps/${steps('Ethan').membershipId}/sa_verified/file`, { cookie: admin });
+  assert.equal(cert.status, 200);
+  assert.match(new TextDecoder().decode(await cert.arrayBuffer()).slice(0, 8), /^%PDF/);
+  // A form with two reports, and a checklist with its history
+  const forms = await get('/api/org/demo/forms', admin);
+  assert.equal(forms.forms.length, 1);
+  assert.equal(forms.forms[0].total, 2);
+  const checks = await get('/api/org/demo/equipment', admin);
+  assert.ok(JSON.stringify(checks).includes('Opening checklist'));
   // Reset again: same picture, nothing left over
   await post('/api/admin/demo/reset', admin, {});
-  assert.equal((await get('/api/org/demo/members', admin)).length, 15);
+  assert.equal((await get('/api/org/demo/members', admin)).length, 22);
   // Reminders go to the app only, never by email; demo people can't sign in
   const s = await (await post('/api/org/demo/remind', admin, {})).json();
   assert.ok(env.DB._raw.prepare("SELECT count(*) AS n FROM email_log WHERE to_email LIKE '%.invalid' AND status != 'in_app'").get().n === 0);
