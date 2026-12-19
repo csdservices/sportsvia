@@ -4,6 +4,16 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.85.0 — 2026-12-19
+- **Passport: Working with Children Checks screen** (`#/mywwcc`): one card per state with days left, what's still needed, that state's renewal window and link, personal deadlines (Victoria: add your organisation within 21 days of starting) and a **Before your first shift** checklist for new or upcoming roles. The home screen card links to it.
+- **Renewal reminders on each state's timing**: one extra email when the renewal window opens (QLD 16 weeks, WA and TAS 90 days, NT 60 days) with the state's renewal page, on top of the usual 30/7/3/0-day reminders.
+- **National dashboard** on the portal's Working with Children page: per state and place, people, compliant, expiring in 30/60/90 days, pending, not met and exempt. Tap any number to see who.
+- **Starting without a check**: people who start in the next 14 days, or started in the last 14, whose check isn't met or approved for that state are flagged on the Working with Children page and under Overview › Requires attention.
+- **Re-checks**: Victoria and Tasmania status checks come due again after 12 months, and South Australia's Certificate of Interrogation after 5 years.
+- **Leaving**: Queensland asks you to delink someone in the Blue Card Organisation Portal when they leave while still linked; marking it done ends the link. A former member's page shows their state leaving steps.
+- **Registers**: download a per-state Working with Children register (number, type, expiry, decision and who made it, state steps done, exemptions). Victoria's leads with the first 8 characters of the card number and the surname for the status checker's bulk check.
+- **Your obligations**: a panel listing what each state you operate in asks of organisations, with a link to its guidance.
+
 ## 0.84.0 — 2026-12-19
 - **Victoria**: the passport asks for the **Card no.** (top right, like 234567A-01; an application number is accepted while applying) and the **Type** on the card: EMPLOYEE or VOLUNTEER (read automatically where possible); Volunteer is refused for paid roles. It reminds staff to add their organisation in Service Victoria within 21 days of starting. Starting on a lodged application being assessed is allowed (receipt attached). Organisations get a new first step, **Check their status on the status checker, and that they've added your organisation** (before they start; seeing the card isn't enough), before the existing WWC Connect step. Approval cards link to the status checker. Migration 0065.
 

@@ -7,7 +7,7 @@ import { reportOptions, buildReport, buildComplianceReport, buildStructureChart,
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder, runStartReminders } from './reminders.js';
-import { orgWwccApi, personExemptionApi, myExemptionRequests } from './wwcc.js';
+import { orgWwccApi, personExemptionApi, myExemptionRequests, wwccOverview } from './wwcc.js';
 import { sendEmails, emailReady, invitationEmail, emailLayout } from './email.js';
 import { readCertificate, flagsFor, compareWithEntered, READS_PER_DAY } from './reader.js';
 import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS, cleanAddress, addrOut, recomputeStates, STATES } from './structure.js';
@@ -1700,7 +1700,7 @@ async function orgApi(request, env, person, orgId, p) {
         records: records.filter((r) => ev.visible.has(r.qual_type_id)).map((r) => ({
           id: r.id, qualTypeId: r.qual_type_id, name: catalogue[r.qual_type_id]?.name, sportsviaStatus: r.status,
           orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date, source: r.source, kind: catalogue[r.qual_type_id]?.kind,
-          provider: r.provider, licenceNumber: r.licence_number, validityCheckedAt: r.validity_checked_at || null,
+          provider: r.provider, licenceNumber: r.licence_number, validityCheckedAt: r.validity_checked_at || null, cardType: r.card_type || null,
           decidedAt: ev.latest[r.id]?.decided_at || null, decidedBy: ev.latest[r.id]?.decided_by || null,
           registrationType: r.registration_type || null, registrationConditions: r.registration_conditions || null,
         })),
@@ -1710,6 +1710,35 @@ async function orgApi(request, env, person, orgId, p) {
     await fillNames(out.flatMap((x) => x.records || []), 'decidedBy');
     return out;
   };
+  // A state's Working with Children register: who needs a check there, what they hold, and what you've done
+  if (p === '/wwcc/register.csv' && m === 'GET') {
+    const st = String(new URL(request.url).searchParams.get('state') || '').toUpperCase();
+    if (!['QLD', 'NSW', 'VIC', 'WA', 'SA', 'TAS', 'ACT', 'NT'].includes(st)) throw new HttpError(400, 'Choose a state');
+    const members = (await buildMembersList()).filter((x) => x.status === 'active');
+    const ov = await wwccOverview(db, { orgId, scope, today });
+    const isW = (q) => [].concat(q.family || []).some((f) => /^wwcc/.test(f)) || /^wwcc/.test(q.qualTypeId || '');
+    const ww = wwccWords(st);
+    const head = st === 'VIC' ? ['Card or application number (first 8 characters)', 'Surname'] : [];
+    const rows = [[...head, 'Name', 'Date of birth', 'Email', 'Roles', ww.number, ww.type || 'Type', 'Expiry', 'SportsVIA check', 'Your decision', 'Decided by', 'Decided on', 'State steps done', 'Exemption']];
+    const dmyS = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
+    for (const x of members) {
+      const roles = x.roles.filter((r) => r.requirements.some((q) => q.level === 'mandatory' && isW(q) && q.placeState === st));
+      if (!roles.length) continue;
+      const rec = (x.records || []).filter((r) => /^wwcc_/.test(r.qualTypeId) && wwccStateOf(r.qualTypeId) === st).sort((a, b) => String(b.expiryDate || '').localeCompare(String(a.expiryDate || '')))[0];
+      const pw = ov.people.find((y) => y.membershipId === x.membershipId);
+      const ex = ov.exemptions.find((e) => e.membershipId === x.membershipId && e.active && (!e.state || e.state === st));
+      const surname = (x.name || '').split(' ').slice(-1)[0];
+      rows.push([...(st === 'VIC' ? [String(rec?.licenceNumber || '').replace(/[^0-9A-Za-z]/g, '').slice(0, 8), surname] : []),
+        x.name, dmyS(x.dateOfBirth), x.email, roles.map((r) => (r.place ? `${r.positionName} (${r.place})` : r.positionName)).join('; '),
+        rec?.licenceNumber || '', rec?.cardType ? (ww[rec.cardType] || rec.cardType) : '', dmyS(rec?.expiryDate), rec ? rec.sportsviaStatus : 'Not added', rec ? rec.orgDecision : '',
+        rec?.decidedBy || '', dmyS(rec?.decidedAt), (pw?.done || []).map((d) => `${d.word} ${dmyS(d.on)}`).join('; '), ex ? `${ex.reasonWord}${ex.endDate ? ` until ${dmyS(ex.endDate)}` : ''}` : '']);
+    }
+    const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
+    await audit(db, person.id, 'wwcc_register_export', 'organisation', orgId, { state: st, people: rows.length - 1 });
+    const cell = (v) => { const t = String(v ?? ''); const safe = /^[=+\-@]/.test(t) ? `'${t}` : t; return /[",\n']/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
+    return new Response('\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store',
+      'content-disposition': `attachment; filename="${(org?.name || 'Organisation').replace(/[^\w\s-]/g, '')} ${st} Working with Children register ${today}.csv"` } });
+  }
   // Swaps person ids for names in place: [{ [key]: personId }] -> [{ [key]: 'Caitlin Weldon' }]
   async function fillNames(list, key) {
     const ids = [...new Set(list.map((x) => x[key]).filter(Boolean))];
@@ -1914,7 +1943,7 @@ async function orgApi(request, env, person, orgId, p) {
       roles: roles.filter((r) => unitInScope(scope, r.unit_id)).map((r) => ({ positionName: r.name, place: r.unit_id ? unitPath(units, r.unit_id) : null, startDate: r.start_date, endDate: r.end_date })),
       records: recs.map((r) => {
         const last = decisions.filter((d) => d.record_id === r.id).pop();
-        return { id: r.id, name: catalogue[r.qual_type_id]?.name || r.qual_type_id, licenceNumber: r.licence_number, provider: r.provider, issueDate: r.issue_date, expiryDate: r.expiry_date,
+        return { id: r.id, qualTypeId: r.qual_type_id, name: catalogue[r.qual_type_id]?.name || r.qual_type_id, licenceNumber: r.licence_number, provider: r.provider, issueDate: r.issue_date, expiryDate: r.expiry_date,
           sportsviaStatus: r.status, decision: last?.decision || null, decidedAt: last?.decided_at || null, decidedBy: last ? `${last.given_name || ''} ${last.family_name || ''}`.trim() : null,
           documents: docs.filter((d) => d.record_id === r.id).map((d) => ({ id: d.id, filename: d.filename, contentType: d.content_type })) };
       }),

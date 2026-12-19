@@ -5,6 +5,7 @@ import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
 import { wwccWords, nswClearanceFromNumber, PAID_WWCC, ACT_REG_TYPES, actRegWord, wwccStateOf } from './qualfields.js';
 import { offeredExemptions, ageOn } from './wwccexempt.js';
+import { WWCC_STATES } from './wwccstates.js';
 import { openDocCamera } from './doccam.js';
 import { mountForm, answersHtml } from './forms.js';
 
@@ -324,6 +325,7 @@ async function render() {
       case 'qual': return viewRecord(parts[1]);
       case 'add': return params.get('wwcc') ? viewWwcc() : viewAdd(params.get('type'), params.get('replaces'));
       case 'exempt': return viewExempt(params.get('state'));
+      case 'mywwcc': return viewMyWwcc();
       case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
       case 'support': return parts[1] ? viewSupportRequest(parts[1]) : viewSupport(params);
@@ -944,14 +946,54 @@ function wwccStates(s) {
   }
   return [...out.values()].sort((a, b) => a.state.localeCompare(b.state));
 }
-// Working in more than one state: say plainly that each needs its own check
-function multiStateCard(s) {
-  const st = wwccStates(s);
-  if (st.length < 2 || st.every((x) => x.ok)) return '';
-  const name = (c) => (STATES.find((x) => x[0] === c) || [c, c, 'check']);
-  return `<section class="glass card"><h2>You need a check for each state</h2>
-    <p class="small muted" style="margin:-4px 0 8px">Your roles are in ${esc(st.map((x) => name(x.state)[1]).join(' and '))}. Each state only accepts its own Working with Children Check, so you need one from each.</p>
-    <ul class="list">${st.map((x) => `<li class="row">${dot(x.ok ? 'ok' : 'bad')}<div class="grow"><div class="title">${esc(name(x.state)[1])}: ${esc(name(x.state)[2])}</div><div class="meta">${x.ok ? 'Added' : 'Still needed'} · for ${esc(x.roles.join(', '))}</div></div>${x.ok ? '' : `<a class="act bad" href="#/add?wwcc=1&state=${encodeURIComponent(x.state)}">Add</a>`}</li>`).join('')}</ul></section>`;
+// Everything about a person's Working with Children Checks, by state: what they hold, renewals, deadlines, first shifts
+const daysTo = (d, today) => Math.round((new Date(`${d}T00:00:00Z`) - new Date(`${today}T00:00:00Z`)) / 864e5);
+function wwccPlan(s) {
+  const today = s.today;
+  return wwccStates(s).map((x) => {
+    const info = WWCC_STATES[x.state] || { name: x.state, check: 'Working with Children Check', firstShift: [] };
+    const rec = s.records.filter((r) => (r.qualTypeId || '').startsWith('wwcc_') && (r.qualTypeId.match(/_(nsw|vic|wa|sa|tas|act|nt)$/)?.[1] || 'qld').toUpperCase() === x.state && !r.replacedBy)
+      .sort((a, b) => String(b.expires || '').localeCompare(String(a.expires || '')))[0] || null;
+    const left = rec?.expires ? daysTo(rec.expires, today) : null;
+    const renewOpen = !!(info.renewFrom && left !== null && left <= info.renewFrom && left >= 0);
+    const roles = allRoles(s).filter((r) => r.requirements.some((q) => isWwccReq(q) && q.placeState === x.state));
+    const starts = roles.map((r) => r.startDate).filter(Boolean).sort();
+    const firstStart = starts[0] || null;
+    const newHere = firstStart && daysTo(firstStart, today) >= -7;
+    const deadlines = [];
+    if (x.state === 'VIC' && firstStart && daysTo(firstStart, today) > -21) {
+      const by = new Date(`${firstStart}T00:00:00Z`); by.setUTCDate(by.getUTCDate() + 21);
+      deadlines.push({ text: 'Add your organisation to your check in Service Victoria', by: by.toISOString().slice(0, 10), url: 'https://service.vic.gov.au/services/working-with-children-check-update-details/home' });
+    }
+    return { ...x, info, rec, left, renewOpen, firstStart, newHere, deadlines };
+  });
+}
+function wwccHomeCard(s) {
+  const plan = wwccPlan(s);
+  const soon = plan.filter((x) => x.newHere && !x.ok);
+  if (!plan.length || !((plan.length > 1 && plan.some((x) => !x.ok)) || soon.length || plan.some((x) => x.renewOpen) || plan.some((x) => x.deadlines.length))) return '';
+  const title = soon.length ? 'Before your first shift' : plan.length > 1 && plan.some((x) => !x.ok) ? 'You need a check for each state' : 'Your Working with Children Checks';
+  return `<section class="glass card"><h2>${esc(title)}</h2>
+    ${plan.length > 1 ? `<p class="small muted" style="margin:-4px 0 8px">Your roles are in ${esc(plan.map((x) => x.info.name).join(' and '))}. Each state only accepts its own check.</p>` : ''}
+    <ul class="list">${plan.map((x) => `<li class="row">${dot(x.ok ? (x.renewOpen ? 'warn' : 'ok') : 'bad')}<div class="grow"><div class="title">${esc(x.info.name)}: ${esc(x.info.check)}</div>
+      <div class="meta">${x.ok ? (x.renewOpen ? `Renewal is open · ${x.left} days left` : x.left !== null ? `${x.left} days left` : 'Added') : 'Still needed'} · for ${esc(x.roles.join(', '))}</div></div>
+      ${x.ok ? '' : `<a class="act bad" href="#/add?wwcc=1&state=${encodeURIComponent(x.state)}">Add</a>`}</li>`).join('')}</ul>
+    <a class="btn ghost block" href="#/mywwcc" style="margin-top:10px">See what to do</a></section>`;
+}
+function viewMyWwcc() {
+  const plan = wwccPlan(me);
+  const fmt = (d) => d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+  show(`
+    ${topbar('Working with Children Checks', '#/')}
+    ${plan.length ? '' : '<div class="glass card"><p class="muted" style="margin:0">None of your roles need a Working with Children Check yet.</p></div>'}
+    ${plan.map((x) => `<section class="glass card wwcc-plan">
+      <div class="title" style="font-weight:800;font-size:17px">${esc(x.info.name)}</div><div class="meta">${esc(x.info.check)} · for ${esc(x.roles.join(', '))}</div>
+      ${x.rec ? `<div class="wwcc-ring ${x.left !== null && x.left < 0 ? 'bad' : x.renewOpen || (x.left !== null && x.left <= 30) ? 'warn' : 'ok'}"><b>${x.left === null ? '✓' : x.left < 0 ? 'Expired' : x.left}</b><span>${x.left === null ? 'No expiry' : x.left < 0 ? fmt(x.rec.expires) : `days left · ${fmt(x.rec.expires)}`}</span></div>`
+        : `<div class="notice warn" style="margin-top:10px"><strong>Still needed.</strong> <a href="#/add?wwcc=1&state=${encodeURIComponent(x.state)}">Add your ${esc(x.info.check)}</a> or <a href="#/exempt?state=${encodeURIComponent(x.state)}">tell your organisation you’re exempt</a>.</div>`}
+      ${x.renewOpen ? `<div class="notice info" style="margin-top:10px">Renewal is open: ${esc(x.info.name)} lets you renew ${esc(x.info.renewWords)}. <a href="${x.info.renewUrl}" target="_blank" rel="noopener">Renew now</a>, then add the new one here.</div>` : ''}
+      ${x.deadlines.map((d) => `<div class="notice ${daysTo(d.by, me.today) < 0 ? 'warn' : 'info'}" style="margin-top:10px"><strong>${esc(d.text)}</strong> by ${fmt(d.by)}. <a href="${d.url}" target="_blank" rel="noopener">Open Service Victoria</a></div>`).join('')}
+      ${x.newHere && x.info.firstShift?.length ? `<h3 class="small" style="margin:14px 0 6px">Before your first shift${x.firstStart && daysTo(x.firstStart, me.today) > 0 ? ` on ${fmt(x.firstStart)}` : ''}</h3><ul class="wwlist">${x.info.firstShift.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    </section>`).join('')}`);
 }
 function attentionItems(s) {
   const map = new Map();
@@ -1056,7 +1098,7 @@ function viewHome() {
     </a>
     ${shareCard(s)}
     ${installCard()}
-    ${multiStateCard(s)}
+    ${wwccHomeCard(s)}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
     ${waiting.length ? `<section class="glass card"><h2>Waiting on others</h2><p class="small muted" style="margin:-4px 0 6px">Nothing for you to do. We’ll let you know when it’s done.</p><ul class="list">${waiting.map(attentionRow).join('')}</ul></section>` : ''}
     ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>`
@@ -2095,7 +2137,7 @@ async function viewAdd(typeId, replacesId = null) {
         <p>${icon('check', 15)} <span><strong>You’re responsible for what you enter.</strong> SportsVIA checks uploads, but it’s up to you to make sure the information is correct, and you remain responsible for your own compliance.</span></p>
         <p>${icon('lock', 15)} <span>By submitting, you agree to share this information with SportsVIA in line with our <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></p>
       </div>
-      <ul class="checklist" id="chk"></ul>
+      <ul class="wwlist" id="chk"></ul>
       <button class="btn block" id="go" style="margin-top:10px">${old ? 'Agree and submit update' : 'Agree and submit'}</button>
       <div id="out"></div>
     </form>`);

@@ -16,13 +16,14 @@ import { loadUnits, subtree } from './structure.js';
 import { EXEMPTIONS, exemptionByKey, ageOn, offeredExemptions } from '../public/wwccexempt.js';
 
 export const STEPS = {
-  vic_checked: { state: 'VIC', word: 'Check their status on the status checker, and that they’ve added your organisation in Service Victoria', done: 'Status checked' },
+  vic_checked: { state: 'VIC', word: 'Check their status on the status checker, and that they’ve added your organisation in Service Victoria', done: 'Status checked', recheckMonths: 12, recheckWord: 'Check their status again on the status checker (yearly)' },
   vic_connect: { state: 'VIC', word: 'Record in WWC Connect', done: 'Recorded in WWC Connect' },
-  tas_checked: { state: 'TAS', word: 'Check their registration with the RWVP checking tool or Employer Portal', done: 'Checked with RWVP' },
+  tas_checked: { state: 'TAS', word: 'Check their registration with the RWVP checking tool or Employer Portal', done: 'Checked with RWVP', recheckMonths: 12, recheckWord: 'Check their registration again on the RWVP checking tool (yearly)' },
+  qld_delinked: { state: 'QLD', word: 'Delink them in the Blue Card Services Organisation Portal', done: 'Delinked in the Organisation Portal' },
   tas_added: { state: 'TAS', word: 'Add your organisation to their RWVP', done: 'Added to their RWVP' },
   tas_removed: { state: 'TAS', word: 'Remove your organisation from their RWVP', done: 'Removed from their RWVP' },
   nsw_verified: { state: 'NSW', word: 'Verify their check with the Office of the Children’s Guardian', done: 'Verified with the OCG' },
-  sa_verified: { state: 'SA', word: 'Verify in the Screening SA organisation portal and upload the Certificate of Interrogation', done: 'Verified in the SA portal', needsFile: true },
+  sa_verified: { state: 'SA', word: 'Verify in the Screening SA organisation portal and upload the Certificate of Interrogation', done: 'Verified in the SA portal', needsFile: true, recheckMonths: 60, recheckWord: 'Re-verify in the Screening SA organisation portal (every 5 years) and upload a new Certificate of Interrogation' },
   sa_interest: { state: 'SA', word: 'Register an interest in them in the Screening SA organisation portal', done: 'Interest registered in the SA portal' },
   nt_checked: { state: 'NT', word: 'Check their Ochre Card is valid on Territory Services', done: 'Checked on Territory Services' },
   act_verified: { state: 'ACT', word: 'Confirm their WWVP registration with Access Canberra', done: 'Confirmed with Access Canberra' },
@@ -47,6 +48,7 @@ const REASON_WORD = Object.fromEntries(REASONS);
 const STATES = ['QLD', 'NSW', 'VIC', 'WA', 'SA', 'TAS', 'ACT', 'NT'];
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
 const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const addMonths = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); };
 const addWorkingDays = (d, n) => { let x = d; while (n > 0) { x = addDays(x, 1); const w = new Date(`${x}T00:00:00Z`).getUTCDay(); if (w !== 0 && w !== 6) n--; } return x; };
 const nameOf = (r) => `${r.given_name || ''} ${r.family_name || ''}`.trim() || r.email || 'Someone';
 const csvCell = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; };
@@ -66,6 +68,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
   const memIds = [...new Set(mine.map((a) => a.membership_id))];
   const steps = memIds.length ? await all(db, `SELECT * FROM wwcc_steps WHERE membership_id IN (${memIds.map(() => '?').join(',')})`, ...memIds) : [];
   const stepOf = (mid, st) => steps.find((x) => x.membership_id === mid && x.step === st);
+  const links = new Set((await all(db, 'SELECT person_id FROM bluecard_links WHERE org_id = ? AND unlinked_on IS NULL', orgId)).map((x) => x.person_id));
   // Someone relying on an exemption holds no check, so there's nothing to record for them
   const exNow = memIds.length ? await all(db, `SELECT membership_id, state FROM wwcc_exemptions WHERE removed_at IS NULL AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)
     AND membership_id IN (${memIds.map(() => '?').join(',')})`, today, today, ...memIds) : [];
@@ -82,8 +85,12 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     const need = (step, dueBy, extra = {}) => {
       const s = stepOf(mid, step);
       if (!s && step !== 'tas_removed' && exemptIn(mid, STEPS[step].state)) return;
-      if (s) done.push({ step, word: STEPS[step].done, on: s.done_on, note: s.note, hasFile: !!s.file_key, fileName: s.file_name });
-      else due.push({ step, word: STEPS[step].word, dueBy, overdue: today > dueBy, ...extra });
+      if (s) {
+        done.push({ step, word: STEPS[step].done, on: s.done_on, note: s.note, hasFile: !!s.file_key, fileName: s.file_name });
+        // Some states want it checked again: due 30 days ahead of the anniversary
+        const again = STEPS[step].recheckMonths && addMonths(s.done_on, STEPS[step].recheckMonths);
+        if (again && addDays(today, 30) >= again && cur.length) due.push({ step, word: STEPS[step].recheckWord, dueBy: again, overdue: today > again, recheck: true, why: `Last done ${s.done_on.split('-').reverse().join('/')}` });
+      } else due.push({ step, word: STEPS[step].word, dueBy, overdue: today > dueBy, ...extra });
     };
     if (states.includes('VIC')) need('vic_checked', startIn('VIC'), { why: 'Before they start: seeing the card isn’t enough' });
     if (states.includes('VIC')) { const st = startIn('VIC'); const paid = paidIn('VIC'); need('vic_connect', addDays(st, paid ? 7 : 21), { why: `Within ${paid ? 7 : 21} days of starting (${paid ? 'worker' : 'volunteer'})` }); }
@@ -92,6 +99,12 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     if (states.includes('SA')) { need('sa_verified', startIn('SA'), { why: 'Before they start: sighting their outcome email isn’t enough' }); need('sa_interest', addDays(startIn('SA'), 7), { why: 'So the Screening Unit tells you if their check changes or expires' }); }
     if (states.includes('NT')) need('nt_checked', startIn('NT'), { why: 'Before they start, unless SAFE NT has given you a short-term exemption for them' });
     if (states.includes('ACT')) need('act_verified', startIn('ACT'), { why: 'Before they start: email wwvp@act.gov.au, and check its type and conditions suit the role' });
+    // Left Queensland (or the organisation) while still linked to their blue card
+    const qldEnded = list.filter((a) => a.state === 'QLD' && a.end_date && a.end_date <= today);
+    if (!states.includes('QLD') && (qldEnded.length || !cur.length) && (links.has(p0.person_id) || stepOf(mid, 'qld_delinked'))) {
+      const last = qldEnded.map((a) => a.end_date).sort().pop() || today;
+      need('qld_delinked', addDays(last, 7), { why: 'When they leave, so you stop getting their blue card notices' });
+    }
     // Left Tasmania (or SportsVIA altogether) recently, after being added to their registration
     const tasEnded = list.filter((a) => a.state === 'TAS' && (a.end_date && a.end_date <= today));
     if (!states.includes('TAS') && tasEnded.length && stepOf(mid, 'tas_added')) {
@@ -185,6 +198,10 @@ export async function orgWwccApi(ctx) {
     const on = isDate(b.doneOn) ? b.doneOn : today;
     if (on > today) throw new HttpError(400, 'The date can’t be in the future');
     const note = String(b.note || '').trim().slice(0, 300) || null;
+    if (b.step === 'qld_delinked' && !b.clear) {
+      const mm = await first(db, 'SELECT person_id FROM memberships WHERE id = ?', b.membershipId);
+      if (mm) await run(db, "UPDATE bluecard_links SET unlinked_on = ?, unlinked_by = ? WHERE org_id = ? AND person_id = ? AND unlinked_on IS NULL", today, person.id, orgId, mm.person_id);
+    }
     let key = null;
     if (file) { key = `wwcc-steps/${orgId}/${b.membershipId}/${b.step}-${newId()}.${{ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[file.type]}`; await env.DOCS.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } }); }
     await run(db, `INSERT INTO wwcc_steps (membership_id, step, done_on, done_by, note, file_key, file_type, file_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)

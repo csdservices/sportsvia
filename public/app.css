@@ -1116,3 +1116,8 @@ body.doccam-open { overflow: hidden; }
 .exopt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .exopt:last-child { border-bottom: 0; }
 .exopt input { margin-top: 3px; flex: none; }
+.wwcc-ring { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.wwcc-ring b { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; border: 5px solid var(--ok, #8fd14f); flex: none; }
+.wwcc-ring.warn b { border-color: #f0b429; } .wwcc-ring.bad b { border-color: #e5484d; font-size: 12px; }
+.wwcc-ring span { font-size: 14px; color: var(--muted); }
+.wwlist { margin: 0; padding-left: 20px; } .wwlist li { margin: 6px 0; font-size: 14px; }

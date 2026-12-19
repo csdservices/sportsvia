@@ -717,7 +717,12 @@ test('expiry reminders go out at 30, 7, 3 days, on the day, then every 3 days wh
   env.DB._raw.prepare("INSERT INTO bluecard_links (org_id, person_id, linked_on, linked_by) VALUES ('gsa', ?, '2024-02-01', ?)").run(raeId, raeId);
   const mine = (s) => s.emails.filter((e) => e.to === 'rae@example.com');
 
-  let s = await run('2027-01-01');                       // 30 days
+  // Queensland lets you renew 16 weeks out: one email when that window opens, with the renewal page
+  let s = await run('2026-10-11');
+  assert.equal(mine(s).length, 1);
+  assert.match(mine(s)[0].subject, /You can renew your blue card now/i);
+  assert.equal(mine(await run('2026-10-20')).length, 0, 'only once');
+  s = await run('2027-01-01');                           // 30 days
   assert.equal(mine(s).length, 1);
   assert.match(mine(s)[0].subject, /expires in 30 days/);
   assert.equal(mine(s)[0].status, 'not_sent', 'logged, waiting for email to be set up');
@@ -1762,6 +1767,59 @@ test('state WWCC steps, the exemptions register and the ACT staff list', async (
   const csv = await call(`/api/org/${O}/wwcc/act.csv`, { cookie: ow });
   assert.equal(csv.status, 200);
   assert.match(await csv.text(), /WWVP registration number/);
+});
+
+test('WWCC: someone leaving Queensland while linked asks you to delink them, and doing it ends the link', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Delink Club', ownerEmail: 'delink.owner@example.com' })).json();
+  const O = created.id;
+  const ow = await signIn('delink.owner@example.com', 'Del', 'Owner');
+  assert.equal((await post(`/api/org/${O}/address`, ow, { address: { street: '1 Main St', suburb: 'Toowong', postcode: '4066', state: 'QLD' } })).status, 200);
+  const role = await (await post(`/api/org/${O}/roles`, ow, { name: 'Coach', requirements: [{ level: 'mandatory', rule: { family: 'wwcc_paid' } }] })).json();
+  await post(`/api/org/${O}/invitations`, ow, { email: 'delink.coach@example.com', name: 'Dee Coach', positionIds: [role.id] });
+  const dc = await signIn('delink.coach@example.com', 'Dee', 'Coach');
+  const inv = (await get('/api/me', dc)).invitations.find((i) => i.orgId === O);
+  await post(`/api/memberships/${inv.id}/accept`, dc, {});
+  const pid = (await get('/api/me', dc)).person.id;
+  env.DB._raw.prepare("INSERT INTO bluecard_links (org_id, person_id, linked_on, linked_by) VALUES (?, ?, '2026-01-01', ?)").run(O, pid, pid);
+  assert.equal((await post(`/api/memberships/${inv.id}/leave`, dc, {})).status, 200);
+  let w = await get(`/api/org/${O}/wwcc`, ow);
+  const row = w.people.find((x) => x.email === 'delink.coach@example.com');
+  assert.ok(row.due.some((d) => d.step === 'qld_delinked'));
+  assert.equal((await post(`/api/org/${O}/wwcc/steps`, ow, { membershipId: row.membershipId, step: 'qld_delinked' })).status, 200);
+  assert.ok(env.DB._raw.prepare('SELECT unlinked_on FROM bluecard_links WHERE org_id = ? AND person_id = ?').get(O, pid).unlinked_on);
+  w = await get(`/api/org/${O}/wwcc`, ow);
+  assert.ok(!w.people.find((x) => x.email === 'delink.coach@example.com').due.some((d) => d.step === 'qld_delinked'));
+});
+
+test('WWCC: yearly re-checks come back, and each state has a register to download', async () => {
+  const created = await (await post('/api/admin/organisations', admin, { name: 'Recheck Club', ownerEmail: 'recheck.owner@example.com' })).json();
+  const O = created.id;
+  const ow = await signIn('recheck.owner@example.com', 'Rhea', 'Recheck');
+  assert.equal((await post(`/api/org/${O}/address`, ow, { address: { street: '1 Main St', suburb: 'Geelong', postcode: '3220', state: 'VIC' } })).status, 200);
+  const role = await (await post(`/api/org/${O}/roles`, ow, { name: 'Coach', requirements: [{ level: 'mandatory', rule: { family: 'wwcc_paid' } }] })).json();
+  await post(`/api/org/${O}/invitations`, ow, { email: 'recheck.coach@example.com', name: 'Ria Coach', positionIds: [role.id] });
+  const rc = await signIn('recheck.coach@example.com', 'Ria', 'Coach');
+  await post(`/api/memberships/${(await get('/api/me', rc)).invitations.find((i) => i.orgId === O).id}/accept`, rc, {});
+  let w = await get(`/api/org/${O}/wwcc`, ow);
+  const mid = w.people[0].membershipId;
+  const longAgo = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
+  assert.equal((await post(`/api/org/${O}/wwcc/steps`, ow, { membershipId: mid, step: 'vic_checked', doneOn: longAgo })).status, 200);
+  w = await get(`/api/org/${O}/wwcc`, ow);
+  const again = w.people[0].due.find((d) => d.step === 'vic_checked');
+  assert.ok(again && again.recheck && again.overdue, 'a status check done over a year ago is due again');
+  // A fresh check clears it
+  assert.equal((await post(`/api/org/${O}/wwcc/steps`, ow, { membershipId: mid, step: 'vic_checked' })).status, 200);
+  assert.ok(!(await get(`/api/org/${O}/wwcc`, ow)).people[0].due.some((d) => d.step === 'vic_checked'));
+  // Register: Victoria leads with the bulk status-check columns
+  const reg = await call(`/api/org/${O}/wwcc/register.csv?state=VIC`, { cookie: ow });
+  assert.equal(reg.status, 200);
+  const text = await reg.text();
+  assert.match(text, /first 8 characters/);
+  assert.match(text, /Ria Coach/);
+  assert.match(text, /Status checked/);
+  assert.equal((await call(`/api/org/${O}/wwcc/register.csv?state=XX`, { cookie: ow })).status, 400);
+  const nsw = await (await call(`/api/org/${O}/wwcc/register.csv?state=NSW`, { cookie: ow })).text();
+  assert.doesNotMatch(nsw, /Ria Coach/, 'only people who need that state’s check');
 });
 
 test('members: not active list (left, declined, no role) and Control Centre reports', async () => {

@@ -9,6 +9,8 @@ import { evaluatePerson, daysBetween } from './engine.js';
 import { loadUnitsFor, subtree, unitInScope } from './structure.js';
 import { sendEmails, emailLayout } from './email.js';
 import { todayBrisbane } from './util.js';
+import { WWCC_STATES } from '../public/wwccstates.js';
+import { wwccStateOf } from '../public/qualfields.js';
 
 const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '');
 export const STAFF_MARKS = { 30: 'd30', 7: 'd7', 3: 'd3', 0: 'd0' };
@@ -38,7 +40,7 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
     const people = await all(db, `SELECT p.id, p.email, p.given_name, p.email_reminders FROM people p WHERE p.email != '' AND p.is_demo = 0
       AND EXISTS (SELECT 1 FROM qualification_records r WHERE r.person_id = p.id AND r.status IN ('verified','provisional'))`);
     const bulk = await loadPeopleBulk(db, people.map((p) => p.id), today, { approvals: false });
-    const marks = new Set((await all(db, "SELECT record_id || '|' || mark AS k FROM reminder_marks WHERE sent_on >= date(?, '-40 days')", today)).map((r) => r.k));
+    const marks = new Set((await all(db, "SELECT record_id || '|' || mark AS k FROM reminder_marks WHERE sent_on >= date(?, '-40 days') OR mark = 'renew-open'", today)).map((r) => r.k));
     const orgNames = Object.fromEntries((await all(db, 'SELECT id, name FROM organisations')).map((o) => [o.id, o.name]));
     const msgs = [], newMarks = [];
     for (const person of people) {
@@ -64,6 +66,14 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
       for (const [typeId, e] of Object.entries(best)) {
         if (renewing.has(typeId)) continue;
         const daysLeft = daysBetween(today, e.expires);
+        // Working with Children Checks: also when that state's renewal window opens (once), with its renewal page
+        const ws = /^wwcc_/.test(typeId) ? WWCC_STATES[wwccStateOf(typeId)] : null;
+        if (ws?.renewFrom && daysLeft <= ws.renewFrom && daysLeft > 30 && !marks.has(`${e.record.id}|renew-open`)) {
+          items.push({ qualTypeId: typeId, recordId: e.record.id, name: catalogue[typeId]?.name || typeId, expires: e.expires, daysLeft, tone: 'warn', renewOpen: ws.check, orgs: [...(relevantTo[typeId] || [])],
+            detail: `${whenText(daysLeft, e.expires)} · ${ws.name} lets you renew ${ws.renewWords}: ${ws.renewUrl}` });
+          newMarks.push([e.record.id, 'renew-open']);
+          continue;
+        }
         const mark = markFor(daysLeft, !!requiredBy[typeId], today);
         if (!mark || marks.has(`${e.record.id}|${mark}`)) continue;
         const qt = catalogue[typeId];
@@ -78,7 +88,7 @@ export async function runReminders(env, { today = todayBrisbane(), only } = {}) 
       if (!items.length) continue;
       items.sort((a, b) => a.daysLeft - b.daysLeft);
       const anyExpired = items.some((i) => i.daysLeft < 0);
-      const subject = anyExpired ? 'A qualification has expired: please renew it' : items[0].daysLeft === 0 ? 'A qualification expires today' : `A qualification expires in ${items[0].daysLeft} days`;
+      const subject = items.every((i) => i.renewOpen) ? `You can renew your ${items[0].renewOpen} now` : anyExpired ? 'A qualification has expired: please renew it' : items[0].daysLeft === 0 ? 'A qualification expires today' : `A qualification expires in ${items[0].daysLeft} days`;
       const { html, text } = emailLayout(env, {
         heading: anyExpired ? 'Time to renew' : 'Renewal coming up',
         intro: `Hi ${person.given_name || 'there'}, ${items.length === 1 ? 'this qualification needs' : 'these qualifications need'} renewing. Upload the new certificate in your SportsVIA Passport so your organisations can see you’re up to date.`,

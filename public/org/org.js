@@ -1,5 +1,6 @@
 import { openViewer } from '../viewer.js';
 import { wwccWords, actRegWord } from '../qualfields.js';
+import { WWCC_STATES } from '../wwccstates.js';
 import { qrSVG } from '../qr.js';
 import { mountForm, answersHtml } from '../forms.js';
 import { decodeQR } from '../qrscan.js';
@@ -1357,6 +1358,7 @@ function todoItems(members, approvals) {
   for (const e of eqAll.filter((e) => e.status === 'out' && !(cache.equipment?.problems || []).some((x) => x.equipmentId === e.id))) items.push({ rank: 0.6, tone: 'bad', title: `${e.name} is out of service`, sub: e.outOfService?.note || 'Put it back in service once it’s fixed', go: pg(e)[0], goLabel: pg(e)[1] });
   for (const e of eqAll.filter((e) => e.status === 'overdue')) items.push({ rank: 1.5, tone: 'bad', title: `${e.name} ${e.kind === 'checklist' ? '' : 'check '}is overdue`, sub: `It was due by ${timeWord(e.dueTime)} today`, go: pg(e)[0], goLabel: pg(e)[1] });
   for (const e of eqAll.filter((e) => e.status === 'missed')) items.push({ rank: 4.5, tone: 'warn', title: `${e.name} wasn’t ${e.kind === 'checklist' ? 'done' : 'checked'} last ${({ daily: 'day', weekly: 'week', monthly: 'month' })[e.frequency]}`, sub: [e.place, e.frequencyWord + (e.kind === 'checklist' ? '' : ' check')].filter(Boolean).join(' · '), go: pg(e)[0], goLabel: pg(e)[1] });
+  for (const x of wwccBoard(members).filter((y) => y.gate && (y.status === 'missing' || y.startIn > 0))) items.push({ rank: 0.2, tone: x.status === 'missing' ? 'bad' : 'warn', title: `${x.name} ${x.startIn > 0 ? `starts ${dmy(x.startDate)}` : x.startIn === 0 ? 'starts today' : `started ${dmy(x.startDate)}`} ${x.status === 'missing' ? 'without a Working with Children Check' : 'with their Working with Children Check still pending'}`, sub: `${x.state} · ${x.roles.join(', ')} · ${x.status === 'pending' ? 'still pending' : 'not added or not approved'}`, go: '#/wwcc', goLabel: 'See' });
   for (const r of cache.wwcc?.requests || []) items.push({ rank: 0.8, tone: 'warn', title: `${r.name} asked for a Working with Children exemption`, sub: `${r.label} (${r.state})`, go: '#/wwcc', goLabel: 'Review' });
   // People who unlinked themselves: stays here until an admin acknowledges it
   for (const x of cache.leavers || []) items.push({ rank: 0.1, tone: 'bad', title: `${x.name} unlinked themselves`, sub: `${x.roles.length ? `Was ${x.roles.join(', ')}. ` : ''}Make sure they’re not rostered, then acknowledge it.`, go: `#/person?left=${encodeURIComponent(x.membershipId)}`, goLabel: 'Review' });
@@ -1840,9 +1842,80 @@ function showIdResult(path) {
 
 // ------------------------------------------------------------ QLD Blue Cards
 // ------------------------------------------------------------ Working with Children (every state)
-const STEP_LINKS = { vic_checked: ['Open the status checker', 'https://service.vic.gov.au/services/working-with-children-check-status-checker/home'], vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_checked: ['RWVP checking tool', 'https://www.justice.tas.gov.au/rwvp/check-a-registration'], tas_added: ['Open the Employer Portal', 'https://www.justice.tas.gov.au/rwvp/my-rwvp/employer-portal'],
+const STEP_LINKS = { qld_delinked: ['Open the Blue Card Organisation Portal', 'https://www.qld.gov.au/jobs/blue-card/system/rights-and-obligations/organisations'], vic_checked: ['Open the status checker', 'https://service.vic.gov.au/services/working-with-children-check-status-checker/home'], vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_checked: ['RWVP checking tool', 'https://www.justice.tas.gov.au/rwvp/check-a-registration'], tas_added: ['Open the Employer Portal', 'https://www.justice.tas.gov.au/rwvp/my-rwvp/employer-portal'],
   tas_removed: ['Open the Employer Portal', 'https://www.justice.tas.gov.au/rwvp/my-rwvp/employer-portal'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'], nt_checked: ['Check validity', 'https://service.nt.gov.au/services/work-employment/working-with-children-clearance/check-validity'], sa_verified: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'], sa_interest: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'] };
+// ------------------------------------------------------------ national dashboard: every check, by state and place
+const orgToday = () => new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+const dayGap = (a, b) => Math.round((new Date(`${b}T00:00:00Z`) - new Date(`${a}T00:00:00Z`)) / 864e5);
+const isWwReq = (q) => q.level === 'mandatory' && q.placeState && ([].concat(q.family || []).some((f) => /^wwcc/.test(f)) || /^wwcc/.test(q.qualTypeId || ''));
+const wwRecState = (id) => (String(id).match(/_(nsw|vic|wa|sa|tas|act|nt)$/)?.[1] || 'qld').toUpperCase();
+const STATE_NAME = { QLD: 'Queensland', NSW: 'New South Wales', VIC: 'Victoria', WA: 'Western Australia', SA: 'South Australia', TAS: 'Tasmania', ACT: 'Australian Capital Territory', NT: 'Northern Territory' };
+function wwccBoard(members) {
+  const today = orgToday(), seen = new Map();
+  for (const m of (members || []).filter((x) => x.status === 'active')) for (const r of m.roles || []) for (const q of (r.requirements || []).filter(isWwReq)) {
+    const st = q.placeState, place = r.place || 'Organisation-wide', key = `${m.membershipId}|${st}|${place}`;
+    const rec = (m.records || []).filter((x) => /^wwcc_/.test(x.qualTypeId) && wwRecState(x.qualTypeId) === st).sort((a, b) => String(b.expiryDate || '').localeCompare(String(a.expiryDate || '')))[0];
+    const status = q.result === 'exempt' ? 'exempt' : ['met', 'expiring', 'grace'].includes(q.result) ? 'ok' : ['pending', 'provisional', 'manual_check'].includes(q.result) ? 'pending' : 'missing';
+    const left = rec?.expiryDate ? dayGap(today, rec.expiryDate) : null;
+    const startIn = r.startDate ? dayGap(today, r.startDate) : null;
+    const row = seen.get(key) || { membershipId: m.membershipId, name: m.name, state: st, place, status, left, roles: [], startDate: null, startIn: null };
+    if (!row.roles.includes(r.positionName)) row.roles.push(r.positionName);
+    if (startIn !== null && startIn >= -14 && (row.startIn === null || startIn < row.startIn)) { row.startIn = startIn; row.startDate = r.startDate; }
+    if (['missing', 'pending'].includes(status) && row.status === 'ok') row.status = status;
+    seen.set(key, row);
+  }
+  const rows = [...seen.values()];
+  for (const x of rows) x.gate = !['ok', 'exempt'].includes(x.status) && x.startIn !== null && x.startIn <= 14;
+  return rows;
+}
+const BOARD_COLS = [['all', 'People', () => true], ['ok', 'Compliant', (x) => x.status === 'ok'], ['d30', '≤30 days', (x) => ['ok', 'pending'].includes(x.status) && x.left !== null && x.left <= 30],
+  ['d60', '31–60', (x) => ['ok', 'pending'].includes(x.status) && x.left !== null && x.left > 30 && x.left <= 60], ['d90', '61–90', (x) => ['ok', 'pending'].includes(x.status) && x.left !== null && x.left > 60 && x.left <= 90],
+  ['pending', 'Pending', (x) => x.status === 'pending'], ['missing', 'Not met', (x) => x.status === 'missing'], ['exempt', 'Exempt', (x) => x.status === 'exempt']];
+function boardHtml(rows) {
+  const states = [...new Set(rows.map((x) => x.state))].sort();
+  if (!states.length) return '';
+  const cells = (list, st, place) => BOARD_COLS.map(([k, , f]) => { const n = list.filter(f).length; const tone = !n ? '' : k === 'missing' || k === 'd30' ? 't-bad' : k === 'pending' || k === 'd60' ? 't-warn' : '';
+    return `<td>${n ? `<button class="link bd-n ${tone}" data-bd="${esc(`${st}|${place || ''}|${k}`)}">${n}</button>` : '<span class="muted">0</span>'}</td>`; }).join('');
+  return `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">National dashboard</h2><span class="muted small">Tap a number to see who</span></div>
+    <div class="bd-wrap"><table class="bd"><thead><tr><th>State and place</th>${BOARD_COLS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead><tbody>
+    ${states.map((st) => { const sl = rows.filter((x) => x.state === st); const places = [...new Set(sl.map((x) => x.place))].sort();
+      return `<tr class="bd-state"><th>${esc(STATE_NAME[st] || st)}</th>${cells(sl, st, '')}<td><button class="btn ghost sm" data-reg="${esc(st)}" title="Download the ${esc(st)} register">${svg('down', 13, 2.6)} Register</button></td></tr>
+        ${places.length > 1 || places[0] !== 'Organisation-wide' ? places.map((pl) => `<tr class="bd-place"><th>${esc(pl)}</th>${cells(sl.filter((x) => x.place === pl), st, pl)}<td></td></tr>`).join('') : ''}`; }).join('')}
+    </tbody></table></div>
+    <p class="small muted" style="margin:8px 0 0">Each register lists everyone who needs that state’s check: their number, type, expiry, your decision and who made it, the state steps you’ve done, and any exemption. Victoria’s starts with the first 8 characters of the card number and the surname, ready to copy into the status checker’s bulk check.</p></section>`;
+}
+function boardList(rows, key) {
+  const [st, place, col] = key.split('|');
+  const f = BOARD_COLS.find((c) => c[0] === col)[2];
+  const list = rows.filter((x) => x.state === st && (!place || x.place === place) && f(x)).sort((a, b) => a.name.localeCompare(b.name));
+  const what = (x) => x.status === 'exempt' ? 'Exempt' : x.status === 'pending' ? 'Pending' : x.status === 'missing' ? 'Not met' : x.left === null ? 'Compliant' : x.left < 0 ? 'Expired' : `${x.left} days left`;
+  modal(`<div class="meta">${esc(STATE_NAME[st] || st)}${place ? ` › ${esc(place)}` : ''}</div><h2>${esc(BOARD_COLS.find((c) => c[0] === col)[1])} (${list.length})</h2>
+    <ul class="olist">${list.map((x) => `<li><a class="orow" href="#/person?m=${encodeURIComponent(x.membershipId)}">${orb(x.status === 'missing' ? 'bad' : x.status === 'pending' || (x.left !== null && x.left <= 30) ? 'warn' : x.status === 'exempt' ? 'info' : 'ok', 26)}
+      <div class="grow"><div class="title">${esc(x.name)}</div><div class="meta">${esc([what(x), x.roles.join(', '), place ? '' : x.place].filter(Boolean).join(' · '))}</div></div></a></li>`).join('')}</ul>`, { wide: true });
+}
+function gateHtml(rows) {
+  const g = rows.filter((x) => x.gate).sort((a, b) => a.startIn - b.startIn);
+  if (!g.length) return '';
+  return `<section class="glass panel gate-panel"><h2>Starting without a check <span class="badge-n bad">${g.length}</span></h2>
+    <p class="muted small" style="margin-top:0">These people start, or started in the last two weeks, and their Working with Children Check isn’t met or approved for that state yet. Don’t roster them for child-related work until it is${g.some((x) => x.status === 'pending') ? ', unless that state lets them start on a pending application' : ''}.</p>
+    <ul class="olist">${g.map((x) => `<li><a class="orow" href="#/person?m=${encodeURIComponent(x.membershipId)}">${orb(x.status === 'missing' ? 'bad' : 'warn', 30)}<div class="grow"><div class="title">${esc(x.name)} · ${esc(x.state)}</div>
+      <div class="meta">${x.startIn > 0 ? `Starts ${dmy(x.startDate)} (in ${x.startIn} day${x.startIn === 1 ? '' : 's'})` : x.startIn === 0 ? 'Starts today' : `Started ${dmy(x.startDate)}`} · ${esc(x.roles.join(', '))} · ${x.status === 'pending' ? 'Pending' : 'No check yet'}</div></div></a></li>`).join('')}</ul></section>`;
+}
+function dutiesHtml(rows) {
+  const states = [...new Set([...rows.map((x) => x.state), ...(WWCC_STATES[cache.settings?.address?.state] ? [cache.settings.address.state] : [])])].filter((st) => WWCC_STATES[st]).sort();
+  if (!states.length) return '';
+  return `<section class="glass panel"><h2>Your obligations</h2><p class="muted small" style="margin-top:0">What each state where you have roles asks of organisations. General guidance only: the state’s own site is the final word.</p>
+    ${states.map((st) => { const i = WWCC_STATES[st]; return `<details class="sub-details duty"><summary><b>${esc(i.name)}</b> · ${esc(i.check)}</summary>
+      <ul class="wwlist">${i.duties.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      ${i.leaving?.length ? `<div class="meta" style="margin-top:8px"><b>When someone leaves:</b> ${esc(i.leaving.join(' '))}</div>` : ''}
+      <a class="link small" href="${i.link}" target="_blank" rel="noopener">${esc(i.name)}’s guidance for organisations ›</a></details>`; }).join('')}</section>`;
+}
+async function downloadRegister(st) {
+  try { const res = await api(`/org/${encodeURIComponent(orgId)}/wwcc/register.csv?state=${encodeURIComponent(st)}`); const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a'); a.href = url; a.download = `${currentOrg().name} ${st} Working with Children register.csv`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { flash(e.message, 'bad'); }
+}
 function drawWwcc(w) {
+  const board = wwccBoard(cache.members);
   const main = document.querySelector('main');
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
   const doneList = w.people.filter((p2) => p2.done.length);
@@ -1853,7 +1926,10 @@ function drawWwcc(w) {
       <div class="glass tile ${w.overdue ? 'bad' : w.dueCount ? 'warn' : 'ok'}"><div class="n">${w.dueCount}</div><div class="l">State steps to do${w.overdue ? ` · ${w.overdue} overdue` : ''}</div></div>
       <div class="glass tile"><div class="n">${active.length}</div><div class="l">Exemptions in use</div></div>
       ${w.act.length ? `<div class="glass tile"><div class="n">${w.act.length}</div><div class="l">On your ACT staff list</div></div>` : ''}
+      ${board.some((x) => x.gate) ? `<div class="glass tile bad"><div class="n">${board.filter((x) => x.gate).length}</div><div class="l">Starting without a check</div></div>` : ''}
     </div>
+    ${gateHtml(board)}
+    ${boardHtml(board)}
     ${(w.requests || []).length ? `<section class="glass panel exreq-panel"><h2>Exemption requests <span class="badge-n">${w.requests.length}</span></h2>
       <p class="muted small" style="margin-top:0">Staff asked in their passport. Approving adds it to your exemptions register, and the check stops being required for them in that state.</p>
       <ul class="olist">${w.requests.map((r) => `<li><div class="orow" style="align-items:flex-start"><div class="grow"><div class="title">${esc(r.name)} · ${esc(r.state)}</div>
@@ -1878,10 +1954,13 @@ function drawWwcc(w) {
     ${w.act.length ? `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">ACT staff list</h2><button class="btn sm ghost" id="actcsv">${svg('down', 14, 2.6)} Download for Access Canberra</button></div>
       <p class="muted small" style="margin-top:0">Access Canberra asks organisations to email their staff list (names, dates of birth, WWVP registration numbers and expiry dates) to <a href="mailto:wwvp@act.gov.au">wwvp@act.gov.au</a>. Download it here and attach it to your email. Dates of birth come from each person’s passport.</p>
       <ul class="olist">${w.act.map((a) => `<li><div class="orow"><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${a.registration ? `WWVP ${esc(a.registration)}${a.expiry ? ` · expires ${dmy(a.expiry)}` : ''}${a.checked ? '' : ' · being checked'}` : 'No WWVP registration added yet'}</div></div></div></li>`).join('')}</ul></section>` : ''}
+    ${dutiesHtml(board)}
     ${doneList.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0)})</summary><ul class="olist">${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div>${d2.hasFile ? `<button class="link small" data-stfile="${esc(p2.membershipId)}|${esc(d2.step)}">${svg('doc', 14, 2)} ${esc(d2.fileName || 'Certificate')}</button>` : ''}</div>
       ${canManage() ? `<button class="link small" data-undo="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}">Undo</button>` : ''}</div></li>`).join('')).join('')}</ul></details></section>` : ''}
     </div>`;
   for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => stepForm(b.dataset.mid, b.dataset.step, b.dataset.name);
+  for (const b of main.querySelectorAll('[data-bd]')) b.onclick = () => boardList(board, b.dataset.bd);
+  for (const b of main.querySelectorAll('[data-reg]')) b.onclick = () => downloadRegister(b.dataset.reg);
   for (const b of main.querySelectorAll('[data-undo]')) b.onclick = async () => {
     try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body: JSON.stringify({ membershipId: b.dataset.mid, step: b.dataset.undo, clear: true }) }); fresh(); render(); } catch (e) { flash(e.message, 'bad'); }
   };
@@ -1915,7 +1994,7 @@ function exRow(e, past = false) {
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>${!past && canManage() ? `<button class="link small" data-exrm="${esc(e.id)}">End</button>` : ''}</div></li>`;
 }
 function stepForm(mid, step, name) {
-  const words = { vic_checked: 'Status checked', tas_checked: 'Checked with RWVP', vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra', nt_checked: 'Checked on Territory Services', sa_verified: 'Verified in the SA portal', sa_interest: 'Interest registered in the SA portal' };
+  const words = { qld_delinked: 'Delinked in the Organisation Portal', vic_checked: 'Status checked', tas_checked: 'Checked with RWVP', vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra', nt_checked: 'Checked on Territory Services', sa_verified: 'Verified in the SA portal', sa_interest: 'Interest registered in the SA portal' };
   const d = modal(`<div class="meta">${esc(name)}</div><h2>${esc(words[step])}</h2>
     <label class="field">Date it was done<input type="date" id="st-on" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}" max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
     ${step === 'sa_verified' ? '<label class="field">Certificate of Interrogation <span class="meta">(required)</span><input type="file" id="st-file" accept="application/pdf,image/*"><small class="muted">Generate it in the Screening SA organisation portal and upload the PDF. Sighting their outcome email isn’t enough.</small></label>' : ''}
@@ -2444,9 +2523,21 @@ function leaversBanner() {
     <ul class="leaver-list">${l.map((x) => `<li><a href="#/person?left=${encodeURIComponent(x.membershipId)}">${esc(x.name)}</a><span class="meta">${esc([x.roles.join(', '), x.endedAt ? `left ${dmy(x.endedAt)}` : ''].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul></div></section>`;
 }
 // Someone who has left or been removed: read-only, with what you reviewed (kept 7 years)
+function leavingHtml(mid, d) {
+  const p = (cache.wwcc?.people || []).find((x) => x.membershipId === mid);
+  const stepState = (st) => ({ qld: 'QLD', vic: 'VIC', tas: 'TAS', nsw: 'NSW', sa: 'SA', nt: 'NT', act: 'ACT' })[st.split('_')[0]];
+  const states = [...new Set([...(d.records || []).filter((r) => /^wwcc_/.test(r.qualTypeId || '')).map((r) => wwRecState(r.qualTypeId)), ...(p ? [...p.due, ...p.done].map((x) => stepState(x.step)) : [])])].filter((st) => WWCC_STATES[st]?.leaving?.length);
+  if (!states.length && !p?.due.length) return '';
+  return `<h2 class="sect">Working with Children: when someone leaves</h2><section class="glass panel">
+    ${p?.due.length ? `<ul class="olist">${p.due.map((x) => `<li><div class="orow">${orb(x.overdue ? 'bad' : 'warn', 26)}<div class="grow"><div class="title">${esc(x.word)}</div><div class="meta">${x.overdue ? 'Overdue · was due' : 'Due'} ${dmy(x.dueBy)}</div></div>
+      <a class="btn ghost sm" href="${STEP_LINKS[x.step]?.[1] || '#/wwcc'}" target="_blank" rel="noopener">${esc(STEP_LINKS[x.step]?.[0] || 'Open')}</a>${canManage() ? `<a class="btn sm" href="#/wwcc">Mark done</a>` : ''}</div></li>`).join('')}</ul>` : ''}
+    ${p?.done.length ? `<ul class="olist">${p.done.map((x) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(x.word)}</div><div class="meta">Done ${dmy(x.on)}${x.note ? ` · ${esc(x.note)}` : ''}</div></div></div></li>`).join('')}</ul>` : ''}
+    ${states.map((st) => `<p class="small" style="margin:8px 0 0"><b>${esc(WWCC_STATES[st].name)}:</b> ${esc(WWCC_STATES[st].leaving.join(' '))}</p>`).join('')}</section>`;
+}
 async function drawFormer(id) {
   const main = document.querySelector('main');
   let d;
+  await load('wwcc').catch(() => null);
   try { d = await (await api(`/org/${encodeURIComponent(orgId)}/members/${encodeURIComponent(id)}/former`)).json(); }
   catch { main.innerHTML = '<a class="backlink" href="#/members">‹ Back</a><section class="glass panel"><p class="muted">This person’s records couldn’t be found. They may be outside the places you look after.</p></section>'; return; }
   const first = (d.name || '').split(' ')[0] || 'They';
@@ -2464,6 +2555,7 @@ async function drawFormer(id) {
       <div class="meta">All their roles here ended straight away, so they no longer count towards your compliance. If they’re still rostered or working, they aren’t covered by your checks. Remove them from rosters or invite them again.</div>
       ${d.canAck ? '<div class="row-btns" style="margin-top:10px"><button class="btn" id="ack">Acknowledge…</button><button class="btn ghost" id="reinv">Invite again</button></div>' : '<p class="small muted" style="margin:8px 0 0">An admin needs to acknowledge this.</p>'}</div></section>`
       : d.ackAt ? `<p class="small muted">Acknowledged${d.ackBy ? ` by ${esc(d.ackBy)}` : ''} on ${dmy(d.ackAt)}.</p>` : ''}
+    ${leavingHtml(id, d)}
     <h2 class="sect">Roles they held</h2>
     <section class="glass panel"><ul class="reqs">${d.roles.map((r) => `<li><span class="grow"><b>${esc(r.positionName)}</b><br><span class="meta">${esc([r.place, `${dmy(r.startDate)} to ${r.endDate ? dmy(r.endDate) : '—'}`].filter(Boolean).join(' · '))}</span></span></li>`).join('') || '<li class="muted small">No roles recorded.</li>'}</ul></section>
     <h2 class="sect">Qualifications you reviewed</h2>
