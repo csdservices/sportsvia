@@ -39,13 +39,14 @@ def card(state):
         return f'<figure class="card-ex">{svg}<figcaption><b>What SportsVIA asks for</b><ul>{ask}</ul><span>Organisations then verify it in the Screening SA organisation portal and upload the Certificate of Interrogation.</span></figcaption></figure>'
     if not S: return ''
     rows = ''
-    y = 92 if not S.get('phone') else 118
+    y = (92 if len(S['fields']) <= 3 else 86) if not S.get('phone') else 118
+    step = 33 if (len(S['fields']) <= 3 or S.get('phone')) else 26
     for k, v in S['fields']:
         hl = any(a.split(' (')[0].split(':')[0].lower() in k.lower() or k.lower() in a.lower() for a in S['ask']) or ('expir' in k.lower() and any('expir' in a.lower() for a in S['ask']))
-        if hl: rows += f'<rect x="{18 if not S.get("phone") else 30}" y="{y-13}" width="{180 if not S.get("phone") else 190}" height="30" rx="5" fill="{LIME}" fill-opacity=".28" stroke="#7fbb1c" stroke-width="1.4"/>'
+        if hl: rows += f'<rect x="{18 if not S.get("phone") else 30}" y="{y-13}" width="{180 if not S.get("phone") else 190}" height="{min(30, step - 2)}" rx="5" fill="{LIME}" fill-opacity=".28" stroke="#7fbb1c" stroke-width="1.4"/>'
         x = 24 if not S.get('phone') else 36
         rows += f'<text x="{x}" y="{y-2}" font-size="7.5" fill="#55615a" letter-spacing=".04em">{html.escape(k.upper())}</text><text x="{x}" y="{y+11}" font-size="11.5" font-weight="700" fill="{INK}">{html.escape(v)}</text>'
-        y += 33
+        y += step
     if S.get('phone'):
         svg = f'''<svg viewBox="0 0 250 300" width="190"><rect x="14" y="2" width="222" height="296" rx="30" fill="#1c1f1d"/><rect x="24" y="22" width="202" height="258" rx="14" fill="#eef4f8"/>
           <rect x="24" y="22" width="202" height="46" rx="14" fill="{S['band']}"/><rect x="24" y="52" width="202" height="16" fill="{S['band']}"/>
