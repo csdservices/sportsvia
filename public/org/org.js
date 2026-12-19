@@ -144,7 +144,7 @@ const lockTag = (id) => { const n = needOf(id); return n ? ` <span class="lock-t
 const NAV = [
   { id: 'home', label: 'Home', icon: 'home', pages: [['overview', 'Overview'], ['check', 'Role check'], ['inbox', 'Notifications'], ['expiring', 'Expiring']] },
   { id: 'approvals', label: 'Approvals', icon: 'ok', pages: [['approvals', 'Approvals']] },
-  { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['bluecard', 'Blue Cards'], ['contractors', 'Contractors']] },
+  { id: 'people', label: 'People', icon: 'users', pages: [['members', 'Members'], ['wwcc', 'Working with Children'], ['contractors', 'Contractors']] },
   { id: 'compliance', label: 'Compliance', icon: 'clip', pages: [['forms', 'Forms'], ['inspections', 'Inspections'], ['checklists', 'Checklists'], ['documents', 'Documents'], ['reports', 'Reports & data']] },
   { id: 'setup', label: 'Settings', icon: 'sliders', pages: [['organisation', 'Organisation'], ['structure', 'Structure'], ['roles', 'Roles'], ['training', 'Training'], ['reminders', 'Reminders'], ['settings', 'Branding'], ['billing', 'Subscription'], ['support', 'Support']] },
 ];
@@ -279,8 +279,8 @@ async function renderPage() {
       if (n.unread) api(`/org/${encodeURIComponent(orgId)}/inbox/read`, { method: 'POST', body: '{}' }).catch(() => {});
       return;
     }
-    if (page === 'wwcc') { const [w] = await Promise.all([load('wwcc'), load('members').catch(() => {})]); shell('', page); return drawWwcc(w); }
-    if (page === 'bluecard') { const [bc] = await Promise.all([load('bluecard'), load('members').catch(() => {})]); shell('', page); return drawBlueCards(bc); }
+    if (page === 'wwcc') { const [w] = await Promise.all([load('wwcc'), load('members').catch(() => {}), load('bluecard').catch(() => {})]); shell('', page); return drawWwcc(w); }
+    if (page === 'bluecard') { history.replaceState(null, '', '#/wwcc'); return render(); }
     const [members, approvals] = await Promise.all([load('members'), load('approvals'), page === 'overview' ? load('roles') : null, page === 'overview' ? load('settings').catch(() => null) : null, page === 'overview' ? load('units').catch(() => null) : null, page === 'overview' ? load('equipment').catch(() => null) : null, page === 'overview' ? load('documents').catch(() => null) : null, page === 'overview' ? load('wwcc').catch(() => null) : null, ['overview', 'members'].includes(page) ? load('leavers').catch(() => null) : null]);
     shell('', page);
     if (page === 'training') {
@@ -475,7 +475,7 @@ function drawSetup(tree, roles, members) {
     <p class="muted">They get an invitation, accept on their phone, and upload their qualifications. You’ll see straight away who’s compliant for their role.</p>
     <div class="row-btns" style="margin-top:10px"><button class="btn ghost" id="swone">Invite someone</button><button class="btn ghost" id="swbulk">Invite from a spreadsheet</button></div>
     <p class="small muted">${members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'} invited or linked so far.` : ''}</p>
-    ${tree.orgState === 'QLD' || units.some((u) => u.state === 'QLD') ? '<p class="small muted">In Queensland, remember to link each Blue Card holder in the Blue Card Organisation Portal, then mark them as linked on the Blue Cards page.</p>' : ''}
+    ${tree.orgState === 'QLD' || units.some((u) => u.state === 'QLD') ? '<p class="small muted">In Queensland, remember to link each Blue Card holder in the Blue Card Organisation Portal, then mark them as linked under Working with Children › Queensland blue cards.</p>' : ''}
     ${nav('Finish')}`;
   else body = `<h2>You’re set up</h2><p class="muted">You can change any of this later: addresses on Structure, roles on Roles, people on Members.</p>
     <div class="row-btns" style="margin-top:14px"><a class="btn" href="#/overview">Go to the overview</a><button class="btn ghost" data-step="-1">Back</button></div>`;
@@ -1298,7 +1298,7 @@ function byPlaceHtml() {
 }
 
 // ------------------------------------------------------------ search (people, roles, places, pages)
-const PAGE_WORDS = { overview: 'home dashboard summary', check: 'role check who can work', inbox: 'notifications messages alerts', expiring: 'expiry expiring renewals due', approvals: 'approve review waiting', members: 'people staff members invite', bluecard: 'blue card queensland', wwcc: 'working with children check wwcc exemptions register wwc connect rwvp wwvp ocg act staff list', reports: 'reports pdf audit evidence export spreadsheet', structure: 'structure sites places clubs sports address', roles: 'roles requirements qualifications', training: 'training induction', reminders: 'reminders emails', settings: 'branding logo colour color' };
+const PAGE_WORDS = { overview: 'home dashboard summary', check: 'role check who can work', inbox: 'notifications messages alerts', expiring: 'expiry expiring renewals due', approvals: 'approve review waiting', members: 'people staff members invite', wwcc: 'working with children check wwcc blue card bluecard queensland link notice suspended cancelled exemptions register wwc connect rwvp wwvp ocg act staff list', reports: 'reports pdf audit evidence export spreadsheet', structure: 'structure sites places clubs sports address', roles: 'roles requirements qualifications', training: 'training induction', reminders: 'reminders emails', settings: 'branding logo colour color' };
 let searchSel = 0;
 function bindSearch() {
   const q = document.getElementById('osq'), box = document.getElementById('osres');
@@ -1369,8 +1369,8 @@ function todoItems(members, approvals) {
   for (const m of active) {
     const qs = blocking(m);
     const notice = qs.find((q) => q.blueCard?.notice);
-    if (notice) items.push({ rank: 0, tone: 'bad', m, title: `${m.name}: Blue Card ${notice.blueCard.notice.kind}`, sub: 'Must not do child-related work. Check it on the Blue Cards page.', go: '#/bluecard', goLabel: 'Blue Cards' });
-    if (qs.some((q) => q.pendingWith === 'link')) items.push({ rank: 2, tone: 'warn', m, title: `Link ${m.name} in the Blue Card portal`, sub: 'Their Blue Card only counts once you’ve linked them and marked it here.', go: '#/bluecard', goLabel: 'Blue Cards' });
+    if (notice) items.push({ rank: 0, tone: 'bad', m, title: `${m.name}: Blue Card ${notice.blueCard.notice.kind}`, sub: 'Must not do child-related work. Check it under Working with Children › Queensland blue cards.', go: '#/wwcc', goLabel: 'Open' });
+    if (qs.some((q) => q.pendingWith === 'link')) items.push({ rank: 2, tone: 'warn', m, title: `Link ${m.name} in the Blue Card portal`, sub: 'Their Blue Card only counts once you’ve linked them and marked it here.', go: '#/wwcc', goLabel: 'Open' });
   }
   // Approvals: one line per person
   const byPerson = new Map();
@@ -1916,18 +1916,32 @@ async function downloadRegister(st) {
 }
 function drawWwcc(w) {
   const board = wwccBoard(cache.members);
+  // Queensland's blue card link is one more state step, alongside Victoria's WWC Connect, Tasmania's registration and SA's interest
+  const bc = cache.bluecard && cache.bluecard.people ? cache.bluecard : { people: [], former: [], history: [] };
+  const qldLink = bc.people.filter((x) => !x.linkedOn && !x.notice && x.card);
+  const qldDelinkDue = new Set(w.people.filter((p2) => p2.due.some((d2) => d2.step === 'qld_delinked')).map((p2) => p2.membershipId));
+  const qldFormer = bc.former.filter((x) => !qldDelinkDue.has(x.membershipId));
+  const notices = bc.people.filter((x) => x.notice);
+  const qldLinked = bc.people.filter((x) => x.linkedOn && !x.notice);
+  const extraDue = qldLink.length + qldFormer.length;
+  const todoN = w.dueCount + extraDue;
   const main = document.querySelector('main');
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
   const doneList = w.people.filter((p2) => p2.done.length);
   main.innerHTML = `
-    <div class="page-head"><h1>Working with Children</h1><span class="muted small">What each state asks organisations to do, and your exemptions register</span></div>
+    <div class="page-head"><h1>Working with Children</h1>${bc.people.length || bc.former.length ? `<div class="head-btns"><button class="btn ghost" id="bcinfo">What’s the Blue Card portal?</button>${canManage() && bc.people.length ? '<button class="btn ghost danger-text" id="bcpick">Record a blue card notice</button>' : ''}</div>` : '<span class="muted small">Every state’s checks, steps and exemptions in one place</span>'}</div>
     <div class="wwcc-page">
     <div class="tiles">
-      <div class="glass tile ${w.overdue ? 'bad' : w.dueCount ? 'warn' : 'ok'}"><div class="n">${w.dueCount}</div><div class="l">State steps to do${w.overdue ? ` · ${w.overdue} overdue` : ''}</div></div>
+      <div class="glass tile ${w.overdue || notices.length ? 'bad' : todoN ? 'warn' : 'ok'}"><div class="n">${todoN}</div><div class="l">State steps to do${w.overdue ? ` · ${w.overdue} overdue` : ''}</div></div>
       <div class="glass tile"><div class="n">${active.length}</div><div class="l">Exemptions in use</div></div>
       ${w.act.length ? `<div class="glass tile"><div class="n">${w.act.length}</div><div class="l">On your ACT staff list</div></div>` : ''}
       ${board.some((x) => x.gate) ? `<div class="glass tile bad"><div class="n">${board.filter((x) => x.gate).length}</div><div class="l">Starting without a check</div></div>` : ''}
     </div>
+    ${notices.length ? `<section class="glass panel gate-panel"><h2>Blue card suspended or cancelled <span class="badge-n bad">${notices.length}</span></h2>
+      <p class="muted small" style="margin-top:0">They must not do child-related work while their Queensland blue card is suspended or cancelled.</p>
+      <ul class="olist">${notices.map((x) => `<li><div class="orow">${orb('bad', 30)}<div class="grow"><div class="title">${esc(x.name)}: ${x.notice.kind === 'suspended' ? 'suspended' : 'cancelled'}</div>
+        <div class="meta">Notice dated ${dmy(x.notice.noticeDate)} · ${esc(x.neededBy.join(', ') || 'No role needs it')}</div></div>
+        ${canManage() ? `<button class="btn ghost sm" data-clear="${esc(x.notice.id)}" data-kind="${x.notice.kind}" data-name="${esc(x.name)}">${x.notice.kind === 'suspended' ? 'Suspension ended' : 'Correct this'}</button>` : ''}</div></li>`).join('')}</ul></section>` : ''}
     ${gateHtml(board)}
     ${boardHtml(board)}
     ${(w.requests || []).length ? `<section class="glass panel exreq-panel"><h2>Exemption requests <span class="badge-n">${w.requests.length}</span></h2>
@@ -1939,12 +1953,18 @@ function drawWwcc(w) {
         ${r.hasFile ? `<button class="link small" data-exfile="${esc(r.id)}">${svg('doc', 14, 2)} ${esc(r.fileName || 'View proof')}</button>` : ''}</div>
         ${canManage() ? `<span class="rbtns" style="flex-direction:column;gap:6px"><button class="btn sm" data-exok="${esc(r.id)}">Approve</button><button class="btn ghost sm" data-exno="${esc(r.id)}">Decline</button></span>` : ''}</div></li>`).join('')}</ul></section>` : ''}
     <section class="glass panel"><h2>To do</h2>
-      ${w.dueCount ? `<ul class="olist">${w.people.filter((p2) => p2.due.length).map((p2) => p2.due.map((d2) => `<li><div class="orow">${orb(d2.overdue ? 'bad' : 'warn', 30)}
+      ${todoN ? `<ul class="olist">${qldLink.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)}: Link them in the Blue Card Organisation Portal</div>
+        <div class="meta">Queensland · their blue card only counts once you’ve linked them · ${esc(x.card.number || '')}${x.card.expiryDate ? ` · expires ${dmy(x.card.expiryDate)}` : ''}</div></div>
+        <div class="row-btns"><a class="btn ghost sm" href="${BC_PORTAL}" target="_blank" rel="noopener">Open the Organisation Portal</a>${canManage() ? `<button class="btn sm" data-link="${esc(x.membershipId)}" data-name="${esc(x.name)}">Mark done</button>` : ''}</div></div></li>`).join('')}
+        ${qldFormer.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)} <span class="meta">(left)</span>: Delink them in the Blue Card Organisation Portal</div>
+        <div class="meta">Queensland · linked ${dmy(x.linkedOn)}</div></div>
+        <div class="row-btns"><a class="btn ghost sm" href="${BC_PORTAL}" target="_blank" rel="noopener">Open the Organisation Portal</a>${canManage() ? `<button class="btn sm" data-delink="${esc(x.membershipId)}">Mark done</button>` : ''}</div></div></li>`).join('')}
+        ${w.people.filter((p2) => p2.due.length).map((p2) => p2.due.map((d2) => `<li><div class="orow">${orb(d2.overdue ? 'bad' : 'warn', 30)}
         <div class="grow"><div class="title">${esc(p2.name)}${p2.left ? ' <span class="meta">(left)</span>' : ''}: ${esc(d2.word)}</div>
         <div class="meta">${d2.overdue ? '<b class="t-bad">Overdue</b> · was due' : 'Due'} ${dmy(d2.dueBy)} · ${esc(d2.why)}</div></div>
         <div class="row-btns"><a class="btn ghost sm" href="${STEP_LINKS[d2.step][1]}" target="_blank" rel="noopener">${STEP_LINKS[d2.step][0]}</a>
         ${canManage() ? `<button class="btn sm" data-step="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}" data-name="${esc(p2.name)}">Mark done</button>` : ''}</div></div></li>`).join('')).join('')}</ul>`
-        : `<div class="all-done">${orb('ok', 26)}<span>Nothing to do. Each state’s steps (such as NSW verifying, SA’s Certificate of Interrogation, or Tasmania’s registration) show here when someone starts or leaves.</span></div>`}
+        : `<div class="all-done">${orb('ok', 26)}<span>Nothing to do. Each state’s steps (such as linking blue cards in Queensland, NSW verifying, SA’s Certificate of Interrogation, or Tasmania’s registration) show here when someone starts or leaves.</span></div>`}
     </section>
     <section class="glass panel"><div class="panel-head"><h2 style="margin:0">Exemptions register</h2>${canManage() ? '<button class="btn sm" id="addex">Add an exemption</button>' : ''}</div>
       <p class="muted small" style="margin-top:0">People working with children without a check because an exemption applies. Queensland requires organisations to keep this register. While an exemption is in use, the person’s Working with Children Check requirement shows as <b>Exempt</b>.</p>
@@ -1955,9 +1975,19 @@ function drawWwcc(w) {
       <p class="muted small" style="margin-top:0">Access Canberra asks organisations to email their staff list (names, dates of birth, WWVP registration numbers and expiry dates) to <a href="mailto:wwvp@act.gov.au">wwvp@act.gov.au</a>. Download it here and attach it to your email. Dates of birth come from each person’s passport.</p>
       <ul class="olist">${w.act.map((a) => `<li><div class="orow"><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${a.registration ? `WWVP ${esc(a.registration)}${a.expiry ? ` · expires ${dmy(a.expiry)}` : ''}${a.checked ? '' : ' · being checked'}` : 'No WWVP registration added yet'}</div></div></div></li>`).join('')}</ul></section>` : ''}
     ${dutiesHtml(board)}
-    ${doneList.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0)})</summary><ul class="olist">${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div>${d2.hasFile ? `<button class="link small" data-stfile="${esc(p2.membershipId)}|${esc(d2.step)}">${svg('doc', 14, 2)} ${esc(d2.fileName || 'Certificate')}</button>` : ''}</div>
+    ${doneList.length || qldLinked.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0) + qldLinked.length})</summary><ul class="olist">${qldLinked.map((x) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(x.name)}: Linked in the Blue Card Organisation Portal</div><div class="meta">${dmy(x.linkedOn)}${x.linkedBy ? ` · ${esc(x.linkedBy)}` : ''}</div></div>${canManage() ? `<button class="btn ghost sm danger-text" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}">Record a notice</button>` : ''}</div></li>`).join('')}${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div>${d2.hasFile ? `<button class="link small" data-stfile="${esc(p2.membershipId)}|${esc(d2.step)}">${svg('doc', 14, 2)} ${esc(d2.fileName || 'Certificate')}</button>` : ''}</div>
       ${canManage() ? `<button class="link small" data-undo="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}">Undo</button>` : ''}</div></li>`).join('')).join('')}</ul></details></section>` : ''}
+    ${bc.history.length ? `<section class="glass panel"><details class="sub-details"><summary>Blue card notice history (${bc.history.length})</summary><ul class="olist">${bc.history.map((h) => `<li><div class="orow"><div class="grow">
+      <div class="title">${esc(h.name)}: ${h.kind === 'suspended' ? 'suspended' : 'cancelled'} (notice ${dmy(h.noticeDate)})</div>
+      <div class="meta">Recorded by ${esc(h.reportedBy || 'an admin')} on ${dmy(h.at)}${h.note ? ` · ${esc(h.note)}` : ''}${h.clearedAt ? ` · Closed ${dmy(h.clearedAt)}: ${esc(h.clearNote || '')}` : ''}</div></div>
+      ${pill(h.clearedAt ? 'none' : 'bad', h.clearedAt ? 'Closed' : 'Open')}</div></li>`).join('')}</ul></details></section>` : ''}
     </div>`;
+  bindBlueCardActions();
+  document.getElementById('bcpick')?.addEventListener('click', () => {
+    modal(`<h2>Record a blue card notice</h2><p class="muted small">Who did Blue Card Services send a suspension or cancellation notice about?</p>
+      <ul class="olist">${bc.people.filter((x) => !x.notice).map((x) => `<li><button class="orow link-row" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}" style="width:100%;text-align:left;background:none;border:0;color:inherit;cursor:pointer"><div class="grow"><div class="title">${esc(x.name)}</div><div class="meta">${esc(x.neededBy.join(', ') || '')}</div></div>›</button></li>`).join('')}</ul>`);
+    bindBlueCardActions();
+  });
   for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => stepForm(b.dataset.mid, b.dataset.step, b.dataset.name);
   for (const b of main.querySelectorAll('[data-bd]')) b.onclick = () => boardList(board, b.dataset.bd);
   for (const b of main.querySelectorAll('[data-reg]')) b.onclick = () => downloadRegister(b.dataset.reg);
@@ -2046,7 +2076,7 @@ function blueCardInfo() {
       <p>SportsVIA can’t see Blue Card Services’ notices, so:</p>
       <ul>
         <li>Once you’ve linked someone in the portal, mark them as <b>linked</b> here. Their Blue Card only counts as compliant once it’s linked.</li>
-        <li>If you get a suspension or cancellation notice, <b>record it</b> on the Blue Cards page. They become non-compliant straight away, and your admins and SportsVIA are emailed.</li>
+        <li>If you get a suspension or cancellation notice, <b>record it</b> under Working with Children › Queensland blue cards. They become non-compliant straight away, and your admins and SportsVIA are emailed.</li>
         <li>SportsVIA checks each Blue Card on the official validity checker before verifying it.</li>
       </ul>
       <div class="bc-links">
@@ -2063,41 +2093,11 @@ function bcStatus(x) {
   if (x.linkedOn) return pill('ok', `Linked · ${dmy(x.linkedOn)}${x.linkedBy ? ` · ${x.linkedBy}` : ''}`);
   return pill('warn', 'Not linked yet');
 }
-function drawBlueCards(bc) {
-  const notLinked = bc.people.filter((x) => !x.linkedOn && !x.notice && x.card);
-  const noticed = bc.people.filter((x) => x.notice);
-  const manage = canManage();
-  document.querySelector('main').innerHTML = `
-    <div class="page-head"><h1>Blue Cards</h1><button class="btn ghost" id="bcinfo">What’s the Blue Card portal?</button></div>
-    <p class="muted small" style="margin-top:-6px">Queensland Working with Children Checks for people whose roles need one. Link each person in the <a href="${BC_PORTAL}" target="_blank" rel="noopener">Blue Card Organisation Portal</a>, then mark them as linked here.</p>
-    <div class="tiles">
-      <div class="glass tile ok"><div class="n">${bc.people.filter((x) => x.linkedOn && !x.notice).length}</div><div class="l">Linked</div></div>
-      <div class="glass tile ${notLinked.length ? 'warn' : 'none'}"><div class="n">${notLinked.length}</div><div class="l">Not linked yet</div></div>
-      <div class="glass tile ${noticed.length ? 'bad' : 'none'}"><div class="n">${noticed.length}</div><div class="l">Suspended or cancelled</div></div>
-      <div class="glass tile ${bc.former.length ? 'warn' : 'none'}"><div class="n">${bc.former.length}</div><div class="l">Left, still linked</div></div>
-    </div>
-    ${bc.former.length ? `<section class="glass panel bc-former" style="margin-top:16px"><h2>Remember to de-link</h2>
-      <p class="small muted">These people no longer work with you. You must de-link them in the Blue Card portal, then mark it done here.</p>
-      <ul class="olist">${bc.former.map((x) => `<li><div class="orow"><div class="grow"><div class="title">${esc(x.name)}</div><div class="meta">Linked ${dmy(x.linkedOn)}</div></div>
-        ${manage ? `<button class="btn ghost sm" data-delink="${esc(x.membershipId)}">De-linked</button>` : ''}</div></li>`).join('')}</ul></section>` : ''}
-    <section class="glass panel" style="margin-top:16px;padding:6px 8px">
-      <table class="otable"><thead><tr><th>Name</th><th>Card</th><th>Status</th>${manage ? '<th></th>' : ''}</tr></thead><tbody>
-      ${bc.people.map((x) => `<tr><td><div class="title">${esc(x.name)}</div><div class="meta">${esc(x.neededBy.join(', ') || 'No role needs it')}</div></td>
-        <td>${x.card ? `<div>${esc(x.card.number || 'No number')}</div><div class="meta">${x.card.expiryDate ? 'Expires ' + dmy(x.card.expiryDate) : ''}${x.card.sportsviaStatus === 'submitted' ? ' · SportsVIA checking' : ''}</div>` : '<span class="meta">—</span>'}</td>
-        <td>${bcStatus(x)}</td>
-        ${manage ? `<td class="bc-acts">${x.notice ? `<button class="btn ghost sm" data-clear="${esc(x.notice.id)}" data-kind="${x.notice.kind}" data-name="${esc(x.name)}">${x.notice.kind === 'suspended' ? 'Suspension ended' : 'Correct this'}</button>`
-          : `${x.linkedOn ? '' : `<button class="btn sm" data-link="${esc(x.membershipId)}" data-name="${esc(x.name)}">Mark as linked</button>`}
-             <button class="btn ghost sm danger-text" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}">Record a notice</button>`}</td>` : ''}</tr>`).join('')
-        || `<tr><td colspan="4" class="muted small" style="padding:18px">No one’s roles need a Queensland Blue Card yet.</td></tr>`}
-      </tbody></table>
-    </section>
-    ${bc.history.length ? `<section class="glass panel" style="margin-top:16px"><h2>Notice history</h2><ul class="olist">${bc.history.map((h) => `<li><div class="orow"><div class="grow">
-      <div class="title">${esc(h.name)}: ${h.kind === 'suspended' ? 'suspended' : 'cancelled'} (notice ${dmy(h.noticeDate)})</div>
-      <div class="meta">Recorded by ${esc(h.reportedBy || 'an admin')} on ${dmy(h.at)}${h.note ? ` · ${esc(h.note)}` : ''}${h.clearedAt ? ` · Closed ${dmy(h.clearedAt)}: ${esc(h.clearNote || '')}` : ''}</div></div>
-      ${pill(h.clearedAt ? 'none' : 'bad', h.clearedAt ? 'Closed' : 'Open')}</div></li>`).join('')}</ul></section>` : ''}`;
+// Queensland blue card actions (link, record a notice, close a notice), used on the Working with Children page
+function bindBlueCardActions() {
   const base = `/org/${encodeURIComponent(orgId)}/bluecard`;
   const after = (msg) => { fresh(); flash(msg); render(); };
-  document.getElementById('bcinfo').onclick = blueCardInfo;
+  const info = document.getElementById('bcinfo'); if (info) info.onclick = blueCardInfo;
   for (const b of document.querySelectorAll('[data-link]')) b.onclick = () => {
     const d = modal(`<h2>Mark ${esc(b.dataset.name)} as linked</h2>
       <p class="muted small">Only do this once you’ve linked them to ${esc(currentOrg().name)} in the <a href="${BC_PORTAL}" target="_blank" rel="noopener">Blue Card Organisation Portal</a>. <button type="button" class="link bc-why">What’s this?</button></p>
@@ -2205,7 +2205,7 @@ function drawMembers(members) {
     return;
   }
   main.innerHTML = `
-    <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/bluecard">Blue Cards</a>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
+    <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/wwcc">Working with Children</a>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
     ${(() => { const act = members.filter((m) => m.status === 'active' && (m.roles || []).some((r) => !r.ended)), inv = members.filter((m) => m.status === 'invited').length;
       const start = act.filter((m) => (m.roles || []).filter((r) => !r.ended).every((r) => r.upcoming)).length, norole = members.filter((m) => m.status === 'active').length - act.length;
       return `<section class="glass panel mcount"><div class="mc-main"><b>${act.length}</b><span><span class="mc-l">active member${act.length === 1 ? '' : 's'}</span><span class="meta">Linked with a current role${start ? `, including ${start} starting soon` : ''}.${isOrgAdmin() ? ' <a href="#/billing">This is what you’re billed for</a>.' : ''}</span></span></div>

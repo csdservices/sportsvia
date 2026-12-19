@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.85.1 — 2026-12-19
+- **Queensland blue cards are part of the one Working with Children page** (no separate Blue Cards page or tabs). Linking someone in the Blue Card Organisation Portal is now a state step in the same **To do** list as Victoria's WWC Connect, Tasmania's registration and South Australia's register an interest, and delinking leavers sits there too. Suspended or cancelled blue cards show in red at the top; **Record a blue card notice** is in the page header (and beside each linked person under Steps already done); linked people and notice history are under Steps already done. Old Blue Cards links and notifications open this page.
+
 ## 0.85.0 — 2026-12-19
 - **Passport: Working with Children Checks screen** (`#/mywwcc`): one card per state with days left, what's still needed, that state's renewal window and link, personal deadlines (Victoria: add your organisation within 21 days of starting) and a **Before your first shift** checklist for new or upcoming roles. The home screen card links to it.
 - **Renewal reminders on each state's timing**: one extra email when the renewal window opens (QLD 16 weeks, WA and TAS 90 days, NT 60 days) with the state's renewal page, on top of the usual 30/7/3/0-day reminders.
