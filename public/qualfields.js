@@ -69,3 +69,11 @@ export function nswClearanceFromNumber(n) {
 
 // ACT WWVP registration numbers are digits only (8 on current cards)
 export const actRegistrationOk = (n) => /^\d{6,10}$/.test(String(n || '').replace(/\s/g, ''));
+
+// ACT WWVP registration types (printed at the top of the card, e.g. "General registration")
+export const ACT_REG_TYPES = [
+  ['general', 'General registration'],
+  ['role_based', 'Role-based registration (restricted to stated activities with a stated employer)'],
+  ['conditional', 'Conditional registration (has conditions)'],
+];
+export const actRegWord = (t) => ({ general: 'General', role_based: 'Role-based', conditional: 'Conditional' })[t] || null;

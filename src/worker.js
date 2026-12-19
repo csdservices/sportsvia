@@ -22,7 +22,7 @@ import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runIn
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
 import { cleanOrgDetails, detailsOut, detailLists } from './orgdetails.js';
-import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem, PAID_WWCC, wwccWords, nswClearanceFromNumber, actRegistrationOk } from '../public/qualfields.js';
+import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem, PAID_WWCC, wwccWords, nswClearanceFromNumber, actRegistrationOk, actRegWord } from '../public/qualfields.js';
 import { publicContractorApi, orgContractorsApi, runContractorJobs } from './contractors.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
@@ -1066,6 +1066,11 @@ async function createRecord(request, env, person) {
   if (!cardType && nswFromNumber && F.cardType !== 'hidden') cardType = nswFromNumber;
   if (F.cardType === 'required' && !cardType && !(type.wwcc_state === 'NSW' && /^APP/i.test(licence || ''))) throw new HttpError(400, ww.choose);
   if (nswFromNumber && cardType && nswFromNumber !== cardType) throw new HttpError(400, `Your check number ends in ${nswFromNumber === 'paid' ? 'E, which means paid and unpaid work' : 'V, which means unpaid work only'}. Please choose that type of clearance, or check the number.`);
+  // ACT: the registration type, and any conditions or restrictions for role-based or conditional ones
+  const regType = type.wwcc_state === 'ACT' && ['general', 'role_based', 'conditional'].includes(get('registrationType')) ? get('registrationType') : null;
+  const regConditions = regType && regType !== 'general' ? String(get('registrationConditions') || '').trim().slice(0, 500) || null : null;
+  if (type.wwcc_state === 'ACT' && !regType) throw new HttpError(400, 'Please choose your registration type: it’s printed at the top of your card, e.g. General registration');
+  if (regType && regType !== 'general' && !regConditions) throw new HttpError(400, `Please enter the ${regType === 'role_based' ? 'activities and employer your registration is restricted to' : 'conditions on your registration'}, as shown on your card or letter`);
   if (F.provider === 'required' && !get('provider')) throw new HttpError(400, 'Please choose the provider');
   if (PAID_WWCC.includes(type.id) && cardType === 'volunteer') throw new HttpError(400, ww.refuse);
   // Updating an earlier certificate of the same qualification
@@ -1094,10 +1099,10 @@ async function createRecord(request, env, person) {
   // Working with Children cards: the issuer is always that state's government (no training provider)
   const WWCC_ISSUER = { QLD: 'Queensland Government', NSW: 'NSW Government', VIC: 'Victorian Government', SA: 'South Australian Government', WA: 'WA Government', TAS: 'Tasmanian Government', ACT: 'ACT Government', NT: 'NT Government' };
   const provider = F.provider !== 'hidden' ? (get('provider') || '').slice(0, 120) || null : type.wwcc_state ? (WWCC_ISSUER[type.wwcc_state] || null) : null;
-  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id, card_type)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?)`,
+  await run(db, `INSERT INTO qualification_records (id, person_id, qual_type_id, licence_number, provider, issue_date, expiry_date, last_update_date, membership_expiry, status, review_note, auto_read, replaces_id, card_type, registration_type, registration_conditions)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ?, ?, ?)`,
     id, person.id, type.id, encLicence, provider,
-    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead, replacesId, cardType);
+    fields.issue_date, fields.expiry_date, fields.last_update_date, fields.membership_expiry, note ? 'Staff note: ' + note.slice(0, 500) : null, autoRead, replacesId, cardType, regType, regConditions);
   for (const f of files) {
     const docId = newId();
     const safe = f.name.replace(/[^\w.\- ]+/g, '_').slice(-80) || 'evidence';
@@ -1690,6 +1695,7 @@ async function orgApi(request, env, person, orgId, p) {
           orgDecision: ev.latest[r.id]?.decision || 'pending', issueDate: r.issue_date, expiryDate: r.expiry_date, source: r.source, kind: catalogue[r.qual_type_id]?.kind,
           provider: r.provider, licenceNumber: r.licence_number, validityCheckedAt: r.validity_checked_at || null,
           decidedAt: ev.latest[r.id]?.decided_at || null, decidedBy: ev.latest[r.id]?.decided_by || null,
+          registrationType: r.registration_type || null, registrationConditions: r.registration_conditions || null,
         })),
       });
     }
@@ -2573,7 +2579,7 @@ async function orgApi(request, env, person, orgId, p) {
         const item = {
           recordId: r.id, membershipId: mem.membership_id, person: { name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id, dateOfBirth: qt?.wwcc_state === 'ACT' ? mem.date_of_birth || null : undefined },
           qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, unitCode: qt?.unit_code, evidence: qt?.evidence,
-          provider: r.provider, licenceNumber: r.licence_number, cardType: r.card_type || null, wwccState: qt?.wwcc_state || null, issueDate: r.issue_date, expiryDate: r.expiry_date,
+          provider: r.provider, licenceNumber: r.licence_number, cardType: r.card_type || null, wwccState: qt?.wwcc_state || null, registrationType: r.registration_type || null, registrationConditions: r.registration_conditions || null, issueDate: r.issue_date, expiryDate: r.expiry_date,
           lastUpdateDate: r.last_update_date, membershipExpiry: r.membership_expiry,
           sportsviaStatus: r.status, state: stateOf[r.id]?.state || null, expires: stateOf[r.id]?.expires || null,
           neededBy, submittedAt: r.created_at, documentCount: r.document_count,

@@ -281,7 +281,7 @@ export async function personSummary(db, person, today = todayBrisbane()) {
         replacesId: r.replaces_id || null, replacedBy: replacedBy ? { id: replacedBy.id, at: replacedBy.reviewed_at || replacedBy.created_at } : null, updatePending: updatePending?.id || null,
         id: r.id, qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, category: qt?.category,
         kind: qt?.kind || 'qualification', source: r.source || 'staff', recordedBy: r.recorded_by_org ? (orgName[r.recorded_by_org] || 'your organisation') : null,
-        unitCode: qt?.unit_code, provider: r.provider, licenceNumber: r.licence_number, cardType: r.card_type || null,
+        unitCode: qt?.unit_code, provider: r.provider, licenceNumber: r.licence_number, cardType: r.card_type || null, registrationType: r.registration_type || null, registrationConditions: r.registration_conditions || null,
         issueDate: r.issue_date, expiryDate: r.expiry_date, lastUpdateDate: r.last_update_date, membershipExpiry: r.membership_expiry,
         status: r.status, reviewNote: r.review_note, reviewedAt: r.reviewed_at, createdAt: r.created_at, documentCount: r.document_count,
         state: e?.state || 'incomplete', expires: e?.expires || null, graceUntil: e?.graceUntil || null, daysLeft: e?.daysLeft ?? null,

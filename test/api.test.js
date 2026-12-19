@@ -1250,7 +1250,16 @@ test('ACT WWVP: registration number required, digits only', async () => {
   assert.equal(r.status, 400); assert.match((await r.json()).error, /registration number/i);
   r = await submit(p, { qualTypeId: 'wwcc_paid_act', licenceNumber: 'ABC123', expiryDate: '2030-11-07' });
   assert.equal(r.status, 400); assert.match((await r.json()).error, /digits only/);
+  // Registration type is required; role-based and conditional need what it's restricted to
   r = await submit(p, { qualTypeId: 'wwcc_paid_act', licenceNumber: '75776552', expiryDate: '2030-11-07' });
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /registration type/);
+  r = await submit(p, { qualTypeId: 'wwcc_paid_act', licenceNumber: '75776552', expiryDate: '2030-11-07', registrationType: 'conditional' });
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /conditions/);
+  r = await submit(p, { qualTypeId: 'wwcc_paid_act', licenceNumber: '75776552', expiryDate: '2030-11-07', registrationType: 'role_based', registrationConditions: 'Swim teaching at Genesis only' });
+  assert.equal(r.status, 201);
+  const row = env.DB._raw.prepare('SELECT registration_type, registration_conditions FROM qualification_records WHERE id = ?').get((await r.json()).id);
+  assert.equal(row.registration_type, 'role_based'); assert.equal(row.registration_conditions, 'Swim teaching at Genesis only');
+  r = await submit(p, { qualTypeId: 'wwcc_volunteer_act', licenceNumber: '75776552', expiryDate: '2030-11-07', registrationType: 'general', registrationConditions: 'ignored' });
   assert.equal(r.status, 201);
 });
 

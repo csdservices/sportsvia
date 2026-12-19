@@ -1,5 +1,5 @@
 import { openViewer } from '../viewer.js';
-import { wwccWords } from '../qualfields.js';
+import { wwccWords, actRegWord } from '../qualfields.js';
 import { qrSVG } from '../qr.js';
 import { mountForm, answersHtml } from '../forms.js';
 import { decodeQR } from '../qrscan.js';
@@ -2488,7 +2488,7 @@ function drawPerson(m, ap) {
       }).join('')}</ul>` : ''}</section>`).join('') || '<section class="glass panel"><p class="muted small" style="margin:0">No role assigned.</p></section>'}
     ${m.status === 'active' ? `<h2 class="sect">Compliance work</h2><section class="glass panel" id="pwork"><p class="muted small" style="margin:0">Loading…</p></section>` : ''}
     <h2 class="sect">Qualifications shared with you</h2>
-    <section class="glass panel"><ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? (r.source === 'organisation' ? 'completed ' : 'obtained ') + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : ''].filter(Boolean).join(' · '))}</span>${r.decidedBy && r.orgDecision !== 'pending' ? `<br><span class="meta approver">${r.orgDecision === 'approved' ? 'Approved' : 'Not approved'} by <b>${esc(r.decidedBy)}</b>${r.decidedAt ? ` on ${dmy(r.decidedAt)}` : ''}</span>` : ''}</span>
+    <section class="glass panel"><ul class="reqs">${m.records.map((r) => `<li><span class="grow"><b>${esc(r.name)}</b><br><span class="meta">${esc([r.provider, r.licenceNumber, r.issueDate ? (r.source === 'organisation' ? 'completed ' : 'obtained ') + dmy(r.issueDate) : '', r.expiryDate ? 'expires ' + dmy(r.expiryDate) : '', r.registrationType ? `${actRegWord(r.registrationType)} registration` : ''].filter(Boolean).join(' · '))}</span>${r.registrationConditions ? `<br><span class="meta"><b>Conditions:</b> ${esc(r.registrationConditions)}</span>` : ''}${r.decidedBy && r.orgDecision !== 'pending' ? `<br><span class="meta approver">${r.orgDecision === 'approved' ? 'Approved' : 'Not approved'} by <b>${esc(r.decidedBy)}</b>${r.decidedAt ? ` on ${dmy(r.decidedAt)}` : ''}</span>` : ''}</span>
       <span class="stack">${r.source === 'organisation' ? pill('ok', 'Staff training · recorded by you') : `${pill(r.sportsviaStatus === 'verified' ? 'ok' : r.sportsviaStatus === 'provisional' ? 'warn' : r.sportsviaStatus === 'rejected' ? 'bad' : 'info', 'SportsVIA: ' + ({ submitted: 'checking', verified: 'verified', provisional: 'provisional', rejected: 'not accepted', withdrawn: 'withdrawn' }[r.sportsviaStatus] || r.sportsviaStatus))}
       ${pill(r.orgDecision === 'approved' ? 'ok' : r.orgDecision === 'rejected' ? 'bad' : 'warn', 'You: ' + ({ approved: 'approved', rejected: 'not approved', pending: 'to review' }[r.orgDecision]))}`}</span></li>`).join('') || '<li class="muted small">Nothing yet.</li>'}</ul></section>
     <h2 class="sect">Reminder history</h2>
@@ -2686,7 +2686,7 @@ function approvalCard(a) {
   const sv = { submitted: ['info', 'SportsVIA is still checking'], verified: ['ok', 'Verified by SportsVIA'], provisional: ['warn', 'Provisionally accepted by SportsVIA'] }[a.sportsviaStatus] || ['none', a.sportsviaStatus];
   const expired = a.state === 'expired';
   const ww = a.wwccState ? wwccWords(a.wwccState) : null;
-  const fields = [['Provider', a.provider], [ww ? ww.number : 'Card / certificate number', a.licenceNumber], [ww?.type || 'Card type', a.cardType && ww ? ww[a.cardType] : null], ['Issued', a.issueDate && dmy(a.issueDate)],
+  const fields = [['Provider', a.provider], [ww ? ww.number : 'Card / certificate number', a.licenceNumber], [ww?.type || 'Card type', a.cardType && ww ? ww[a.cardType] : null], ['Registration type', actRegWord(a.registrationType)], ['Conditions or restrictions', a.registrationConditions], ['Issued', a.issueDate && dmy(a.issueDate)],
     ['Expires', a.expires ? dmy(a.expires) : a.expiryDate ? dmy(a.expiryDate) : 'Does not expire'], ['Last annual update', a.lastUpdateDate && dmy(a.lastUpdateDate)],
     ['Membership expires', a.membershipExpiry && dmy(a.membershipExpiry)]].filter(([, v]) => v);
   return `<article class="glass acard" data-r="${esc(a.recordId)}">
@@ -2696,7 +2696,8 @@ function approvalCard(a) {
     <div class="abody">
       <dl class="afields">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       ${ww?.verifyUrl ? `<p class="small" style="margin:4px 0 10px">NSW employers must verify every check before the person starts. <a class="btn ghost sm" href="${ww.verifyUrl}" target="_blank" rel="noopener">Verify on the OCG employer site</a></p>` : ''}
-      ${ww?.verifyEmail ? (() => { const body = [`Please confirm this Working with Vulnerable People registration is current.`, '', `Name: ${a.person.name}`, `Date of birth: ${a.person.dateOfBirth ? dmy(a.person.dateOfBirth) : ''}`, `Registration number: ${a.licenceNumber || ''}`, `Expiry: ${a.expiryDate ? dmy(a.expiryDate) : ''}`, '', `Organisation: ${currentOrg().name}`].join('\n');
+      ${a.registrationType && a.registrationType !== 'general' ? `<div class="notice warn" style="margin:4px 0 10px"><strong>${esc(actRegWord(a.registrationType))} registration.</strong> ${a.registrationType === 'role_based' ? 'It only covers the activities and employer stated on it.' : 'It has conditions.'} Check they allow this role before approving.</div>` : ''}
+      ${ww?.verifyEmail ? (() => { const body = [`Please confirm this Working with Vulnerable People registration is current.`, '', `Name: ${a.person.name}`, `Date of birth: ${a.person.dateOfBirth ? dmy(a.person.dateOfBirth) : ''}`, `Registration number: ${a.licenceNumber || ''}`, `Expiry: ${a.expiryDate ? dmy(a.expiryDate) : ''}`, ...(a.registrationType ? [`Registration type: ${actRegWord(a.registrationType)}${a.registrationConditions ? ` (${a.registrationConditions})` : ''}`] : []), '', `Organisation: ${currentOrg().name}`].join('\n');
         return `<p class="small" style="margin:4px 0 10px">ACT organisations must confirm the registration is current, and that its type and any conditions allow this role, before the person starts. <a class="btn ghost sm" href="mailto:${ww.verifyEmail}?subject=${encodeURIComponent(`WWVP registration check: ${a.person.name}`)}&body=${encodeURIComponent(body)}">Email Access Canberra to check it</a></p>`; })() : ''}
       <div class="evidence">${a.documents.map((doc) => doc.contentType.startsWith('image/')
         ? `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev" data-doc="${esc(doc.id)}"><img src="/api/documents/${esc(doc.id)}" alt="Evidence: ${esc(doc.filename)}" loading="lazy"></a>`

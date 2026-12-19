@@ -3,7 +3,7 @@
 import { qrSVG } from './qr.js';
 import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
-import { wwccWords, nswClearanceFromNumber, PAID_WWCC } from './qualfields.js';
+import { wwccWords, nswClearanceFromNumber, PAID_WWCC, ACT_REG_TYPES, actRegWord } from './qualfields.js';
 import { openDocCamera } from './doccam.js';
 import { mountForm, answersHtml } from './forms.js';
 
@@ -1941,7 +1941,7 @@ async function viewRecord(id) {
     </ul></section>`}
     <section class="glass card"><h2>Details</h2><ul class="list">
       ${[['Qualification', r.name + (r.unitCode ? ` (${r.unitCode})` : '')], ['Card / certificate number', r.licenceNumber], ['Provider', r.provider],
-        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], [wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD').type, r.cardType ? wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD')[r.cardType] : ''], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
+        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], [wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD').type, r.cardType ? wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD')[r.cardType] : ''], ['Registration type', actRegWord(r.registrationType) || ''], ['Conditions or restrictions', r.registrationConditions || ''], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
         .filter(([, v]) => v).map(([k, v]) => `<li class="row"><div class="grow"><div class="meta">${esc(k)}</div><div class="title">${esc(v)}</div></div></li>`).join('')}
     </ul></section>
     ${r.source === 'organisation' ? '' : `<section class="glass card"><h2>Evidence</h2>
@@ -2036,6 +2036,8 @@ async function viewAdd(typeId, replacesId = null) {
       ${ask('number') ? `<label class="field">${wwcc ? ww.number : 'Certificate number'} ${tag('number')}<input name="licenceNumber" maxlength="40" autocomplete="off" ${t.wwccState === 'NSW' ? 'autocapitalize="characters"' : ''} placeholder="${wwcc ? ww.placeholder : ''}"></label>` : ''}
       ${ask('cardType') ? `<label class="field">${esc(ww.type)} ${tag('cardType')}<select name="cardType"><option value="">Choose…</option><option value="paid">${esc(ww.optPaid)}</option><option value="volunteer">${esc(ww.optVol)}</option></select></label>
         <div class="notice warn" id="vcard" hidden>${t.wwccState === 'NSW' ? '<strong>A check for unpaid work only can’t be accepted for paid work.</strong> Upgrade it to paid and unpaid work with Service NSW. <a href="#/add?type=wwcc_volunteer_nsw">Add it as a volunteer check instead</a>.' : '<strong>A Volunteer (V) card can’t be accepted for paid work.</strong> You need a Paid (P) Blue Card for this. <a href="#/add?type=wwcc_volunteer">Add it as a Volunteer Blue Card instead</a>.'}</div>` : ''}
+      ${t.wwccState === 'ACT' ? `<label class="field">Registration type <span class="req">required</span><select name="registrationType"><option value="">Choose…</option>${ACT_REG_TYPES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><small class="muted">Printed at the top of your card, under Working with Vulnerable People.</small></label>
+        <label class="field" id="regcond" hidden><span id="regcondl">Conditions or restrictions</span> <span class="req">required</span><textarea name="registrationConditions" maxlength="500" rows="3" placeholder="As shown on your card or Access Canberra letter"></textarea></label>` : ''}
       <div class="${ask('issueDate') && ask('expiryDate') ? 'two' : ''}">
         ${ask('issueDate') ? `<label class="field">Date obtained ${tag('issueDate')}<input type="date" name="issueDate" max="${me.today}"></label>` : ''}
         ${ask('expiryDate') ? `<label class="field">Expiry date ${need('expiryDate') ? tag('expiryDate') : `<span class="hint" id="exphint">${autoYears && ask('issueDate') ? 'fills in automatically' : 'if printed on it'}</span>`}<input type="date" name="expiryDate"></label>` : ''}
@@ -2078,9 +2080,12 @@ async function viewAdd(typeId, replacesId = null) {
   const check = () => {
     // NSW: the check number's last letter says the clearance (E = paid and unpaid, V = unpaid only)
     if (t.wwccState === 'NSW' && f.cardType) { const c = nswClearanceFromNumber(f.licenceNumber?.value); if (c && f.cardType.value !== c) f.cardType.value = c; }
+    const rc = document.getElementById('regcond'); const rt = f.registrationType?.value;
+    if (rc) { rc.hidden = !rt || rt === 'general'; document.getElementById('regcondl').textContent = rt === 'role_based' ? 'Activities and employer it’s restricted to' : 'Conditions on your registration'; }
     const items = [
       [chosen.length >= 1, chosen.length ? `${chosen.length} file${chosen.length === 1 ? '' : 's'} attached` : 'Attach a photo or file'],
       ...(need('number') ? [[!!f.licenceNumber?.value.trim(), wwcc ? ww.number : 'Certificate number']] : []),
+      ...(t.wwccState === 'ACT' ? [[!!f.registrationType?.value, 'Registration type'], ...(f.registrationType?.value && f.registrationType.value !== 'general' ? [[!!f.registrationConditions?.value.trim(), 'Conditions or restrictions']] : [])] : []),
       ...(need('cardType') ? [[!!f.cardType?.value || (t.wwccState === 'NSW' && /^APP/i.test(f.licenceNumber?.value || '')), t.wwccState === 'NSW' ? 'Type of clearance' : 'Card type (P or V)']] : []),
       ...(PAID_WWCC.includes(t.id) && f.cardType?.value === 'volunteer' ? [[false, t.wwccState === 'NSW' ? 'A check valid for paid work' : 'A Paid (P) card']] : []),
       ...(need('issueDate') ? [[!!f.issueDate?.value, 'Date obtained']] : []),
@@ -2140,6 +2145,7 @@ async function viewAdd(typeId, replacesId = null) {
       };
       if (r.fields) {
         if (ask('cardType')) put('cardType', r.fields.cardType);
+        if (t.wwccState === 'ACT' && r.fields.registrationType) put('registrationType', r.fields.registrationType);
         put('licenceNumber', r.fields.number); put('issueDate', r.fields.issued); put('expiryDate', r.fields.expires); put('provider', r.fields.provider);
         f.elements.readId.value = r.readId || '';
         // A printed expiry wins; otherwise work it out from the date obtained

@@ -1,5 +1,5 @@
 import { openViewer } from '../viewer.js';
-import { FIELDS, defaultFields, fieldsProblem, wwccWords } from '../qualfields.js';
+import { FIELDS, defaultFields, fieldsProblem, wwccWords, actRegWord } from '../qualfields.js';
 // SportsVIA admin portal: the verification queue, Blue Card notices, qualification requests,
 // organisations and system settings, for SportsVIA staff.
 const root = document.getElementById('org');
@@ -435,6 +435,7 @@ function reviewHtml(r) {
     ['Name', esc(name), a.holderName, cmp(name, a.holderName)],
     ['Qualification', esc(r.qual_name), a.qualification, a.qualification ? '' : ''],
     ['Number', r.licence_number ? esc(r.licence_number) : '<span class="muted">—</span>', a.number, cmp(r.licence_number, a.number)],
+    ...(r.registration_type || a.registrationType ? [['Registration type', r.registration_type ? esc(actRegWord(r.registration_type)) + (r.registration_conditions ? `<div class="meta">${esc(r.registration_conditions)}</div>` : '') : '<span class="muted">—</span>', actRegWord(a.registrationType) || '', a.registrationType ? (a.registrationType === r.registration_type ? 'ok' : 'bad') : '']] : []),
     ...(r.card_type || a.cardType ? [[wwW.type, r.card_type ? wwW[r.card_type] : '<span class="muted">—</span>', a.cardType ? wwW[a.cardType] : '', a.cardType ? (a.cardType === r.card_type ? 'ok' : 'bad') : '']] : []),
     ['Provider', r.provider ? esc(r.provider) : '<span class="muted">—</span>', a.provider, r.approvedProviders && r.provider && !r.approvedProviders.includes(r.provider) ? 'bad' : cmp(r.provider, a.provider)],
     ['Date obtained', `<input type="date" name="issue_date" value="${esc(r.issue_date || '')}">`, a.issued ? dmy(a.issued) : '', a.issued ? (a.issued === r.issue_date ? 'ok' : 'bad') : ''],
