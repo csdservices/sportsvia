@@ -1,5 +1,5 @@
 import { openViewer } from '../viewer.js';
-import { FIELDS, defaultFields, fieldsProblem } from '../qualfields.js';
+import { FIELDS, defaultFields, fieldsProblem, wwccWords } from '../qualfields.js';
 // SportsVIA admin portal: the verification queue, Blue Card notices, qualification requests,
 // organisations and system settings, for SportsVIA staff.
 const root = document.getElementById('org');
@@ -428,13 +428,14 @@ function openRecord(id) {
 function reviewHtml(r) {
   const a = r.autoRead?.fields || {};
   const name = `${r.given_name} ${r.family_name}`.trim();
+  const wwW = wwccWords(r.wwcc_state || (/_nsw$/.test(r.qual_type_id || '') ? 'NSW' : 'QLD'));
   const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const cmp = (entered, read) => (!read ? '' : !entered ? 'warn' : norm(entered) === norm(read) || norm(read).includes(norm(entered)) || norm(entered).includes(norm(read)) ? 'ok' : 'bad');
   const rows = [
     ['Name', esc(name), a.holderName, cmp(name, a.holderName)],
     ['Qualification', esc(r.qual_name), a.qualification, a.qualification ? '' : ''],
     ['Number', r.licence_number ? esc(r.licence_number) : '<span class="muted">—</span>', a.number, cmp(r.licence_number, a.number)],
-    ...(r.card_type || a.cardType ? [['Card type', r.card_type ? (r.card_type === 'paid' ? 'Paid (P)' : 'Volunteer (V)') : '<span class="muted">—</span>', a.cardType ? (a.cardType === 'paid' ? 'Paid (P)' : 'Volunteer (V)') : '', a.cardType ? (a.cardType === r.card_type ? 'ok' : 'bad') : '']] : []),
+    ...(r.card_type || a.cardType ? [[wwW.type, r.card_type ? wwW[r.card_type] : '<span class="muted">—</span>', a.cardType ? wwW[a.cardType] : '', a.cardType ? (a.cardType === r.card_type ? 'ok' : 'bad') : '']] : []),
     ['Provider', r.provider ? esc(r.provider) : '<span class="muted">—</span>', a.provider, r.approvedProviders && r.provider && !r.approvedProviders.includes(r.provider) ? 'bad' : cmp(r.provider, a.provider)],
     ['Date obtained', `<input type="date" name="issue_date" value="${esc(r.issue_date || '')}">`, a.issued ? dmy(a.issued) : '', a.issued ? (a.issued === r.issue_date ? 'ok' : 'bad') : ''],
     ['Expiry', `<input type="date" name="expiry_date" value="${esc(r.expiry_date || '')}">`, a.expires ? dmy(a.expires) : '', a.expires ? (a.expires === r.expiry_date ? 'ok' : 'bad') : ''],

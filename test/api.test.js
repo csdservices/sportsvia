@@ -1220,6 +1220,30 @@ test('organisations see who approved each qualification and when; the person doe
   assert.ok(!mine.includes('decidedBy') && !mine.includes(ownerName.familyName), 'not in the passport');
 });
 
+test('NSW checks: digital, check number WWC…E/V decides the clearance, unpaid-only refused for paid work', async () => {
+  const p = await signIn('nsw@example.com', 'Nia', 'Sydney');
+  const e = (x) => ({ qualTypeId: 'wwcc_paid_nsw', expiryDate: '2030-05-12', ...x });
+  // Not a NSW number
+  let r = await submit(p, e({ licenceNumber: '1234567/1', cardType: 'paid' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /start with WWC/);
+  // Ends in V (unpaid only): refused for paid work
+  r = await submit(p, e({ licenceNumber: 'WWC0884263V' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /unpaid work only/);
+  // Type chosen doesn't match the number's letter
+  r = await submit(p, e({ licenceNumber: 'WWC0884263E', cardType: 'volunteer' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /ends in E/);
+  // Ends in E: paid and unpaid work, filled in from the number
+  r = await submit(p, e({ licenceNumber: 'WWC0884263E' }));
+  assert.equal(r.status, 201);
+  const id = (await r.json()).id;
+  assert.equal(env.DB._raw.prepare('SELECT card_type FROM qualification_records WHERE id = ?').get(id).card_type, 'paid');
+  // An application (APP) number has no letter yet: accepted without a clearance type
+  r = await submit(p, { qualTypeId: 'wwcc_volunteer_nsw', licenceNumber: 'APP0123456', expiryDate: '2027-01-01' });
+  assert.equal(r.status, 201);
+  const t = (await get('/api/catalogue', p)).find?.((x) => x.id === 'wwcc_paid_nsw');
+  if (t) assert.match(t.evidence, /Service NSW app/);
+});
+
 test('nobody can lock themselves out by changing their own organisation access', async () => {
   const units = await get('/api/org/gsa/units', owner);
   const club = units.units.find((u) => u.kind === 'club') || units.units[0];

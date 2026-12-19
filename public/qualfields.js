@@ -3,7 +3,7 @@
 // SportsVIA can override these per qualification; anything not overridden follows the defaults below.
 export const FIELDS = [
   ['number', 'Certificate or card number'],
-  ['cardType', 'Card type: Paid (P) or Volunteer (V)'],
+  ['cardType', 'Card type: Paid (P) or Volunteer (V); NSW: type of clearance'],
   ['issueDate', 'Date obtained'],
   ['expiryDate', 'Expiry date'],
   ['provider', 'Training provider'],
@@ -12,7 +12,7 @@ export const MODES = ['required', 'optional', 'hidden'];
 
 // What each qualification asked for before fields could be set (still the starting point)
 export function defaultFields({ wwccState = null, expiryType = 'none', approvedProviders = null } = {}) {
-  if (wwccState) return { number: 'required', cardType: wwccState === 'QLD' ? 'required' : 'hidden', issueDate: 'hidden', expiryDate: 'required', provider: 'hidden' };
+  if (wwccState) return { number: 'required', cardType: ['QLD', 'NSW'].includes(wwccState) ? 'required' : 'hidden', issueDate: 'hidden', expiryDate: 'required', provider: 'hidden' };
   return {
     number: 'optional', cardType: 'hidden', issueDate: 'required',
     expiryDate: ['years_from_issue', 'annual_update', 'org_managed_annual'].includes(expiryType) ? 'optional' : 'hidden',
@@ -29,4 +29,34 @@ export function fieldsProblem(fields, expiryType) {
   if (expiryType !== 'none' && fields.issueDate === 'hidden' && fields.expiryDate === 'hidden') return 'Ask for the date obtained or the expiry date, so SportsVIA can work out when it expires';
   if (expiryType !== 'none' && fields.issueDate !== 'required' && fields.expiryDate !== 'required') return 'Make the date obtained or the expiry date required, so SportsVIA can work out when it expires';
   return null;
+}
+
+// How each state's Working with Children Check is described. QLD issues a Blue Card marked P or V;
+// NSW issues no card at all: it's a digital check (Service NSW app), cleared for "paid and unpaid work"
+// (number ends in E) or "unpaid work only" (ends in V). Stored the same way: card_type 'paid' / 'volunteer'.
+export const PAID_WWCC = ['wwcc_paid', 'wwcc_paid_nsw'];
+export function wwccWords(state) {
+  if (state === 'NSW') return {
+    thing: 'check', number: 'Check number', placeholder: 'e.g. WWC0123456E', type: 'Type of clearance',
+    paid: 'Paid and unpaid work', volunteer: 'Unpaid work only',
+    optPaid: 'Valid for paid and unpaid work (number ends in E)', optVol: 'Unpaid work only (number ends in V)',
+    choose: 'Please choose the type of clearance shown on your check',
+    refuse: 'A check cleared for unpaid work only can’t be accepted for paid work. Upgrade it to paid and unpaid work with Service NSW, or add it as a volunteer check instead.',
+    readFlag: 'This check looks like it’s for unpaid work only. A paid role needs a check valid for paid and unpaid work.',
+    pending: 'I’ve applied and have an application (APP) number, but my check hasn’t cleared yet. I’ve attached the application email.',
+    verifyUrl: 'https://wwccemployer.ocg.nsw.gov.au/Login',
+  };
+  return {
+    thing: 'card', number: 'Card number', placeholder: state === 'QLD' ? 'e.g. 1234567/1' : '', type: 'Card type',
+    paid: 'Paid (P)', volunteer: 'Volunteer (V)', optPaid: 'Paid: P on the card', optVol: 'Volunteer: V on the card',
+    choose: 'Please choose whether your card is Paid (P) or Volunteer (V)',
+    refuse: 'A Volunteer (V) Blue Card can’t be accepted for paid work. You need a Paid (P) Blue Card. You can add this one as a Volunteer Blue Card instead.',
+    readFlag: 'This looks like a Volunteer (V) card. A paid role needs a Paid (P) card.',
+    pending: 'I have an approval email, but my card hasn’t arrived yet. I’ve attached the email.',
+  };
+}
+// NSW check numbers end in E (paid and unpaid work) or V (unpaid only); APP numbers have no letter yet
+export function nswClearanceFromNumber(n) {
+  const m = String(n || '').toUpperCase().replace(/\s/g, '').match(/^WWC\d{5,}([EV])$/);
+  return m ? (m[1] === 'E' ? 'paid' : 'volunteer') : null;
 }

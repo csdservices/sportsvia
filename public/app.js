@@ -3,6 +3,7 @@
 import { qrSVG } from './qr.js';
 import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
+import { wwccWords, nswClearanceFromNumber, PAID_WWCC } from './qualfields.js';
 import { openDocCamera } from './doccam.js';
 import { mountForm, answersHtml } from './forms.js';
 
@@ -1940,7 +1941,7 @@ async function viewRecord(id) {
     </ul></section>`}
     <section class="glass card"><h2>Details</h2><ul class="list">
       ${[['Qualification', r.name + (r.unitCode ? ` (${r.unitCode})` : '')], ['Card / certificate number', r.licenceNumber], ['Provider', r.provider],
-        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], ['Card type', r.cardType ? (r.cardType === 'paid' ? 'Paid (P)' : 'Volunteer (V)') : ''], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
+        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], [wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD').type, r.cardType ? wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD')[r.cardType] : ''], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
         .filter(([, v]) => v).map(([k, v]) => `<li class="row"><div class="grow"><div class="meta">${esc(k)}</div><div class="title">${esc(v)}</div></div></li>`).join('')}
     </ul></section>
     ${r.source === 'organisation' ? '' : `<section class="glass card"><h2>Evidence</h2>
@@ -1999,6 +2000,7 @@ async function viewAdd(typeId, replacesId = null) {
   // Updating an earlier certificate: the new one becomes current once it's checked
   const old = replacesId ? me.records.find((r) => r.id === replacesId && r.qualTypeId === t.id) : null;
   const wwcc = !!t.wwccState;
+  const ww = wwccWords(t.wwccState);
   const autoYears = t.expiryType === 'years_from_issue' ? t.expiryYears : null;
   const showExpiry = ['years_from_issue', 'annual_update', 'org_managed_annual'].includes(t.expiryType);
   // Which details to ask (set per qualification by SportsVIA): required, optional, or not asked
@@ -2017,21 +2019,22 @@ async function viewAdd(typeId, replacesId = null) {
     <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${esc(t.name)}</div>
       <div class="small muted" style="margin-top:4px">${esc([t.unitCode, expiryText].filter(Boolean).join(' · '))}</div>
       ${old ? `<div class="notice upd"><strong>Updating your certificate.</strong> Your current one${old.expires ? ` (expires ${esc(fmt(old.expires))})` : ''} keeps counting until SportsVIA checks this new one. Then this becomes current, and the old one is kept in its history.</div>` : ''}
+      ${t.wwccState === 'NSW' ? '<p class="small muted" style="margin:8px 0 0">NSW doesn’t issue a card: your Working with Children Check is digital, in the Service NSW app. Your organisation verifies it with the Office of the Children’s Guardian before you start.</p>' : ''}
       ${t.wwccState === 'QLD' ? '<p class="small muted" style="margin:8px 0 0">Queensland Blue Card. SportsVIA checks it on the official Blue Card Services validity checker, and your organisation links it in the Blue Card portal.</p>' : ''}</div>
     <form class="glass card addform" id="f" novalidate>
-      <div class="step"><span class="sn">1</span><div><div class="st-t">Attach your ${esc(wwcc ? 'card' : 'certificate')}</div><div class="st-s">${esc(t.evidence)}${docsNeeded > 1 ? ` (${docsNeeded} files)` : ''}</div></div></div>
+      <div class="step"><span class="sn">1</span><div><div class="st-t">Attach your ${esc(wwcc ? ww.thing : 'certificate')}</div><div class="st-s">${esc(t.evidence)}${docsNeeded > 1 ? ` (${docsNeeded} files)` : ''}</div></div></div>
       <div class="pick3">
         <button type="button" class="pickbtn" id="doccam">${icon('camera', 24)}<span>Take a photo</span></button>
         <input type="file" accept="image/*" capture="environment" data-pick id="nativecam" hidden>
-        <label class="pickbtn">${icon('image', 24)}<span>Choose a photo</span><input type="file" accept="image/*" multiple data-pick></label>
+        <label class="pickbtn">${icon('image', 24)}<span>${t.wwccState === 'NSW' ? 'Choose a screenshot' : 'Choose a photo'}</span><input type="file" accept="image/*" multiple data-pick></label>
         <label class="pickbtn">${icon('doc', 24)}<span>Attach a file</span><input type="file" accept="application/pdf,image/*" multiple data-pick></label>
       </div>
       <div class="thumbs" id="files"></div>
       <div id="readbox"></div><input type="hidden" name="readId">
       <div class="step"><span class="sn">2</span><div><div class="st-t">Check the details</div><div class="st-s">${'Photos are read automatically to fill these in where possible.'}</div></div></div>
-      ${ask('number') ? `<label class="field">${wwcc ? 'Card number' : 'Certificate number'} ${tag('number')}<input name="licenceNumber" maxlength="40" autocomplete="off" placeholder="${wwcc ? 'e.g. 1234567/1' : ''}"></label>` : ''}
-      ${ask('cardType') ? `<label class="field">Card type ${tag('cardType')}<select name="cardType"><option value="">Choose…</option><option value="paid">Paid: P on the card</option><option value="volunteer">Volunteer: V on the card</option></select></label>
-        <div class="notice warn" id="vcard" hidden><strong>A Volunteer (V) card can’t be accepted for paid work.</strong> You need a Paid (P) Blue Card for this. <a href="#/add?type=wwcc_volunteer">Add it as a Volunteer Blue Card instead</a>.</div>` : ''}
+      ${ask('number') ? `<label class="field">${wwcc ? ww.number : 'Certificate number'} ${tag('number')}<input name="licenceNumber" maxlength="40" autocomplete="off" ${t.wwccState === 'NSW' ? 'autocapitalize="characters"' : ''} placeholder="${wwcc ? ww.placeholder : ''}"></label>` : ''}
+      ${ask('cardType') ? `<label class="field">${esc(ww.type)} ${tag('cardType')}<select name="cardType"><option value="">Choose…</option><option value="paid">${esc(ww.optPaid)}</option><option value="volunteer">${esc(ww.optVol)}</option></select></label>
+        <div class="notice warn" id="vcard" hidden>${t.wwccState === 'NSW' ? '<strong>A check for unpaid work only can’t be accepted for paid work.</strong> Upgrade it to paid and unpaid work with Service NSW. <a href="#/add?type=wwcc_volunteer_nsw">Add it as a volunteer check instead</a>.' : '<strong>A Volunteer (V) card can’t be accepted for paid work.</strong> You need a Paid (P) Blue Card for this. <a href="#/add?type=wwcc_volunteer">Add it as a Volunteer Blue Card instead</a>.'}</div>` : ''}
       <div class="${ask('issueDate') && ask('expiryDate') ? 'two' : ''}">
         ${ask('issueDate') ? `<label class="field">Date obtained ${tag('issueDate')}<input type="date" name="issueDate" max="${me.today}"></label>` : ''}
         ${ask('expiryDate') ? `<label class="field">Expiry date ${need('expiryDate') ? tag('expiryDate') : `<span class="hint" id="exphint">${autoYears && ask('issueDate') ? 'fills in automatically' : 'if printed on it'}</span>`}<input type="date" name="expiryDate"></label>` : ''}
@@ -2041,7 +2044,7 @@ async function viewAdd(typeId, replacesId = null) {
       ${t.expiryType === 'annual_update' ? `<label class="field">Date of most recent annual update<input type="date" name="lastUpdateDate" max="${me.today}"></label>` : ''}
       ${t.expiryType === 'membership_annual' ? `<label class="field">${esc(t.needsMembership)} membership expires <span class="req">required</span><input type="date" name="membershipExpiry" required></label>` : ''}
       ${providerField}
-      ${t.allowsProvisional ? `<label class="check"><input type="checkbox" id="prov"> I have an approval email, but my card hasn’t arrived yet. I’ve attached the email.</label>` : ''}
+      ${t.allowsProvisional ? `<label class="check"><input type="checkbox" id="prov"> ${esc(ww.pending)}</label>` : ''}
       <label class="field">Anything else we should know? <span class="hint">optional</span><textarea name="note" rows="2" maxlength="500"></textarea></label>
       <div class="notice submit-note">
         <p>${icon('shield', 15)} <span>This qualification will be reviewed by SportsVIA and automated assistants. It will also be seen by any organisation linked to your profile that needs it for a role.</span></p>
@@ -2072,11 +2075,13 @@ async function viewAdd(typeId, replacesId = null) {
   };
   // What's still needed before it can be submitted
   const check = () => {
+    // NSW: the check number's last letter says the clearance (E = paid and unpaid, V = unpaid only)
+    if (t.wwccState === 'NSW' && f.cardType) { const c = nswClearanceFromNumber(f.licenceNumber?.value); if (c && f.cardType.value !== c) f.cardType.value = c; }
     const items = [
       [chosen.length >= 1, chosen.length ? `${chosen.length} file${chosen.length === 1 ? '' : 's'} attached` : 'Attach a photo or file'],
-      ...(need('number') ? [[!!f.licenceNumber?.value.trim(), wwcc ? 'Card number' : 'Certificate number']] : []),
-      ...(need('cardType') ? [[!!f.cardType?.value, 'Card type (P or V)']] : []),
-      ...(t.id === 'wwcc_paid' && f.cardType?.value === 'volunteer' ? [[false, 'A Paid (P) card']] : []),
+      ...(need('number') ? [[!!f.licenceNumber?.value.trim(), wwcc ? ww.number : 'Certificate number']] : []),
+      ...(need('cardType') ? [[!!f.cardType?.value || (t.wwccState === 'NSW' && /^APP/i.test(f.licenceNumber?.value || '')), t.wwccState === 'NSW' ? 'Type of clearance' : 'Card type (P or V)']] : []),
+      ...(PAID_WWCC.includes(t.id) && f.cardType?.value === 'volunteer' ? [[false, t.wwccState === 'NSW' ? 'A check valid for paid work' : 'A Paid (P) card']] : []),
       ...(need('issueDate') ? [[!!f.issueDate?.value, 'Date obtained']] : []),
       // Waiting for the card: the approval email's date stands in for the expiry
       ...(need('expiryDate') ? [document.getElementById('prov')?.checked ? [!!f.issueDate?.value, 'Date of the approval email'] : [!!f.expiryDate?.value, 'Expiry date']] : []),
@@ -2084,7 +2089,7 @@ async function viewAdd(typeId, replacesId = null) {
       ...(t.expiryType === 'membership_annual' ? [[!!f.membershipExpiry.value, 'Membership expiry']] : []),
     ];
     const ok = items.every(([done]) => done);
-    const vc = document.getElementById('vcard'); if (vc) vc.hidden = !(t.id === 'wwcc_paid' && f.cardType?.value === 'volunteer');
+    const vc = document.getElementById('vcard'); if (vc) vc.hidden = !(PAID_WWCC.includes(t.id) && f.cardType?.value === 'volunteer');
     document.getElementById('chk').innerHTML = ok ? '' : items.map(([done, label]) => `<li class="${done ? 'done' : ''}">${icon(done ? 'check' : 'dots', 14, 3)} ${esc(label)}</li>`).join('');
     document.getElementById('go').disabled = !ok;
     return ok;

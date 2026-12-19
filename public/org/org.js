@@ -1,4 +1,5 @@
 import { openViewer } from '../viewer.js';
+import { wwccWords } from '../qualfields.js';
 import { qrSVG } from '../qr.js';
 import { mountForm, answersHtml } from '../forms.js';
 import { decodeQR } from '../qrscan.js';
@@ -1839,7 +1840,7 @@ function showIdResult(path) {
 // ------------------------------------------------------------ QLD Blue Cards
 // ------------------------------------------------------------ Working with Children (every state)
 const STEP_LINKS = { vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_added: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'],
-  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify with the OCG', 'https://ocg.nsw.gov.au/working-children-check'] };
+  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'] };
 function drawWwcc(w) {
   const main = document.querySelector('main');
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
@@ -2684,7 +2685,8 @@ function drawApprovals(ap) {
 function approvalCard(a) {
   const sv = { submitted: ['info', 'SportsVIA is still checking'], verified: ['ok', 'Verified by SportsVIA'], provisional: ['warn', 'Provisionally accepted by SportsVIA'] }[a.sportsviaStatus] || ['none', a.sportsviaStatus];
   const expired = a.state === 'expired';
-  const fields = [['Provider', a.provider], ['Card / certificate number', a.licenceNumber], ['Issued', a.issueDate && dmy(a.issueDate)],
+  const ww = a.wwccState ? wwccWords(a.wwccState) : null;
+  const fields = [['Provider', a.provider], [ww ? ww.number : 'Card / certificate number', a.licenceNumber], [ww?.type || 'Card type', a.cardType && ww ? ww[a.cardType] : null], ['Issued', a.issueDate && dmy(a.issueDate)],
     ['Expires', a.expires ? dmy(a.expires) : a.expiryDate ? dmy(a.expiryDate) : 'Does not expire'], ['Last annual update', a.lastUpdateDate && dmy(a.lastUpdateDate)],
     ['Membership expires', a.membershipExpiry && dmy(a.membershipExpiry)]].filter(([, v]) => v);
   return `<article class="glass acard" data-r="${esc(a.recordId)}">
@@ -2693,6 +2695,7 @@ function approvalCard(a) {
       <div class="stack">${pill(sv[0], sv[1])}${expired ? pill('bad', 'Expired') : ''}${a.decision ? pill(a.decision.decision === 'approved' ? 'ok' : 'bad', `You ${a.decision.decision === 'approved' ? 'approved' : 'did not approve'} · ${dmy(a.decision.at)}`) : ''}</div></div>
     <div class="abody">
       <dl class="afields">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      ${ww?.verifyUrl ? `<p class="small" style="margin:4px 0 10px">NSW employers must verify every check before the person starts. <a class="btn ghost sm" href="${ww.verifyUrl}" target="_blank" rel="noopener">Verify on the OCG employer site</a></p>` : ''}
       <div class="evidence">${a.documents.map((doc) => doc.contentType.startsWith('image/')
         ? `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev" data-doc="${esc(doc.id)}"><img src="/api/documents/${esc(doc.id)}" alt="Evidence: ${esc(doc.filename)}" loading="lazy"></a>`
         : `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev file" data-doc="${esc(doc.id)}">${svg('doc', 26, 2)}<span>${esc(doc.filename)}</span></a>`).join('') || '<p class="muted small">No evidence uploaded.</p>'}</div>

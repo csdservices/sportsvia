@@ -16,6 +16,7 @@ Reply with JSON only, no other text, using exactly these keys:
 - issued / expires: dates as YYYY-MM-DD (Australian dates are day/month/year)
 - provider: the organisation that issued it
 - card_type: for a Queensland Blue Card (Working with Children card), the large letter printed on it: P = "paid", V = "volunteer"; null if there is no such letter
+- card_type also for a NSW Working with Children Check (a digital check, no card): "Valid for paid and unpaid work" = "paid"; "unpaid work only" or volunteer = "volunteer". If unclear, the check number's last letter: E = "paid", V = "volunteer"
 - readable: false if the photo is too blurry or isn't a qualification
 Use null for anything you can't see. Never guess.`;
 

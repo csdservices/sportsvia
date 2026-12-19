@@ -22,7 +22,7 @@ import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runIn
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
 import { cleanOrgDetails, detailsOut, detailLists } from './orgdetails.js';
-import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem } from '../public/qualfields.js';
+import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem, PAID_WWCC, wwccWords, nswClearanceFromNumber } from '../public/qualfields.js';
 import { publicContractorApi, orgContractorsApi, runContractorJobs } from './contractors.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
@@ -393,7 +393,8 @@ async function api(request, env, url) {
       return json({ available: true, fields: null, flags: [{ code: 'unreadable', text: 'We couldn’t read this file' }] });
     }
     const flags = flagsFor(fields, { person, today: todayBrisbane() });
-    if (qualTypeId === 'wwcc_paid' && fields.cardType === 'volunteer') flags.push({ code: 'card_type', text: 'This looks like a Volunteer (V) card. A paid role needs a Paid (P) card.' });
+    if (/_nsw$/.test(qualTypeId) && !fields.cardType) fields.cardType = nswClearanceFromNumber(fields.number);
+    if (PAID_WWCC.includes(qualTypeId) && fields.cardType === 'volunteer') flags.push({ code: 'card_type', text: wwccWords(qualTypeId === 'wwcc_paid' ? 'QLD' : 'NSW').readFlag });
     const id = newId();
     await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', id, person.id, qualTypeId, JSON.stringify({ fields, flags, model: got.model }));
     return json({ available: true, readId: id, fields, flags });
@@ -1054,12 +1055,18 @@ async function createRecord(request, env, person) {
   const id = newId();
   const licence = get('licenceNumber');
   const note = get('note');
-  if (F.number === 'required' && !licence) throw new HttpError(400, type.wwcc_state ? 'Please enter your card number' : 'Please enter the certificate number');
-  // QLD Blue Cards say P (paid) or V (volunteer). A volunteer card can't count for paid work.
-  const cardType = F.cardType !== 'hidden' && ['paid', 'volunteer'].includes(get('cardType')) ? get('cardType') : null;
-  if (F.cardType === 'required' && !cardType) throw new HttpError(400, 'Please choose whether your card is Paid (P) or Volunteer (V)');
+  const ww = wwccWords(type.wwcc_state);
+  if (F.number === 'required' && !licence) throw new HttpError(400, type.wwcc_state ? `Please enter your ${ww.number.toLowerCase()}` : 'Please enter the certificate number');
+  // NSW: digital check only. Numbers start WWC (cleared) or APP (applied); a cleared number ends in E (paid and unpaid) or V (unpaid only)
+  const nswFromNumber = type.wwcc_state === 'NSW' ? nswClearanceFromNumber(licence) : null;
+  if (type.wwcc_state === 'NSW' && licence && !/^(WWC|APP)\d{5,}[EV]?$/i.test(licence.replace(/\s/g, ''))) throw new HttpError(400, 'NSW check numbers start with WWC (or APP while your application is being processed), like WWC0123456E');
+  // QLD Blue Cards say P (paid) or V (volunteer); NSW checks are cleared for paid and unpaid work, or unpaid only. Unpaid-only can't count for paid work.
+  let cardType = F.cardType !== 'hidden' && ['paid', 'volunteer'].includes(get('cardType')) ? get('cardType') : null;
+  if (!cardType && nswFromNumber && F.cardType !== 'hidden') cardType = nswFromNumber;
+  if (F.cardType === 'required' && !cardType && !(type.wwcc_state === 'NSW' && /^APP/i.test(licence || ''))) throw new HttpError(400, ww.choose);
+  if (nswFromNumber && cardType && nswFromNumber !== cardType) throw new HttpError(400, `Your check number ends in ${nswFromNumber === 'paid' ? 'E, which means paid and unpaid work' : 'V, which means unpaid work only'}. Please choose that type of clearance, or check the number.`);
   if (F.provider === 'required' && !get('provider')) throw new HttpError(400, 'Please choose the provider');
-  if (type.id === 'wwcc_paid' && cardType === 'volunteer') throw new HttpError(400, 'A Volunteer (V) Blue Card can’t be accepted for paid work. You need a Paid (P) Blue Card. You can add this one as a Volunteer Blue Card instead.');
+  if (PAID_WWCC.includes(type.id) && cardType === 'volunteer') throw new HttpError(400, ww.refuse);
   // Updating an earlier certificate of the same qualification
   let replacesId = null;
   if (get('replaces')) {
@@ -2565,7 +2572,7 @@ async function orgApi(request, env, person, orgId, p) {
         const item = {
           recordId: r.id, membershipId: mem.membership_id, person: { name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id },
           qualTypeId: r.qual_type_id, name: qt?.name || r.qual_type_id, unitCode: qt?.unit_code, evidence: qt?.evidence,
-          provider: r.provider, licenceNumber: r.licence_number, cardType: r.card_type || null, issueDate: r.issue_date, expiryDate: r.expiry_date,
+          provider: r.provider, licenceNumber: r.licence_number, cardType: r.card_type || null, wwccState: qt?.wwcc_state || null, issueDate: r.issue_date, expiryDate: r.expiry_date,
           lastUpdateDate: r.last_update_date, membershipExpiry: r.membership_expiry,
           sportsviaStatus: r.status, state: stateOf[r.id]?.state || null, expires: stateOf[r.id]?.expires || null,
           neededBy, submittedAt: r.created_at, documentCount: r.document_count,
