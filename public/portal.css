@@ -1375,3 +1375,12 @@ table.bd td .muted { opacity: .35; }
   main .wwcc-page .tiles .tile { flex: none; }
   .wwcc-page .tile { padding: 12px 10px; min-width: 0; } .wwcc-page .tile .n { font-size: 26px; } .wwcc-page .tile .l { font-size: 12px; line-height: 1.25; }
 }
+/* Members on phones: Working with Children is a full-width button on its own row, under the invite buttons */
+@media (max-width: 820px) {
+  .head-btns:has(.wwcc-full) { flex-wrap: wrap; }
+  .head-btns .wwcc-full { flex: 1 0 100%; order: 2; justify-content: center; }
+  .head-btns:has(.wwcc-full) > .btn:not(.wwcc-full) { flex: 1 1 0; min-width: 0; }
+}
+.phead h1 { overflow-wrap: anywhere; }
+.phead h1.h1-email { font-size: 22px; line-height: 1.25; word-break: break-all; }
+.phead .grow { min-width: 0; }

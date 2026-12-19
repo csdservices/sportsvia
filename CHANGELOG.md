@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.86.1 — 2026-12-19
+- Passport: choosing a qualification (or Working with Children) from the Add list now opens its details page at the top, not scrolled down to where you were in the list.
+- Portal Members on phones: **Working with Children** is a full-width button on its own row under the invite buttons.
+- Person and former-member pages: when someone never gave a name, their email shows as a smaller heading that wraps instead of running off the screen, and isn't repeated underneath.
+
 ## 0.86.0 — 2026-12-19
 - **Working with Children on phones**: the national dashboard becomes a card per state with tappable chips (e.g. "3 pending", "1 not met", "1 expire ≤30 days") instead of the wide table, so the page no longer stretches sideways; tiles fit in three columns; long lists (Starting without a check, To do) show four with **Show all**; step buttons sit under each step with shorter labels (Open portal, Record a notice).
 - **What's the Blue Card portal?** now sits beside Queensland in the national dashboard (desktop and phone) instead of the page header.

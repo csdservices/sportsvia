@@ -349,7 +349,9 @@ async function render() {
 
 let lastScreen = null;
 function show(html, { nav = true, tone = null } = {}) {
-  const screen = (location.hash || '#/').split('?')[0].replace(/^#\/id$/, '#/').replace(/^#$|^$/, '#/');
+  let screen = (location.hash || '#/').split('?')[0].replace(/^#\/id$/, '#/').replace(/^#$|^$/, '#/');
+  // Picking a qualification from the Add list opens its form on the same address: still a new screen, so start at the top
+  if (screen === '#/add') { const q = new URLSearchParams((location.hash.split('?')[1]) || ''); screen += `?${q.get('type') || (q.get('wwcc') ? 'wwcc' : '')}`; }
   const same = screen === lastScreen; lastScreen = screen;
   app.innerHTML = html;
   if (!same && !skipScreenIn) { app.classList.remove('screen-in'); void app.offsetWidth; app.classList.add('screen-in'); }

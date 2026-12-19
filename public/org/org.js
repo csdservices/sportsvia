@@ -2219,7 +2219,7 @@ function drawMembers(members) {
     return;
   }
   main.innerHTML = `
-    <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only" href="#/wwcc">Working with Children</a>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
+    <div class="page-head"><h1>Members</h1><div class="head-btns"><a class="btn ghost phone-only wwcc-full" href="#/wwcc">Working with Children</a>${canManage() ? '<button class="btn ghost" id="bulkinv">Invite from a spreadsheet</button><button class="btn" id="invite">Invite someone</button>' : ''}</div></div>
     ${(() => { const act = members.filter((m) => m.status === 'active' && (m.roles || []).some((r) => !r.ended)), inv = members.filter((m) => m.status === 'invited').length;
       const start = act.filter((m) => (m.roles || []).filter((r) => !r.ended).every((r) => r.upcoming)).length, norole = members.filter((m) => m.status === 'active').length - act.length;
       return `<section class="glass panel mcount"><div class="mc-main"><b>${act.length}</b><span><span class="mc-l">active member${act.length === 1 ? '' : 's'}</span><span class="meta">Linked with a current role${start ? `, including ${start} starting soon` : ''}.${isOrgAdmin() ? ' <a href="#/billing">This is what you’re billed for</a>.' : ''}</span></span></div>
@@ -2548,6 +2548,8 @@ function leavingHtml(mid, d) {
     ${p?.done.length ? `<ul class="olist">${p.done.map((x) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(x.word)}</div><div class="meta">Done ${dmy(x.on)}${x.note ? ` · ${esc(x.note)}` : ''}</div></div></div></li>`).join('')}</ul>` : ''}
     ${states.map((st) => `<p class="small" style="margin:8px 0 0"><b>${esc(WWCC_STATES[st].name)}:</b> ${esc(WWCC_STATES[st].leaving.join(' '))}</p>`).join('')}</section>`;
 }
+// A person's page heading: their name, or their email (smaller, wrapping) when they never gave a name
+const nameHead = (name, email) => !name || name === email || /@/.test(name) ? `<h1 class="h1-email">${esc(name || email)}</h1>` : `<h1>${esc(name)}</h1>`;
 async function drawFormer(id) {
   const main = document.querySelector('main');
   let d;
@@ -2560,9 +2562,9 @@ async function drawFormer(id) {
     <a class="backlink" href="#/members">‹ Back</a>
     <section class="glass panel phead">
       <span class="oavatar big">${esc(initialsOf(d.name))}</span>
-      <div class="grow"><h1>${esc(d.name)}</h1>
+      <div class="grow">${nameHead(d.name, d.email)}
         <div class="meta">${esc([d.publicId, d.since ? `linked ${dmy(d.since)}` : '', d.endedAt ? `${d.how === 'left' ? 'unlinked themselves' : `removed${d.removedBy ? ` by ${d.removedBy}` : ''}`} ${dmy(d.endedAt)}` : ''].filter(Boolean).join(' · '))}</div>
-        <div class="pcontact"><span>${esc(d.email)}</span>${d.dateOfBirth ? `<span>Born ${dmy(d.dateOfBirth)}</span>` : ''}</div></div>
+        <div class="pcontact">${d.name && d.name !== d.email ? `<span>${esc(d.email)}</span>` : ''}${d.dateOfBirth ? `<span>Born ${dmy(d.dateOfBirth)}</span>` : ''}</div></div>
       <div class="pstatus">${orbLabel('none', d.how === 'left' ? 'Left' : 'Removed')}</div>
     </section>
     ${d.needsAck ? `<section class="glass panel leaver-banner">${orb('bad', 22)}<div class="grow"><b>${esc(first)} unlinked themselves${d.endedAt ? ` on ${dmy(d.endedAt)}` : ''}</b>
@@ -2599,7 +2601,7 @@ function drawPerson(m, ap) {
     <a class="backlink" href="#/members" id="pback">‹ Back</a>
     <section class="glass panel phead">
       <span class="oavatar big">${esc(initialsOf(m.name))}</span>
-      <div class="grow"><h1>${esc(m.name || m.email)}</h1>
+      <div class="grow">${nameHead(m.name, m.email)}
         <div class="meta">${esc([m.publicId, m.since ? `member since ${dmy(m.since)}` : ''].filter(Boolean).join(' · '))}</div>
         <div class="pcontact"><a href="mailto:${esc(m.email)}">${esc(m.email)}</a>${m.phone ? `<a href="tel:${esc(m.phone.replace(/\s/g, ''))}">${esc(m.phone)}</a>` : ''}${m.dateOfBirth ? `<span>Born ${dmy(m.dateOfBirth)}</span>` : ''}</div></div>
       <div class="pstatus">${orbLabel(...memberPill(m))}</div>
