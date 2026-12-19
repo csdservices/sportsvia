@@ -4,6 +4,9 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.83.0 — 2026-12-19
+- **Working in more than one state** (passport): when someone's roles are in two or more states and a check is still missing, the home screen shows **You need a check for each state**, one line per state (Queensland: Blue Card, Victoria: Working with Children Check…) with Added / Still needed, the roles it's for, and an Add button. Add buttons for a Working with Children requirement now open the state picker with the role's state first and marked **Needed for your role**, other states below.
+
 ## 0.82.0 — 2026-12-19
 - **NT Ochre Card**: the passport asks for the **Notice number** printed on the card (digits only, e.g. 133429) and says "Attach your Ochre Card". It explains you can't start just because you've applied; the "starting before my card arrives" option now means a SAFE NT short-term exemption your organisation applied for, with the SAFE NT receipt attached. Portal approval cards have **Check validity on Territory Services** (service.nt.gov.au: name and notice number or date of birth). New Working with Children step for NT roles: **Check their Ochre Card is valid** before they start (skipped while an exemption is recorded), and a new exemption reason **NT short-term exemption from SAFE NT**. Pending notes now say what was pending in each state (NSW APP number, ACT, NT). Migration 0060.
 

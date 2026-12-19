@@ -178,7 +178,7 @@ function onceText(items) {
 // Where "Add" goes for a requirement: one qualification, a choice, or the state picker for a family
 function addLink(q) {
   if (q.kind === 'any_of') return '#/add';
-  if (q.kind === 'family' && (q.options?.length || q.result === 'wrong_state' || !q.qualTypeId)) return (q.family || []).some((f) => /^wwcc/.test(f)) ? '#/add?wwcc=1' : '#/add';
+  if (q.kind === 'family' && (q.options?.length || q.result === 'wrong_state' || !q.qualTypeId)) return (q.family || []).some((f) => /^wwcc/.test(f)) ? `#/add?wwcc=1${q.placeState ? `&state=${encodeURIComponent(q.placeState)}` : ''}` : '#/add';
   return `#/add?type=${encodeURIComponent(q.qualTypeId)}`;
 }
 const roleWaiting = (r) => (r.status === 'not_cleared' || (r.status === 'starting' && !r.ready)) && r.blocking.length > 0 && r.blocking.every((b) => b.result === 'pending');
@@ -929,6 +929,28 @@ function viewWelcome() {
 }
 
 // ------------------------------------------------------------ home
+const isWwccReq = (q) => [].concat(q.family || []).some((f) => /^wwcc/.test(f)) || /^wwcc/.test(q.qualTypeId || '');
+// Each state where one of their roles needs a Working with Children Check, and whether it's sorted
+function wwccStates(s) {
+  const out = new Map();
+  for (const r of allRoles(s)) for (const q of r.requirements.filter((q) => q.level === 'mandatory' && isWwccReq(q) && q.placeState && q.result !== 'exempt')) {
+    const x = out.get(q.placeState) || { state: q.placeState, ok: true, roles: [] };
+    if (!['met', 'expiring', 'grace', 'provisional', 'pending', 'manual_check'].includes(q.result)) x.ok = false;
+    const rn = r.place ? `${r.positionName} at ${r.place}` : r.positionName;
+    if (!x.roles.includes(rn)) x.roles.push(rn);
+    out.set(q.placeState, x);
+  }
+  return [...out.values()].sort((a, b) => a.state.localeCompare(b.state));
+}
+// Working in more than one state: say plainly that each needs its own check
+function multiStateCard(s) {
+  const st = wwccStates(s);
+  if (st.length < 2 || st.every((x) => x.ok)) return '';
+  const name = (c) => (STATES.find((x) => x[0] === c) || [c, c, 'check']);
+  return `<section class="glass card"><h2>You need a check for each state</h2>
+    <p class="small muted" style="margin:-4px 0 8px">Your roles are in ${esc(st.map((x) => name(x.state)[1]).join(' and '))}. Each state only accepts its own Working with Children Check, so you need one from each.</p>
+    <ul class="list">${st.map((x) => `<li class="row">${dot(x.ok ? 'ok' : 'bad')}<div class="grow"><div class="title">${esc(name(x.state)[1])}: ${esc(name(x.state)[2])}</div><div class="meta">${x.ok ? 'Added' : 'Still needed'} · for ${esc(x.roles.join(', '))}</div></div>${x.ok ? '' : `<a class="act bad" href="#/add?wwcc=1&state=${encodeURIComponent(x.state)}">Add</a>`}</li>`).join('')}</ul></section>`;
+}
 function attentionItems(s) {
   const map = new Map();
   for (const r of allRoles(s)) {
@@ -1021,6 +1043,7 @@ function viewHome() {
     </a>
     ${shareCard(s)}
     ${installCard()}
+    ${multiStateCard(s)}
     ${items.length ? `<section class="glass card"><h2>Needs attention</h2><ul class="list">${items.map(attentionRow).join('')}</ul></section>` : ''}
     ${waiting.length ? `<section class="glass card"><h2>Waiting on others</h2><p class="small muted" style="margin:-4px 0 6px">Nothing for you to do. We’ll let you know when it’s done.</p><ul class="list">${waiting.map(attentionRow).join('')}</ul></section>` : ''}
     ${upcoming.length ? `<section class="glass card"><h2>Renewals coming up</h2>${upcoming.map(renewalBar).join('')}</section>`
@@ -2274,12 +2297,16 @@ const STATES = [['QLD', 'Queensland', 'Blue Card'], ['NSW', 'New South Wales', '
 async function viewWwcc() {
   if (!types) types = await api('/qualification-types');
   const short = (t) => t.name.match(/\(([^)]+)\)/)?.[1] || t.name;
+  const want = new URLSearchParams(location.hash.split('?')[1] || '').get('state');
+  const needed = [...new Set([want, ...wwccStates(me).filter((x) => !x.ok).map((x) => x.state)].filter(Boolean))];
+  const order = [...STATES].sort((a, b) => (needed.includes(b[0]) - needed.includes(a[0])));
   show(`
     ${topbar('Working with Children Check', '#/add')}
-    <p class="small muted" style="margin:0 4px 12px">Each state has its own check. Choose the state that issued yours.</p>
-    ${STATES.map(([code, name, card]) => {
+    <p class="small muted" style="margin:0 4px 12px">Each state has its own check. ${needed.length ? `Your roles need ${needed.length === 1 ? 'this one' : 'these'}, shown first.` : 'Choose the state that issued yours.'}</p>
+    ${order.map(([code, name, card], i) => {
       const ts = types.filter((t) => t.wwccState === code);
-      return `<div class="glass card wwcc-state ${ts.length ? '' : 'soon'}"><div class="title" style="font-weight:800">${esc(name)} <span class="meta">· ${esc(card)}</span></div>
+      const need = needed.includes(code);
+      return `${i === needed.length && needed.length ? '<h2 class="small muted" style="margin:18px 4px 8px">Other states</h2>' : ''}<div class="glass card wwcc-state ${ts.length ? '' : 'soon'} ${need ? 'wwcc-need' : ''}"><div class="title" style="font-weight:800">${esc(name)} <span class="meta">· ${esc(card)}</span>${need ? ` ${pill('warn', 'Needed for your role')}` : ''}</div>
         ${ts.length ? `<div class="wwcc-opts">${ts.map((t) => `<a class="btn ghost" href="#/add?type=${encodeURIComponent(t.id)}">${esc(short(t))}</a>`).join('')}</div>
           ${code === 'QLD' ? '<p class="small muted" style="margin:8px 0 0">Your organisation links your Blue Card in the Blue Card Services portal, so they’re told if anything changes.</p>' : ''}`
           : '<div class="meta" style="margin-top:4px">Coming soon. Ask your organisation, or contact SportsVIA, if you need it now.</div>'}</div>`;

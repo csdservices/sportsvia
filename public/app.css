@@ -1111,3 +1111,4 @@ body.doccam-open { overflow: hidden; }
 .dc-whole { color: #fff; opacity: .85; }
 .notice.warn { border-color: rgba(255,140,90,.6); background: rgba(255,140,90,.1); margin-top: 8px; }
 .notice.warn a { color: inherit; font-weight: 700; text-decoration: underline; }
+.wwcc-need { border: 2px solid var(--ok, #c8f55a); }
