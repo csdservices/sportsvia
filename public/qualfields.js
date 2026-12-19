@@ -48,6 +48,12 @@ export function wwccWords(state) {
     verifyText: 'NSW employers must verify every check before the person starts.',
     pendingNote: 'Application (APP) number – check not yet cleared.',
   };
+  if (state === 'WA') return {
+    thing: 'WWC Card', number: 'Notice number', placeholder: 'e.g. 123456', type: 'Card type',
+    paid: 'Paid', volunteer: 'Volunteer', optPaid: 'Paid', optVol: 'Volunteer', choose: '', refuse: '', readFlag: '',
+    pending: 'I’ve applied and have my Australia Post (or online) receipt, but my card hasn’t arrived yet. I’ve attached the receipt.',
+    pendingNote: 'Applied – WA application receipt, card not yet received.',
+  };
   if (state === 'NT') return {
     thing: 'Ochre Card', number: 'Notice number', placeholder: 'e.g. 133429', type: 'Card type',
     paid: 'Paid', volunteer: 'Volunteer', optPaid: 'Paid', optVol: 'Volunteer', choose: '', refuse: '', readFlag: '',
@@ -78,7 +84,7 @@ export function nswClearanceFromNumber(n) {
 }
 
 // ACT WWVP registration numbers are digits only (8 on current cards)
-// NT Ochre Card notice numbers are digits (e.g. 133429)
+// WA WWC Card and NT Ochre Card notice numbers are digits (e.g. 123 456, 133429)
 export const ntNoticeOk = (n) => /^\d{4,8}$/.test(String(n || '').replace(/\s/g, ''));
 export const actRegistrationOk = (n) => /^\d{6,10}$/.test(String(n || '').replace(/\s/g, ''));
 

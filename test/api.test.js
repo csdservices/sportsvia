@@ -1263,6 +1263,14 @@ test('ACT WWVP: registration number required, digits only', async () => {
   assert.equal(r.status, 201);
 });
 
+test('WA WWC Card: notice number, digits only', async () => {
+  const p = await signIn('wa@example.com', 'Wil', 'Perth');
+  let r = await submit(p, { qualTypeId: 'wwcc_paid_wa', licenceNumber: 'WA-1', expiryDate: '2028-12-11' });
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /notice number/);
+  r = await submit(p, { qualTypeId: 'wwcc_paid_wa', licenceNumber: '123 456', expiryDate: '2028-12-11' });
+  assert.equal(r.status, 201);
+});
+
 test('NT Ochre Card: notice number, digits only', async () => {
   const p = await signIn('nt@example.com', 'Nell', 'Darwin');
   let r = await submit(p, { qualTypeId: 'wwcc_paid_nt', licenceNumber: 'NT-ABC', expiryDate: '2028-10-18' });
