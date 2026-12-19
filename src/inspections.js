@@ -596,12 +596,14 @@ export async function runInspectionTimers(env, now = new Date()) {
     await run(db, 'INSERT OR IGNORE INTO check_alerts (equipment_id, period, kind) VALUES (?, ?, ?)', e.id, day, kind);
     const units = await loadUnits(db, e.org_id);
     const staff = await assigneesOf(db, e, units, day);
+    // Checklists open the Checklists page and aren't called a "check"; equipment opens Inspections
+    const isList = e.kind === 'checklist', what = isList ? e.name : `${e.name} check`, page = isList ? 'checklists' : 'inspections';
     const rows = staff.map((pid) => ({ personId: pid, kind: 'check_due', audience: 'staff', tone: kind === 'overdue' ? 'bad' : 'warn', link: `/#/check/${e.id}`,
-      title: kind === 'overdue' ? `Overdue: ${e.name} check` : `${e.name} check due by ${timeWord(e.due_time)}`,
+      title: kind === 'overdue' ? `Overdue: ${what}` : `${what} due by ${timeWord(e.due_time)}`,
       body: kind === 'overdue' ? `It was due by ${timeWord(e.due_time)} and hasn’t been done yet.` : 'It hasn’t been done yet today.' }));
     if (kind === 'overdue') {
       for (const pid of await adminsFor(db, e, units)) rows.push({ personId: pid, kind: 'check_overdue', audience: 'org', orgId: e.org_id, tone: 'bad',
-        link: `/org/?org=${encodeURIComponent(e.org_id)}#/inspections`, title: `Overdue: ${e.name} check`, body: `Due by ${timeWord(e.due_time)} today and not done yet.` });
+        link: `/org/?org=${encodeURIComponent(e.org_id)}#/${page}`, title: `Overdue: ${what}`, body: `Due by ${timeWord(e.due_time)} today and not done yet.` });
     }
     await notify(db, rows);
     sent += rows.length;

@@ -7,7 +7,7 @@ import { reportOptions, buildReport, buildComplianceReport, buildStructureChart,
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder, runStartReminders } from './reminders.js';
-import { orgWwccApi, personExemptionApi, myExemptionRequests, wwccOverview } from './wwcc.js';
+import { orgWwccApi, personExemptionApi, myExemptionRequests, wwccOverview, adminSaCertificatesApi } from './wwcc.js';
 import { sendEmails, emailReady, invitationEmail, emailLayout } from './email.js';
 import { readCertificate, flagsFor, compareWithEntered, READS_PER_DAY } from './reader.js';
 import { loadUnits, subtree, unitPath, scopeFor, unitInScope, proposals, ALLOWED_PARENT, UNIT_KINDS, cleanAddress, addrOut, recomputeStates, STATES } from './structure.js';
@@ -904,6 +904,7 @@ async function api(request, env, url) {
       await audit(db, person.id, 'org_user_set', 'organisation', body.orgId, { email, role: body.role });
       return json({ ok: true });
     }
+    { const r = await adminSaCertificatesApi({ request, env, person, p, m }); if (r) return r; }
     // Blue Card suspensions/cancellations recorded by organisations
     if (p === '/admin/bluecard-notices' && m === 'GET') {
       const rows = await all(db, `SELECT n.id, n.kind, n.notice_date, n.note, n.created_at, n.cleared_at, n.clear_note, o.name AS org_name, pe.given_name, pe.family_name, pe.email, pe.id AS person_id

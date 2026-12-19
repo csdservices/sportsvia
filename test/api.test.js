@@ -1144,7 +1144,9 @@ test('the demo organisation resets to a known state and never emails anyone', as
   const steps = (first) => w.people.find((x) => x.name.startsWith(first));
   assert.ok(steps('Sam').due.some((d) => d.step === 'sa_verified'), 'Sam: certificate to upload');
   assert.ok(steps('Zoe').due.find((d) => d.step === 'sa_interest').overdue, 'Zoe: interest overdue');
-  assert.ok(steps('Zoe').done.find((d) => d.step === 'sa_verified').hasFile);
+  assert.ok(steps('Zoe').due.find((d) => d.step === 'sa_verified').waiting, 'Zoe: certificate with SportsVIA');
+  assert.ok(steps('Ethan').done.find((d) => d.step === 'sa_verified').svCheckedAt);
+  assert.ok((await get('/api/admin/sa-certificates', admin)).some((x) => x.status === 'pending' && x.person.name === 'Zoe Mitchell'));
   assert.equal(steps('Ethan').due.length, 0);
   const cert = await call(`/api/org/demo/wwcc/steps/${steps('Ethan').membershipId}/sa_verified/file`, { cookie: admin });
   assert.equal(cert.status, 200);
@@ -1306,9 +1308,30 @@ test('SA: SRN, applicant type (tertiary student counts for paid work), and the C
   const fd = new FormData(); fd.append('membershipId', person.membershipId); fd.append('step', 'sa_verified');
   fd.append('file', new File([new Uint8Array([37, 80, 68, 70])], 'certificate.pdf', { type: 'application/pdf' }));
   assert.equal((await call('/api/org/gsa/wwcc/steps', { cookie: owner, method: 'POST', form: fd })).status, 200);
-  const w2 = await get('/api/org/gsa/wwcc', owner);
-  assert.ok(w2.people.find((x) => x.name === 'Sam Adelaide').done.some((d) => d.step === 'sa_verified' && d.hasFile));
+  // Uploaded: with SportsVIA for checking, not done yet, and not on the organisation's to-do count
+  const sam = async () => (await get('/api/org/gsa/wwcc', owner)).people.find((x) => x.name === 'Sam Adelaide');
+  let st = (await sam()).due.find((d) => d.step === 'sa_verified');
+  assert.ok(st.waiting);
+  assert.ok(!(await sam()).done.some((d) => d.step === 'sa_verified'));
   assert.equal((await call(`/api/org/gsa/wwcc/steps/${person.membershipId}/sa_verified/file`, { cookie: owner })).status, 200);
+  // The Control Centre sees it, with their SRN
+  const list = await get('/api/admin/sa-certificates', admin);
+  const item = list.find((x) => x.membershipId === person.membershipId);
+  assert.equal(item.status, 'pending');
+  assert.equal((await call(`/api/admin/sa-certificates/${person.membershipId}/file`, { cookie: admin })).status, 200);
+  assert.equal((await call(`/api/admin/sa-certificates/${person.membershipId}/file`, { cookie: owner })).status, 403, 'organisations use their own route');
+  // Not accepted needs a reason; the organisation is told and the step comes back
+  assert.equal((await post(`/api/admin/sa-certificates/${person.membershipId}/decide`, admin, { decision: 'rejected' })).status, 400);
+  assert.equal((await post(`/api/admin/sa-certificates/${person.membershipId}/decide`, admin, { decision: 'rejected', reason: 'The date of birth doesn’t match' })).status, 200);
+  st = (await sam()).due.find((d) => d.step === 'sa_verified');
+  assert.ok(st.rejected && /date of birth/.test(st.why));
+  // Upload again, SportsVIA verifies: now done
+  assert.equal((await call('/api/org/gsa/wwcc/steps', { cookie: owner, method: 'POST', form: fd })).status, 200);
+  assert.ok((await sam()).due.find((d) => d.step === 'sa_verified').waiting);
+  assert.equal((await post(`/api/admin/sa-certificates/${person.membershipId}/decide`, admin, { decision: 'verified' })).status, 200);
+  const done = (await sam()).done.find((d) => d.step === 'sa_verified');
+  assert.ok(done && done.hasFile && done.svCheckedAt);
+  assert.ok(!(await sam()).due.some((d) => d.step === 'sa_verified'));
 });
 
 test('TAS RWVP: registration number keeps its leading zero, class required, Volunteering refused for paid work', async () => {

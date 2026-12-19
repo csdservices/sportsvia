@@ -207,14 +207,14 @@ async function start() {
 const NAV_GROUPS = [
   ['Overview', [['today', 'Today', 'home'], ['business', 'Business', 'chart']]],
   ['Customers', [['orgs', 'Customers', 'building'], ['pipeline', 'Pipeline', 'flow'], ['invoices', 'Invoices', 'receipt'], ['licences', 'Licence keys', 'key']]],
-  ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['quals', 'Qualifications', 'list'], ['requests', 'Qualification requests', 'inbox']]],
+  ['Checking', [['queue', 'Verification queue', 'check'], ['notices', 'Blue Card notices', 'card'], ['certs', 'SA certificates', 'doc'], ['quals', 'Qualifications', 'list'], ['requests', 'Qualification requests', 'inbox']]],
   ['People and messages', [['support', 'Support requests', 'inbox'], ['people', 'People', 'users'], ['cleanup', 'Data clean-up', 'check'], ['announce', 'Announcements', 'mega'], ['enquiries', 'Website enquiries', 'mail']]],
   ['Insights', [['reports', 'Reports', 'report'], ['activity', 'Activity log', 'list'], ['system', 'System', 'gear']]],
   ['Team', [['team', 'SportsVIA team', 'users']]],
 ];
 const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 // What each page needs from the person's SportsVIA role (no entry: any staff member)
-const PAGE_PERM = { business: 'billing', orgs: 'customers', org: 'customers', person: 'customers', pipeline: 'sales', invoices: 'billing', licences: 'billing', queue: 'check', notices: 'check', requests: 'check', quals: 'check', qual: 'check',
+const PAGE_PERM = { business: 'billing', orgs: 'customers', org: 'customers', person: 'customers', pipeline: 'sales', invoices: 'billing', licences: 'billing', queue: 'check', notices: 'check', certs: 'check', requests: 'check', quals: 'check', qual: 'check',
   people: 'customers', cleanup: 'customers', support: 'support', announce: 'sales', enquiries: 'sales', reports: 'system', activity: 'customers', system: 'system', team: 'team', search: 'customers' };
 const can = (perm) => !perm || (me?.person?.adminPerms || []).includes(perm);
 const canPage = (id) => can(PAGE_PERM[id]);
@@ -268,7 +268,7 @@ function openMore(active, n) {
   return dr;
 }
 function shell(content, active) {
-  const n = { queue: data.queue?.length, notices: data.notices?.filter((x) => x.open).length, requests: data.requests?.filter((x) => x.status === 'open').length };
+  const n = { queue: data.queue?.length, notices: data.notices?.filter((x) => x.open).length, requests: data.requests?.filter((x) => x.status === 'open').length, certs: data.certs?.filter((x) => x.status === 'pending').length };
   // Already showing the Control Centre: keep the menu exactly where it is (no rebuild, no jump), just swap the page
   const side = root.querySelector('aside.side'), mainEl = root.querySelector('main.content');
   if (side && mainEl && !content.includes('class="spinner"')) {
@@ -317,7 +317,7 @@ async function render() {
   if (!data.queue) shell(`<div class="skel" aria-busy="true" aria-label="Loading"><div class="skel-line h"></div><div class="skel-tiles"><div class="skel-block"></div><div class="skel-block"></div><div class="skel-block"></div><div class="skel-block"></div></div>${[0, 1, 2, 3].map(() => '<div class="skel-row"><span class="skel-circle"></span><div><div class="skel-line w60"></div><div class="skel-line w40"></div></div></div>').join('')}</div>`, navPage);
   try {
     // Counts for the menu, then the page
-    [data.queue, data.notices, data.requests] = can('check') ? await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests')]) : [[], [], []];
+    [data.queue, data.notices, data.requests, data.certs] = can('check') ? await Promise.all([api('/admin/queue'), api('/admin/bluecard-notices'), api('/admin/qualification-requests'), api('/admin/sa-certificates').catch(() => [])]) : [[], [], [], []];
     if (can('check') && !data.qset) { data.qset = await api('/admin/queue/settings').catch(() => null); if (data.qset?.replies?.length) REVIEW_REPLIES = data.qset.replies; }
     shell('', navPage);
     if (me.person.twoStepProblem) main().insertAdjacentHTML('afterbegin', `<details class="cc-alert"><summary><span class="cc-alert-dot"></span><span class="grow"><b>Admin sign-in isn’t protected by a code yet</b><span class="cc-sub">Tap to see how to fix it</span></span><span class="cc-go">›</span></summary>
@@ -328,6 +328,7 @@ async function render() {
     if (page === 'person') return drawPerson(params.get('id'));
     if (page === 'org') return drawOrg(params.get('id'));
     if (page === 'notices') return drawNotices();
+    if (page === 'certs') return drawCerts();
     if (page === 'requests') return drawRequests();
     if (page === 'cleanup') return drawCleanup();
     if (page === 'quals') return drawQuals();
@@ -659,6 +660,40 @@ function drawNotices() {
   };
 }
 
+// ------------------------------------------------------------ South Australian certificates
+// Organisations upload the Certificate of Interrogation from the Screening SA portal; SportsVIA checks it before the step counts as done
+function drawCerts() {
+  const open = data.certs.filter((c) => c.status === 'pending'), done = data.certs.filter((c) => c.status !== 'pending');
+  const srnLine = (c) => c.srn ? `${c.srn.licence_number || 'SRN not given'} · ${{ paid: 'Employee', volunteer: 'Volunteer', student: 'Tertiary student' }[c.srn.card_type] || 'type not given'} · expires ${dmy(c.srn.expiry_date)}` : 'No SA check in their passport';
+  const card = (c) => `<li class="arow block" data-cert="${esc(c.membershipId)}"><div class="arow-top"><div class="grow">
+      <div class="title">${esc(c.person.name)} <span class="meta">· ${esc(c.orgName)}</span></div>
+      <div class="meta">Born ${c.person.dateOfBirth ? dmy(c.person.dateOfBirth) : 'not given'} · ${esc(srnLine(c))}</div>
+      <div class="meta">Uploaded ${dmy(c.uploadedOn)}${c.uploadedBy ? ` by ${esc(c.uploadedBy)}` : ''}${c.orgNote ? ` · “${esc(c.orgNote)}”` : ''}</div>
+      ${c.status !== 'pending' ? `<div class="meta">${c.status === 'verified' ? 'Verified' : 'Not accepted'} by ${esc(c.checkedBy || 'SportsVIA')} ${c.checkedAt ? dmy(c.checkedAt.slice(0, 10)) : ''}${c.reason ? `: ${esc(c.reason)}` : ''}</div>` : ''}</div>
+      ${pill({ pending: 'info', verified: 'ok', rejected: 'bad' }[c.status], { pending: 'To check', verified: 'Verified', rejected: 'Not accepted' }[c.status])}</div>
+    <div class="reqact"><button class="btn ghost sm" data-view>${svg('doc', 14, 2.2)} View certificate</button>
+      ${c.status === 'pending' ? `<input class="reqreply" maxlength="300" placeholder="Why it can’t be accepted (needed to reject)" aria-label="Reason">
+      <button class="btn ghost sm" data-dec="rejected">Not accepted</button><button class="btn sm" data-dec="verified">Verify</button>` : ''}</div></li>`;
+  main().innerHTML += `<div class="page-head"><h1>SA certificates</h1></div>
+    <p class="muted small" style="margin-top:-6px">South Australian organisations upload the Certificate of Interrogation from the Screening SA portal. Check it’s for the same person (name, date of birth and SRN match), the outcome lets them work with children, it isn’t expired, and it names the organisation. Their step only counts as done once you verify it. Not accepted sends your reason to the organisation’s admins.</p>
+    <section class="glass panel"><h2>To check ${open.length ? `<span class="badge-n">${open.length}</span>` : ''}</h2><ul class="alist">${open.map(card).join('') || '<li class="muted small">Nothing waiting.</li>'}</ul></section>
+    ${done.length ? `<section class="glass panel" style="margin-top:14px"><h2>Checked</h2><ul class="alist">${done.slice(0, 60).map(card).join('')}</ul></section>` : ''}`;
+  for (const li of main().querySelectorAll('[data-cert]')) {
+    const mid = li.dataset.cert;
+    li.querySelector('[data-view]').onclick = async () => {
+      try { const r = await fetch(`/api/admin/sa-certificates/${encodeURIComponent(mid)}/file`, { credentials: 'same-origin' }); if (!r.ok) throw new Error('Couldn’t open the certificate');
+        window.open(URL.createObjectURL(await r.blob()), '_blank', 'noopener'); } catch (e) { flash(e.message, 'bad'); }
+    };
+    for (const b of li.querySelectorAll('[data-dec]')) b.onclick = async () => {
+      const reason = li.querySelector('.reqreply')?.value.trim();
+      if (b.dataset.dec === 'rejected' && !reason) { flash('Say why it can’t be accepted', 'bad'); li.querySelector('.reqreply').focus(); return; }
+      try { await api(`/admin/sa-certificates/${encodeURIComponent(mid)}/decide`, { method: 'POST', body: JSON.stringify({ decision: b.dataset.dec, reason }) });
+        flash(b.dataset.dec === 'verified' ? 'Verified' : 'Sent back to the organisation', b.dataset.dec === 'verified' ? 'ok' : 'none'); data.certs = await api('/admin/sa-certificates'); render(); }
+      catch (e) { flash(e.message, 'bad'); }
+    };
+  }
+}
+
 // ------------------------------------------------------------ qualification requests
 function drawRequests() {
   const reqs = data.requests;
@@ -792,7 +827,7 @@ async function drawSystem() {
 // ------------------------------------------------------------ words for the activity feed
 const ACTION = {
   record_reviewed: 'checked a qualification', record_submitted: 'submitted a qualification', org_created: 'created an organisation', member_invited: 'invited someone',
-  members_bulk_invited: 'invited people from a spreadsheet', bluecard_notice: 'recorded a Blue Card notice', support_view_opened: 'opened the support view',
+  members_bulk_invited: 'invited people from a spreadsheet', bluecard_notice: 'recorded a Blue Card notice', sa_certificate_verified: 'verified an SA certificate', sa_certificate_rejected: 'didn’t accept an SA certificate', sa_certificate_viewed: 'opened an SA certificate', support_view_opened: 'opened the support view',
   qual_type_created: 'added a qualification to the list', audit_report: 'downloaded a compliance report', org_user_added: 'gave someone access',
   account_created: 'created their account', support_person_viewed: 'looked up this person', membership_accepted: 'accepted an invitation', membership_declined: 'declined an invitation',
   role_assigned: 'assigned a role', appointment_ended: 'ended a role', member_ended: 'removed someone', record_approved: 'approved a qualification', org_branding: 'changed the branding',

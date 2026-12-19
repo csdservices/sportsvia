@@ -44,7 +44,7 @@ const SA_PEOPLE = [
   { g: 'Priya', f: 'Sharma', role: 'lts', start: 6, story: 'SA: SRN added, waiting for your approval', srn: '4821-7350', card: 'paid', org: null, steps: [] },
   { g: 'Marcus', f: 'Bell', role: 'lts', start: 10, story: 'SA: SRN added, waiting on SportsVIA', srn: '5530-1184', card: 'paid', sportsvia: 'submitted', org: null, steps: [] },
   { g: 'Sam', f: 'Kowalski', role: 'guard', start: 4, story: 'SA: approved, certificate not uploaded yet', srn: '3092-6641', card: 'paid', steps: [] },
-  { g: 'Zoe', f: 'Mitchell', role: 'guard', start: -20, story: 'SA: certificate uploaded, interest not registered (overdue)', srn: '7714-2058', card: 'paid', steps: [['sa_verified', 21, true]] },
+  { g: 'Zoe', f: 'Mitchell', role: 'guard', start: -20, story: 'SA: certificate uploaded and waiting for SportsVIA to check it; interest not registered (overdue)', srn: '7714-2058', card: 'paid', steps: [['sa_verified', 21, true]] },
   { g: 'Ethan', f: 'Clarke', role: 'lts', start: -90, story: 'SA: all steps done', srn: '2268-9403', card: 'paid', steps: [['sa_verified', 92, true], ['sa_interest', 90]] },
   { g: 'Ruby', f: 'Anderson', role: 'lts', start: -45, story: 'SA: tertiary student check, all steps done', srn: '6147-3329', card: 'student', steps: [['sa_verified', 47, true], ['sa_interest', 44]] },
   { g: 'Lucy', f: 'Walker', role: 'vol', start: 3, story: 'SA: volunteer starting in 3 days with no check yet', srn: null, steps: [] },
@@ -210,8 +210,12 @@ export async function resetDemo(db, { ownerId, today, docs = null }) {
       if (p.org !== null) q("INSERT INTO record_approvals (record_id, org_id, decision, decided_by) VALUES (?, ?, 'approved', ?)", rid, D, ownerId);
     }
     for (const [step, ago, withCert] of p.steps) {
-      q('INSERT INTO wwcc_steps (membership_id, step, done_on, done_by, note, file_key, file_type, file_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', membershipId, step, add(today, -ago), ownerId,
-        step === 'sa_verified' ? 'Checked in the Screening SA portal' : null, withCert && docs ? certKey : null, withCert && docs ? 'application/pdf' : null, withCert && docs ? `Certificate of Interrogation ${p.g} ${p.f}.pdf` : null);
+      // SportsVIA checks each certificate: Zoe's is still waiting, the rest have been verified
+      const sv = step !== 'sa_verified' ? null : p.g === 'Zoe' ? 'pending' : 'verified';
+      q(`INSERT INTO wwcc_steps (membership_id, step, done_on, done_by, note, file_key, file_type, file_name, sv_status, sv_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, membershipId, step, add(today, -ago), ownerId,
+        step === 'sa_verified' ? 'Checked in the Screening SA portal' : null, withCert && docs ? certKey : null, withCert && docs ? 'application/pdf' : null, withCert && docs ? `Certificate of Interrogation ${p.g} ${p.f}.pdf` : null,
+        sv, sv === 'verified' ? `${add(today, -ago + 1)} 00:30:00` : null);
     }
   }
 

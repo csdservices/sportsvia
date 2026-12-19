@@ -28,7 +28,7 @@ export async function permsOf(db, person) {
 // Which permission each Control Centre address needs (null: any SportsVIA staff member)
 export function permFor(p, m) {
   if (p === '/admin/today') return null;
-  if (/^\/admin\/(queue|records|bluecard-notices|qualification-requests|qual-types)(\/|$)/.test(p)) return 'check';
+  if (/^\/admin\/(queue|records|bluecard-notices|sa-certificates|qualification-requests|qual-types)(\/|$)/.test(p)) return 'check';
   if (/^\/admin\/organisations\/[^/]+\/(subscription|deactivate|reactivate)$/.test(p)) return 'billing';
   if (/^\/admin\/(business|invoices|licences|settings)(\/|$|\.)/.test(p)) return 'billing';
   if (/^\/admin\/(enquiries|referrals|announcements|org-users)(\/|$)/.test(p)) return 'sales';

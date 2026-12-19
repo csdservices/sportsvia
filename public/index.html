@@ -35,12 +35,14 @@
   <meta name="description" content="Your SportsVIA Passport: keep your sport qualifications in one place and show a live Digital ID.">
   <title>SportsVIA Passport</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"></noscript>
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/ui.css">
 </head>
 <body>
-  <main id="app" aria-live="polite"><div class="boot" role="status" aria-label="Loading"><img src="/brand/orb.svg" alt="" width="84" height="84"><div class="boot-word">Sports<b>VIA</b></div><div class="boot-sub">PASSPORT</div></div></main>
+  <main id="app" aria-live="polite"><div class="boot" role="status" aria-label="Loading"><img src="/brand/orb.svg" alt="" width="84" height="84"><div class="boot-word">Sports<b>VIA</b></div><div class="boot-sub">PASSPORT</div><div class="boot-spin" aria-hidden="true"></div></div></main>
   <nav class="tabbar" id="tabbar" aria-label="Main" hidden></nav>
   <script type="module" src="/app.js"></script>
 </body>

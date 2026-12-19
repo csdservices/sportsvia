@@ -131,6 +131,16 @@
 .boot-sub { font-size: 11px; font-weight: 800; letter-spacing: .3em; color: #a9bdae; }
 @keyframes bootPulse { 50% { transform: scale(1.05); } }
 @media (prefers-reduced-motion: reduce) { .boot img { animation: none; } }
+/* A small loading wheel under the name, so a slow connection doesn't look stuck */
+.boot-spin { width: 26px; height: 26px; margin-top: 26px; border-radius: 50%; border: 3px solid rgba(200, 245, 90, .22); border-top-color: #c8f55a; animation: bootSpin .9s linear infinite; }
+@keyframes bootSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .boot-spin { animation-duration: 2.4s; } }
+/* Light mode: the loading screen follows the setting chosen on Me → Appearance */
+[data-theme="light"] .boot { background: radial-gradient(110% 70% at 20% 0%, #d7efc4, #eef3ec 50%, #e9f0e6), #eef3ec; color: #10251a; }
+[data-theme="light"] .boot img { filter: drop-shadow(0 0 22px rgba(80, 150, 40, .3)); }
+[data-theme="light"] .boot-word b { color: #3f8a1f; }
+[data-theme="light"] .boot-sub { color: #5b6f60; }
+[data-theme="light"] .boot-spin { border-color: rgba(63, 138, 31, .2); border-top-color: #3f8a1f; }
 
 /* ---- Checklist setting: how staff see it ---- */
 .flow-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

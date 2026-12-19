@@ -4,6 +4,13 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.88.0 — 2026-12-19
+- **SportsVIA checks South Australian certificates.** When an organisation uploads a Certificate of Interrogation, the step shows **With SportsVIA** (not done yet, not on their to-do count) until SportsVIA verifies it. New Control Centre page **Checking › SA certificates**: name, date of birth, SRN, type and expiry beside the certificate, then **Verify** or **Not accepted** (reason required). Not accepted puts the step back on the organisation's To do with the reason, and tells their admins. Verified steps show "checked by SportsVIA". Certificates already uploaded go to SportsVIA to check (migration 0067). Demo: Zoe's certificate is waiting; Ethan's and Ruby's are verified.
+- **Overdue checklist notifications** open the Checklists page (not Inspections) and say "Overdue: Opening checklist" rather than "Opening checklist check".
+- **Passport loading screen** follows light mode, and has a small loading wheel.
+- **Faster first load**: the font no longer holds up the first paint on the passport, portal, Control Centre, sign-up and website (pages draw straight away, the font swaps in when it arrives).
+- **Control Centre two-step screen** follows light mode.
+
 ## 0.87.1 — 2026-12-19
 - Control Centre › System: the demo panel and reset message now say 22 people (Queensland and South Australia, plus a form and a checklist).
 

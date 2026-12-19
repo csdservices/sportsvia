@@ -23,7 +23,7 @@ export const STEPS = {
   tas_added: { state: 'TAS', word: 'Add your organisation to their RWVP', done: 'Added to their RWVP' },
   tas_removed: { state: 'TAS', word: 'Remove your organisation from their RWVP', done: 'Removed from their RWVP' },
   nsw_verified: { state: 'NSW', word: 'Verify their check with the Office of the Children’s Guardian', done: 'Verified with the OCG' },
-  sa_verified: { state: 'SA', word: 'Verify in the Screening SA organisation portal and upload the Certificate of Interrogation', done: 'Verified in the SA portal', needsFile: true, recheckMonths: 60, recheckWord: 'Re-verify in the Screening SA organisation portal (every 5 years) and upload a new Certificate of Interrogation' },
+  sa_verified: { state: 'SA', word: 'Verify in the Screening SA organisation portal and upload the Certificate of Interrogation', done: 'Verified in the SA portal', needsFile: true, svCheck: true, recheckMonths: 60, recheckWord: 'Re-verify in the Screening SA organisation portal (every 5 years) and upload a new Certificate of Interrogation' },
   sa_interest: { state: 'SA', word: 'Register an interest in them in the Screening SA organisation portal', done: 'Interest registered in the SA portal' },
   nt_checked: { state: 'NT', word: 'Check their Ochre Card is valid on Territory Services', done: 'Checked on Territory Services' },
   act_verified: { state: 'ACT', word: 'Confirm their WWVP registration with Access Canberra', done: 'Confirmed with Access Canberra' },
@@ -85,8 +85,18 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     const need = (step, dueBy, extra = {}) => {
       const s = stepOf(mid, step);
       if (!s && step !== 'tas_removed' && exemptIn(mid, STEPS[step].state)) return;
+      // SportsVIA checks some uploads (SA's Certificate of Interrogation) before the step counts as done
+      if (s && STEPS[step].svCheck && s.sv_status === 'pending') {
+        due.push({ step, word: 'Certificate with SportsVIA for checking', waiting: true, dueBy, overdue: false, hasFile: !!s.file_key, fileName: s.file_name,
+          why: `Uploaded ${s.done_on.split('-').reverse().join('/')}. SportsVIA checks it matches their SRN, name and date of birth` });
+        return;
+      }
+      if (s && STEPS[step].svCheck && s.sv_status === 'rejected') {
+        due.push({ step, word: STEPS[step].word, dueBy, overdue: today > dueBy, rejected: true, why: `SportsVIA couldn’t accept the certificate you uploaded: ${s.sv_note || 'see the reason'}. Upload it again.` });
+        return;
+      }
       if (s) {
-        done.push({ step, word: STEPS[step].done, on: s.done_on, note: s.note, hasFile: !!s.file_key, fileName: s.file_name });
+        done.push({ step, word: STEPS[step].done, on: s.done_on, note: s.note, hasFile: !!s.file_key, fileName: s.file_name, svCheckedAt: s.sv_status === 'verified' ? s.sv_at : null });
         // Some states want it checked again: due 30 days ahead of the anniversary
         const again = STEPS[step].recheckMonths && addMonths(s.done_on, STEPS[step].recheckMonths);
         if (again && addDays(today, 30) >= again && cur.length) due.push({ step, word: STEPS[step].recheckWord, dueBy: again, overdue: today > again, recheck: true, why: `Last done ${s.done_on.split('-').reverse().join('/')}` });
@@ -137,7 +147,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     return { name: nameOf(a), email: a.email, dateOfBirth: a.date_of_birth || null, registration: r?.licence_number || null, expiry: r?.expiry_date || null, checked: r?.status === 'verified' };
   }).sort((x, y) => x.name.localeCompare(y.name));
 
-  const dueCount = people.reduce((n, p) => n + p.due.length, 0), overdue = people.reduce((n, p) => n + p.due.filter((d) => d.overdue).length, 0);
+  const dueCount = people.reduce((n, p) => n + p.due.filter((d) => !d.waiting).length, 0), overdue = people.reduce((n, p) => n + p.due.filter((d) => d.overdue).length, 0);
   // Exemptions staff have asked for in their passport, waiting for an admin
   const reqRows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, p.date_of_birth FROM wwcc_exemption_requests r JOIN people p ON p.id = r.person_id
     WHERE r.org_id = ? AND r.status = 'pending' ORDER BY r.created_at`, orgId);
@@ -204,10 +214,13 @@ export async function orgWwccApi(ctx) {
     }
     let key = null;
     if (file) { key = `wwcc-steps/${orgId}/${b.membershipId}/${b.step}-${newId()}.${{ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[file.type]}`; await env.DOCS.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } }); }
-    await run(db, `INSERT INTO wwcc_steps (membership_id, step, done_on, done_by, note, file_key, file_type, file_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    const sv = STEPS[b.step].svCheck ? (file ? 'pending' : undefined) : null;
+    if (STEPS[b.step].svCheck && !file) throw new HttpError(400, 'Upload the Certificate of Interrogation so SportsVIA can check it');
+    await run(db, `INSERT INTO wwcc_steps (membership_id, step, done_on, done_by, note, file_key, file_type, file_name, sv_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (membership_id, step) DO UPDATE SET done_on = excluded.done_on, done_by = excluded.done_by, note = excluded.note,
+        sv_status = excluded.sv_status, sv_by = NULL, sv_at = NULL, sv_note = NULL,
         file_key = COALESCE(excluded.file_key, wwcc_steps.file_key), file_type = COALESCE(excluded.file_type, wwcc_steps.file_type), file_name = COALESCE(excluded.file_name, wwcc_steps.file_name)`,
-      b.membershipId, b.step, on, person.id, note, key, file ? file.type : null, file ? String(file.name || 'certificate').slice(0, 120) : null);
+      b.membershipId, b.step, on, person.id, note, key, file ? file.type : null, file ? String(file.name || 'certificate').slice(0, 120) : null, sv);
     await audit(db, person.id, 'wwcc_step_done', 'membership', b.membershipId, { orgId, step: b.step, on });
     return json({ ok: true });
   }
@@ -362,6 +375,55 @@ export async function personExemptionApi(request, env, person, p) {
     const r = await first(db, "SELECT * FROM wwcc_exemption_requests WHERE id = ? AND person_id = ? AND status = 'pending'", match[1], person.id);
     if (!r) throw new HttpError(404, 'Not found');
     await run(db, "UPDATE wwcc_exemption_requests SET status = 'withdrawn' WHERE id = ?", r.id);
+    return json({ ok: true });
+  }
+  return null;
+}
+
+
+// ------------------------------------------------------------ Control Centre: checking South Australian certificates
+// Organisations upload the Certificate of Interrogation; SportsVIA checks it against the person's SRN, name and date of birth.
+export async function adminSaCertificatesApi({ request, env, person, p, m }) {
+  const db = env.DB;
+  if (p === '/admin/sa-certificates' && m === 'GET') {
+    const rows = await all(db, `SELECT s.membership_id, s.done_on, s.file_name, s.sv_status, s.sv_at, s.sv_note, s.note, mem.person_id, mem.org_id, o.name AS org_name,
+        pe.given_name, pe.family_name, pe.email, pe.date_of_birth, pe.public_id, d.given_name AS by_given, d.family_name AS by_family, v.given_name AS sv_given, v.family_name AS sv_family
+      FROM wwcc_steps s JOIN memberships mem ON mem.id = s.membership_id JOIN organisations o ON o.id = mem.org_id JOIN people pe ON pe.id = mem.person_id
+      LEFT JOIN people d ON d.id = s.done_by LEFT JOIN people v ON v.id = s.sv_by
+      WHERE s.step = 'sa_verified' AND s.sv_status IS NOT NULL ORDER BY CASE s.sv_status WHEN 'pending' THEN 0 ELSE 1 END, COALESCE(s.sv_at, s.done_on) DESC LIMIT 150`);
+    const ids = [...new Set(rows.map((r) => r.person_id))];
+    const recs = ids.length ? await all(db, `SELECT person_id, licence_number, card_type, issue_date, expiry_date, status FROM qualification_records
+      WHERE qual_type_id IN ('wwcc_paid_sa','wwcc_volunteer_sa') AND status IN ('verified','provisional','submitted') AND person_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...ids) : [];
+    const name = (g, f) => `${g || ''} ${f || ''}`.trim();
+    return json(rows.map((r) => ({ membershipId: r.membership_id, status: r.sv_status, uploadedOn: r.done_on, fileName: r.file_name, orgName: r.org_name, orgNote: r.note,
+      uploadedBy: name(r.by_given, r.by_family), checkedBy: name(r.sv_given, r.sv_family) || null, checkedAt: r.sv_at, reason: r.sv_note,
+      person: { name: name(r.given_name, r.family_name) || r.email, email: r.email, dateOfBirth: r.date_of_birth, publicId: r.public_id },
+      srn: recs.find((x) => x.person_id === r.person_id) || null })));
+  }
+  let mm;
+  if ((mm = p.match(/^\/admin\/sa-certificates\/([^/]+)\/file$/)) && m === 'GET') {
+    const s = await first(db, "SELECT file_key, file_type, file_name FROM wwcc_steps WHERE membership_id = ? AND step = 'sa_verified'", mm[1]);
+    const obj = s?.file_key && await env.DOCS.get(s.file_key);
+    if (!obj) throw new HttpError(404, 'No certificate uploaded');
+    await audit(db, person.id, 'sa_certificate_viewed', 'membership', mm[1], {});
+    return new Response(obj.body, { headers: { 'content-type': s.file_type || 'application/octet-stream', 'content-disposition': `inline; filename="${String(s.file_name || 'certificate').replace(/["\\\r\n]/g, '')}"`, 'cache-control': 'no-store' } });
+  }
+  if ((mm = p.match(/^\/admin\/sa-certificates\/([^/]+)\/decide$/)) && m === 'POST') {
+    const b = await request.json().catch(() => ({}));
+    if (!['verified', 'rejected'].includes(b.decision)) throw new HttpError(400, 'Choose verify or not accepted');
+    const reason = String(b.reason || '').trim().slice(0, 300);
+    if (b.decision === 'rejected' && !reason) throw new HttpError(400, 'Say why it can’t be accepted, so the organisation can fix it');
+    const s = await first(db, `SELECT s.*, mem.org_id, mem.person_id, pe.given_name, pe.family_name FROM wwcc_steps s JOIN memberships mem ON mem.id = s.membership_id JOIN people pe ON pe.id = mem.person_id
+      WHERE s.membership_id = ? AND s.step = 'sa_verified'`, mm[1]);
+    if (!s || !s.sv_status) throw new HttpError(404, 'Certificate not found');
+    await run(db, "UPDATE wwcc_steps SET sv_status = ?, sv_by = ?, sv_at = datetime('now'), sv_note = ? WHERE membership_id = ? AND step = 'sa_verified'", b.decision, person.id, reason || null, mm[1]);
+    await audit(db, person.id, b.decision === 'verified' ? 'sa_certificate_verified' : 'sa_certificate_rejected', 'membership', mm[1], { orgId: s.org_id, reason: reason || undefined });
+    if (b.decision === 'rejected') {
+      const admins = await all(db, "SELECT person_id FROM org_users WHERE org_id = ? AND role IN ('owner','admin')", s.org_id);
+      const who = `${s.given_name || ''} ${s.family_name || ''}`.trim() || 'someone';
+      await notify(db, admins.map((a) => ({ personId: a.person_id, audience: 'org', orgId: s.org_id, kind: 'sa_certificate_rejected', tone: 'bad',
+        title: `SportsVIA couldn’t accept ${who}’s SA certificate`, body: reason, link: '/org/#/wwcc' })));
+    }
     return json({ ok: true });
   }
   return null;

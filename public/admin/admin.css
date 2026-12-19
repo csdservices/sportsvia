@@ -408,7 +408,7 @@ form.stack > p { text-align: left; }
 .ci-input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .ci-extra { display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 30px; }
 .ci-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 440px; margin-top: 6px; }
-/* Same pill buttons as everywhere else, with colours fixed for the always-dark authorisation screen */
+/* Same pill buttons as everywhere else, with colours set for the authorisation screen (light mode below) */
 .cc-intro .btn.ghost.ci-btn { min-height: 48px; padding: 0 14px; font-size: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.16); color: #e8efe9; }
 .cc-intro .btn.ghost.ci-btn:hover { background: rgba(255,255,255,.1); }
 @media (max-width: 380px) { .ci-links { grid-template-columns: 1fr; } }
@@ -719,3 +719,32 @@ button.chip.on, .chip.on, html body #org .chip.on { background: #c8f55a; color: 
 .duprow input { width: 20px; height: 20px; flex: none; }
 .duprow .grow { display: flex; flex-direction: column; min-width: 0; }
 .ci-recin::placeholder { letter-spacing: .05em; }
+
+/* Light mode: the two-step screen follows the setting chosen on Me → Appearance.
+   Lime on a pale background is hard to read, so the accent becomes a deeper green. */
+[data-theme="light"] .cc-intro, [data-theme="light"] .cc-intro.ci-no { background: #eef3ec !important; color: #10251a !important; }
+[data-theme="light"] .cc-intro .ci-grid { background-image: linear-gradient(rgba(16,37,26,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(16,37,26,.05) 1px, transparent 1px); }
+[data-theme="light"] .ci-panel { background: linear-gradient(180deg, #ffffff, #f7faf5); border-color: rgba(16,37,26,.1); box-shadow: 0 24px 60px rgba(16,37,26,.12); }
+[data-theme="light"] .ci-panel::before { background: linear-gradient(90deg, transparent, #3f8a1f, transparent); }
+[data-theme="light"] .cc-intro .ci-top { color: #10251a; border-bottom-color: rgba(16,37,26,.08); }
+[data-theme="light"] .cc-intro .ci-top span { color: rgba(16,37,26,.55); }
+[data-theme="light"] .ci-secure { color: #3f8a1f !important; }
+[data-theme="light"] .cc-intro .ci-label { color: #10251a; }
+[data-theme="light"] .ci-sub { color: rgba(16,37,26,.62); }
+[data-theme="light"] .cc-intro .ci-d { color: #10251a; background: #f4f7f2; border-color: rgba(16,37,26,.16); }
+[data-theme="light"] .cc-intro .ci-d.typed { color: #10251a; background: #fff; border-color: rgba(63,138,31,.55); }
+[data-theme="light"] .cc-intro .ci-d.cur { border-color: #3f8a1f; box-shadow: 0 0 0 3px rgba(63,138,31,.15); }
+[data-theme="light"] .cc-intro .ci-d.lock, [data-theme="light"] .cc-intro .ci-d.typed.lock { color: #fff; background: #3f8a1f; border-color: #3f8a1f; }
+[data-theme="light"] .cc-intro .ci-d.deny { color: #b42323; background: #fde8e8; border-color: #e5484d; }
+[data-theme="light"] .cc-intro .ci-status { color: rgba(16,37,26,.6); }
+[data-theme="light"] .cc-intro.ci-wait .ci-led, [data-theme="light"] .cc-intro.ci-ok .ci-led { background: #3f8a1f; }
+[data-theme="light"] .cc-intro.ci-ok .ci-st { color: #2f6b16; } [data-theme="light"] .cc-intro.ci-no .ci-st { color: #b42323; }
+[data-theme="light"] .cc-intro .ci-bar { background: rgba(16,37,26,.08); } [data-theme="light"] .cc-intro .ci-bar i { background: #3f8a1f; }
+[data-theme="light"] .cc-intro .ci-recin { color: #10251a; background: #fff; border-color: rgba(16,37,26,.2); }
+[data-theme="light"] .cc-intro .ci-foot { color: rgba(16,37,26,.45); border-top-color: rgba(16,37,26,.08); }
+[data-theme="light"] .cc-intro.ci-ok .ci-panel { border-color: rgba(63,138,31,.45); }
+[data-theme="light"] .cc-intro.ci-no .ci-label { color: #b42323; }
+[data-theme="light"] .cc-intro.ci-no .ci-top b { color: #10251a; } [data-theme="light"] .cc-intro.ci-no .ci-foot { color: rgba(16,37,26,.45) !important; }
+[data-theme="light"] .cc-intro .btn.ghost.ci-btn { background: #fff; border-color: rgba(16,37,26,.16); color: #10251a; }
+[data-theme="light"] .cc-intro .btn.ghost.ci-btn:hover { background: #f4f7f2; }
+[data-theme="light"] .cc-intro .btn.ci-go { background: #3f8a1f; color: #fff; }

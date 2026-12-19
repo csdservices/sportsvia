@@ -237,6 +237,15 @@ test('due-by times: a reminder beforehand, then an overdue alert, each once', as
   assert.equal((await get(`/api/org/${orgId}/equipment`, owner)).equipment.find((e) => e.id === id).dueTime, '09:00');
 });
 
+test('an overdue checklist opens the Checklists page and isn’t called a check', async () => {
+  await post(`/api/org/${orgId}/equipment`, owner, { kind: 'checklist', name: 'Closing checklist', frequency: 'daily', dueTime: '21:00', positions: ['lg'], questions: [{ text: 'Lights off?', good: 'yes' }] });
+  const at = (hhmm) => { const d = new Date(Date.now() + 10 * 3600e3); const day = d.toISOString().slice(0, 10); return new Date(Date.parse(`${day}T${hhmm}:00Z`) - 10 * 3600e3); };
+  await runInspectionTimers(env, at('21:20'));
+  const n = row("SELECT title, link FROM notifications WHERE title LIKE 'Overdue: Closing checklist%' AND audience = 'org'");
+  assert.equal(n.title, 'Overdue: Closing checklist');
+  assert.match(n.link, /#\/checklists$/);
+});
+
 test('daily checks on chosen days only: nothing due, reminded or missed on days off', async () => {
   assert.equal(daysWord('12345'), 'Mon–Fri');
   assert.equal(daysWord('67'), 'Weekends');
