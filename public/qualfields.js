@@ -46,6 +46,12 @@ export function wwccWords(state) {
     pending: 'I’ve applied and have an application (APP) number, but my check hasn’t cleared yet. I’ve attached the application email.',
     verifyUrl: 'https://wwccemployer.ocg.nsw.gov.au/Login',
   };
+  if (state === 'ACT') return {
+    thing: 'WWVP card', number: 'Registration number', placeholder: 'e.g. 75776552', type: 'Card type',
+    paid: 'Paid (P)', volunteer: 'Volunteer (V)', optPaid: 'Paid', optVol: 'Volunteer', choose: '', refuse: '', readFlag: '',
+    pending: 'I’ve applied but my registration hasn’t been issued yet, and my organisation has agreed I can start. I’ve attached my application receipt.',
+    verifyEmail: 'wwvp@act.gov.au',
+  };
   return {
     thing: 'card', number: 'Card number', placeholder: state === 'QLD' ? 'e.g. 1234567/1' : '', type: 'Card type',
     paid: 'Paid (P)', volunteer: 'Volunteer (V)', optPaid: 'Paid: P on the card', optVol: 'Volunteer: V on the card',
@@ -60,3 +66,6 @@ export function nswClearanceFromNumber(n) {
   const m = String(n || '').toUpperCase().replace(/\s/g, '').match(/^WWC\d{5,}([EV])$/);
   return m ? (m[1] === 'E' ? 'paid' : 'volunteer') : null;
 }
+
+// ACT WWVP registration numbers are digits only (8 on current cards)
+export const actRegistrationOk = (n) => /^\d{6,10}$/.test(String(n || '').replace(/\s/g, ''));

@@ -2019,6 +2019,7 @@ async function viewAdd(typeId, replacesId = null) {
     <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${esc(t.name)}</div>
       <div class="small muted" style="margin-top:4px">${esc([t.unitCode, expiryText].filter(Boolean).join(' · '))}</div>
       ${old ? `<div class="notice upd"><strong>Updating your certificate.</strong> Your current one${old.expires ? ` (expires ${esc(fmt(old.expires))})` : ''} keeps counting until SportsVIA checks this new one. Then this becomes current, and the old one is kept in its history.</div>` : ''}
+      ${t.wwccState === 'ACT' ? '<p class="small muted" style="margin:8px 0 0">ACT Working with Vulnerable People (WWVP) registration from Access Canberra. Enter the number under “Registration No.” on your card. Your organisation confirms it with Access Canberra before you start.</p>' : ''}
       ${t.wwccState === 'NSW' ? '<p class="small muted" style="margin:8px 0 0">NSW doesn’t issue a card: your Working with Children Check is digital, in the Service NSW app. Your organisation verifies it with the Office of the Children’s Guardian before you start.</p>' : ''}
       ${t.wwccState === 'QLD' ? '<p class="small muted" style="margin:8px 0 0">Queensland Blue Card. SportsVIA checks it on the official Blue Card Services validity checker, and your organisation links it in the Blue Card portal.</p>' : ''}</div>
     <form class="glass card addform" id="f" novalidate>

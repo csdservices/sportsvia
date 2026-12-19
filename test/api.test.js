@@ -1244,6 +1244,16 @@ test('NSW checks: digital, check number WWC…E/V decides the clearance, unpaid-
   if (t) assert.match(t.evidence, /Service NSW app/);
 });
 
+test('ACT WWVP: registration number required, digits only', async () => {
+  const p = await signIn('act@example.com', 'Ava', 'Canberra');
+  let r = await submit(p, { qualTypeId: 'wwcc_paid_act', expiryDate: '2030-11-07' });
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /registration number/i);
+  r = await submit(p, { qualTypeId: 'wwcc_paid_act', licenceNumber: 'ABC123', expiryDate: '2030-11-07' });
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /digits only/);
+  r = await submit(p, { qualTypeId: 'wwcc_paid_act', licenceNumber: '75776552', expiryDate: '2030-11-07' });
+  assert.equal(r.status, 201);
+});
+
 test('nobody can lock themselves out by changing their own organisation access', async () => {
   const units = await get('/api/org/gsa/units', owner);
   const club = units.units.find((u) => u.kind === 'club') || units.units[0];

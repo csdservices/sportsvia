@@ -3,7 +3,8 @@
 //  VIC: record each person in WWC Connect within 7 days (workers) or 21 days (volunteers) of starting
 //  TAS: add the organisation to the person's RWVP within 10 working days of starting; remove it within 10 working days of leaving
 //  NSW: verify the check with the Office of the Children's Guardian before they start
-//  ACT: keep Access Canberra's staff list (name, date of birth, registration number, expiry)
+//  ACT: confirm the registration is current with Access Canberra (wwvp@act.gov.au) before they start, and that its
+//       type and conditions allow the role; email Access Canberra the staff list (name, date of birth, registration number, expiry)
 //  Everywhere: a separate register of people relying on an exemption (Queensland law requires one)
 import { json, HttpError, newId, todayBrisbane } from './util.js';
 import { all, first, run, audit } from './data.js';
@@ -13,6 +14,7 @@ export const STEPS = {
   tas_added: { state: 'TAS', word: 'Add your organisation to their RWVP', done: 'Added to their RWVP' },
   tas_removed: { state: 'TAS', word: 'Remove your organisation from their RWVP', done: 'Removed from their RWVP' },
   nsw_verified: { state: 'NSW', word: 'Verify their check with the Office of the Children’s Guardian', done: 'Verified with the OCG' },
+  act_verified: { state: 'ACT', word: 'Confirm their WWVP registration with Access Canberra', done: 'Confirmed with Access Canberra' },
 };
 export const REASONS = [
   ['parent_volunteer', 'Parent volunteering in their own child’s activity'],
@@ -69,6 +71,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     if (states.includes('VIC')) { const st = startIn('VIC'); const paid = paidIn('VIC'); need('vic_connect', addDays(st, paid ? 7 : 21), { why: `Within ${paid ? 7 : 21} days of starting (${paid ? 'worker' : 'volunteer'})` }); }
     if (states.includes('TAS')) need('tas_added', addWorkingDays(startIn('TAS'), 10), { why: 'Within 10 working days of starting' });
     if (states.includes('NSW')) need('nsw_verified', startIn('NSW'), { why: 'Before they start' });
+    if (states.includes('ACT')) need('act_verified', startIn('ACT'), { why: 'Before they start: email wwvp@act.gov.au, and check its type and conditions suit the role' });
     // Left Tasmania (or SportsVIA altogether) recently, after being added to their registration
     const tasEnded = list.filter((a) => a.state === 'TAS' && (a.end_date && a.end_date <= today));
     if (!states.includes('TAS') && tasEnded.length && stepOf(mid, 'tas_added')) {

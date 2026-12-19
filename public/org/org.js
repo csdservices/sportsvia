@@ -1840,7 +1840,7 @@ function showIdResult(path) {
 // ------------------------------------------------------------ QLD Blue Cards
 // ------------------------------------------------------------ Working with Children (every state)
 const STEP_LINKS = { vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_added: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'],
-  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'] };
+  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'] };
 function drawWwcc(w) {
   const main = document.querySelector('main');
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
@@ -1867,7 +1867,7 @@ function drawWwcc(w) {
       ${past.length ? `<details class="sub-details"><summary>Ended or removed (${past.length})</summary><ul class="olist">${past.map((e) => exRow(e, true)).join('')}</ul></details>` : ''}
     </section>
     ${w.act.length ? `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">ACT staff list</h2><button class="btn sm ghost" id="actcsv">${svg('down', 14, 2.6)} Download for Access Canberra</button></div>
-      <p class="muted small" style="margin-top:0">Access Canberra asks organisations for their staff’s names, dates of birth, WWVP registration numbers and expiry dates. Dates of birth come from each person’s passport.</p>
+      <p class="muted small" style="margin-top:0">Access Canberra asks organisations to email their staff list (names, dates of birth, WWVP registration numbers and expiry dates) to <a href="mailto:wwvp@act.gov.au">wwvp@act.gov.au</a>. Download it here and attach it to your email. Dates of birth come from each person’s passport.</p>
       <ul class="olist">${w.act.map((a) => `<li><div class="orow"><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${a.registration ? `WWVP ${esc(a.registration)}${a.expiry ? ` · expires ${dmy(a.expiry)}` : ''}${a.checked ? '' : ' · being checked'}` : 'No WWVP registration added yet'}</div></div></div></li>`).join('')}</ul></section>` : ''}
     ${doneList.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0)})</summary><ul class="olist">${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div></div>
       ${canManage() ? `<button class="link small" data-undo="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}">Undo</button>` : ''}</div></li>`).join('')).join('')}</ul></details></section>` : ''}
@@ -1892,7 +1892,7 @@ function exRow(e, past = false) {
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>${!past && canManage() ? `<button class="link small" data-exrm="${esc(e.id)}">End</button>` : ''}</div></li>`;
 }
 function stepForm(mid, step, name) {
-  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG' };
+  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra' };
   const d = modal(`<div class="meta">${esc(name)}</div><h2>${esc(words[step])}</h2>
     <label class="field">Date it was done<input type="date" id="st-on" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}" max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
     <label class="field">Note (optional)<input id="st-note" maxlength="300" placeholder="e.g. reference number, or who did it"></label>
@@ -2696,6 +2696,8 @@ function approvalCard(a) {
     <div class="abody">
       <dl class="afields">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       ${ww?.verifyUrl ? `<p class="small" style="margin:4px 0 10px">NSW employers must verify every check before the person starts. <a class="btn ghost sm" href="${ww.verifyUrl}" target="_blank" rel="noopener">Verify on the OCG employer site</a></p>` : ''}
+      ${ww?.verifyEmail ? (() => { const body = [`Please confirm this Working with Vulnerable People registration is current.`, '', `Name: ${a.person.name}`, `Date of birth: ${a.person.dateOfBirth ? dmy(a.person.dateOfBirth) : ''}`, `Registration number: ${a.licenceNumber || ''}`, `Expiry: ${a.expiryDate ? dmy(a.expiryDate) : ''}`, '', `Organisation: ${currentOrg().name}`].join('\n');
+        return `<p class="small" style="margin:4px 0 10px">ACT organisations must confirm the registration is current, and that its type and any conditions allow this role, before the person starts. <a class="btn ghost sm" href="mailto:${ww.verifyEmail}?subject=${encodeURIComponent(`WWVP registration check: ${a.person.name}`)}&body=${encodeURIComponent(body)}">Email Access Canberra to check it</a></p>`; })() : ''}
       <div class="evidence">${a.documents.map((doc) => doc.contentType.startsWith('image/')
         ? `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev" data-doc="${esc(doc.id)}"><img src="/api/documents/${esc(doc.id)}" alt="Evidence: ${esc(doc.filename)}" loading="lazy"></a>`
         : `<a href="/api/documents/${esc(doc.id)}" target="_blank" rel="noopener" class="ev file" data-doc="${esc(doc.id)}">${svg('doc', 26, 2)}<span>${esc(doc.filename)}</span></a>`).join('') || '<p class="muted small">No evidence uploaded.</p>'}</div>
