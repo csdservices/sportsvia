@@ -20,7 +20,7 @@ function checkVersion(res) {
   location.reload();
 }
 async function api(path, opts = {}) {
-  const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts, headers: opts.body ? { 'content-type': 'application/json' } : {} });
+  const res = await fetch('/api' + path, { credentials: 'same-origin', ...opts, headers: opts.body && !(opts.body instanceof FormData) ? { 'content-type': 'application/json' } : {} });
   checkVersion(res);
   if (res.status === 401) { location.href = '/#/login'; throw new Error('Please sign in'); }
   if (!res.ok) {
@@ -1841,7 +1841,7 @@ function showIdResult(path) {
 // ------------------------------------------------------------ QLD Blue Cards
 // ------------------------------------------------------------ Working with Children (every state)
 const STEP_LINKS = { vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_added: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'],
-  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'], nt_checked: ['Check validity', 'https://service.nt.gov.au/services/work-employment/working-with-children-clearance/check-validity'] };
+  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'], nt_checked: ['Check validity', 'https://service.nt.gov.au/services/work-employment/working-with-children-clearance/check-validity'], sa_verified: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'], sa_interest: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'] };
 function drawWwcc(w) {
   const main = document.querySelector('main');
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
@@ -1868,7 +1868,7 @@ function drawWwcc(w) {
         <div class="meta">${d2.overdue ? '<b class="t-bad">Overdue</b> · was due' : 'Due'} ${dmy(d2.dueBy)} · ${esc(d2.why)}</div></div>
         <div class="row-btns"><a class="btn ghost sm" href="${STEP_LINKS[d2.step][1]}" target="_blank" rel="noopener">${STEP_LINKS[d2.step][0]}</a>
         ${canManage() ? `<button class="btn sm" data-step="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}" data-name="${esc(p2.name)}">Mark done</button>` : ''}</div></div></li>`).join('')).join('')}</ul>`
-        : `<div class="all-done">${orb('ok', 26)}<span>Nothing to do. Victorian, Tasmanian and NSW steps show here when someone starts or leaves.</span></div>`}
+        : `<div class="all-done">${orb('ok', 26)}<span>Nothing to do. Each state’s steps (such as NSW verifying, SA’s Certificate of Interrogation, or Tasmania’s registration) show here when someone starts or leaves.</span></div>`}
     </section>
     <section class="glass panel"><div class="panel-head"><h2 style="margin:0">Exemptions register</h2>${canManage() ? '<button class="btn sm" id="addex">Add an exemption</button>' : ''}</div>
       <p class="muted small" style="margin-top:0">People working with children without a check because an exemption applies. Queensland requires organisations to keep this register. While an exemption is in use, the person’s Working with Children Check requirement shows as <b>Exempt</b>.</p>
@@ -1878,13 +1878,14 @@ function drawWwcc(w) {
     ${w.act.length ? `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">ACT staff list</h2><button class="btn sm ghost" id="actcsv">${svg('down', 14, 2.6)} Download for Access Canberra</button></div>
       <p class="muted small" style="margin-top:0">Access Canberra asks organisations to email their staff list (names, dates of birth, WWVP registration numbers and expiry dates) to <a href="mailto:wwvp@act.gov.au">wwvp@act.gov.au</a>. Download it here and attach it to your email. Dates of birth come from each person’s passport.</p>
       <ul class="olist">${w.act.map((a) => `<li><div class="orow"><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${a.registration ? `WWVP ${esc(a.registration)}${a.expiry ? ` · expires ${dmy(a.expiry)}` : ''}${a.checked ? '' : ' · being checked'}` : 'No WWVP registration added yet'}</div></div></div></li>`).join('')}</ul></section>` : ''}
-    ${doneList.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0)})</summary><ul class="olist">${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div></div>
+    ${doneList.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0)})</summary><ul class="olist">${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}</div>${d2.hasFile ? `<button class="link small" data-stfile="${esc(p2.membershipId)}|${esc(d2.step)}">${svg('doc', 14, 2)} ${esc(d2.fileName || 'Certificate')}</button>` : ''}</div>
       ${canManage() ? `<button class="link small" data-undo="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}">Undo</button>` : ''}</div></li>`).join('')).join('')}</ul></details></section>` : ''}
     </div>`;
   for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => stepForm(b.dataset.mid, b.dataset.step, b.dataset.name);
   for (const b of main.querySelectorAll('[data-undo]')) b.onclick = async () => {
     try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body: JSON.stringify({ membershipId: b.dataset.mid, step: b.dataset.undo, clear: true }) }); fresh(); render(); } catch (e) { flash(e.message, 'bad'); }
   };
+  for (const b of main.querySelectorAll('[data-stfile]')) b.onclick = () => { const [mid, st] = b.dataset.stfile.split('|'); openViewer({ src: `/api/org/${encodeURIComponent(orgId)}/wwcc/steps/${encodeURIComponent(mid)}/${st}/file`, filename: 'Certificate of Interrogation', contentType: 'application/pdf' }); };
   const exBase = `/org/${encodeURIComponent(orgId)}/wwcc/exemption-requests`;
   for (const b of main.querySelectorAll('[data-exfile]')) b.onclick = () => { const r = w.requests.find((x) => x.id === b.dataset.exfile); openViewer({ src: `/api${exBase}/${r.id}/file`, filename: r.fileName || 'proof', contentType: r.fileType || 'application/pdf' }); };
   for (const b of main.querySelectorAll('[data-exok]')) b.onclick = async () => {
@@ -1914,14 +1915,19 @@ function exRow(e, past = false) {
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>${!past && canManage() ? `<button class="link small" data-exrm="${esc(e.id)}">End</button>` : ''}</div></li>`;
 }
 function stepForm(mid, step, name) {
-  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra', nt_checked: 'Checked on Territory Services' };
+  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra', nt_checked: 'Checked on Territory Services', sa_verified: 'Verified in the SA portal', sa_interest: 'Interest registered in the SA portal' };
   const d = modal(`<div class="meta">${esc(name)}</div><h2>${esc(words[step])}</h2>
     <label class="field">Date it was done<input type="date" id="st-on" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}" max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
+    ${step === 'sa_verified' ? '<label class="field">Certificate of Interrogation <span class="meta">(required)</span><input type="file" id="st-file" accept="application/pdf,image/*"><small class="muted">Generate it in the Screening SA organisation portal and upload the PDF. Sighting their outcome email isn’t enough.</small></label>' : ''}
     <label class="field">Note (optional)<input id="st-note" maxlength="300" placeholder="e.g. reference number, or who did it"></label>
     <button class="btn block" id="st-save" style="margin-top:8px">Save</button>`);
   d.querySelector('#st-save').onclick = async (ev) => {
     ev.currentTarget.disabled = true;
-    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body: JSON.stringify({ membershipId: mid, step, doneOn: d.querySelector('#st-on').value, note: d.querySelector('#st-note').value }) });
+    const file = d.querySelector('#st-file')?.files[0];
+    let body;
+    if (step === 'sa_verified') { body = new FormData(); body.set('membershipId', mid); body.set('step', step); body.set('doneOn', d.querySelector('#st-on').value); body.set('note', d.querySelector('#st-note').value); if (file) body.set('file', file); }
+    else body = JSON.stringify({ membershipId: mid, step, doneOn: d.querySelector('#st-on').value, note: d.querySelector('#st-note').value });
+    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body });
       fresh(); closeDrawer(); flash('Saved'); render(); } catch (e) { flash(e.message, 'bad'); ev.currentTarget.disabled = false; }
   };
 }

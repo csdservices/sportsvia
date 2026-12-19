@@ -1263,6 +1263,32 @@ test('ACT WWVP: registration number required, digits only', async () => {
   assert.equal(r.status, 201);
 });
 
+test('SA: SRN, applicant type (tertiary student counts for paid work), and the Certificate of Interrogation step', async () => {
+  const p = await signIn('sa@example.com', 'Sam', 'Adelaide');
+  const e = (x) => ({ qualTypeId: 'wwcc_paid_sa', issueDate: '2026-04-06', ...x });
+  let r = await submit(p, e({ licenceNumber: '123', cardType: 'paid' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /SRN/);
+  r = await submit(p, e({ licenceNumber: 'SRN 1162-5472', cardType: 'volunteer' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /employee check/);
+  r = await submit(p, e({ licenceNumber: 'SRN 1162-5472', cardType: 'student' }));
+  assert.equal(r.status, 201);
+  // Organisation side: verifying needs the certificate uploaded
+  const site = (await (await post('/api/org/gsa/units', owner, { kind: 'site', name: 'Adelaide pool (SA test)', address: { street: '1 Pool Rd', suburb: 'Adelaide', state: 'SA', postcode: '5000' } })).json()).id;
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'Coach (SA test)', requirements: [{ level: 'mandatory', rule: { family: 'wwcc_paid' } }] })).json();
+  await post('/api/org/gsa/invitations', owner, { email: 'sa@example.com', positionIds: [role.id], unitId: site });
+  await post(`/api/memberships/${(await get('/api/me', p)).invitations[0].id}/accept`, p, {});
+  const w = await get('/api/org/gsa/wwcc', owner);
+  const person = w.people.find((x) => x.name === 'Sam Adelaide');
+  assert.ok(person.due.some((d) => d.step === 'sa_verified') && person.due.some((d) => d.step === 'sa_interest'));
+  assert.equal((await post('/api/org/gsa/wwcc/steps', owner, { membershipId: person.membershipId, step: 'sa_verified' })).status, 400);
+  const fd = new FormData(); fd.append('membershipId', person.membershipId); fd.append('step', 'sa_verified');
+  fd.append('file', new File([new Uint8Array([37, 80, 68, 70])], 'certificate.pdf', { type: 'application/pdf' }));
+  assert.equal((await call('/api/org/gsa/wwcc/steps', { cookie: owner, method: 'POST', form: fd })).status, 200);
+  const w2 = await get('/api/org/gsa/wwcc', owner);
+  assert.ok(w2.people.find((x) => x.name === 'Sam Adelaide').done.some((d) => d.step === 'sa_verified' && d.hasFile));
+  assert.equal((await call(`/api/org/gsa/wwcc/steps/${person.membershipId}/sa_verified/file`, { cookie: owner })).status, 200);
+});
+
 test('WA WWC Card: notice number, digits only', async () => {
   const p = await signIn('wa@example.com', 'Wil', 'Perth');
   let r = await submit(p, { qualTypeId: 'wwcc_paid_wa', licenceNumber: 'WA-1', expiryDate: '2028-12-11' });

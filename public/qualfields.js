@@ -12,6 +12,8 @@ export const MODES = ['required', 'optional', 'hidden'];
 
 // What each qualification asked for before fields could be set (still the starting point)
 export function defaultFields({ wwccState = null, expiryType = 'none', approvedProviders = null } = {}) {
+  // SA: the outcome email gives the date it was issued; the check lasts 5 years from then
+  if (wwccState === 'SA') return { number: 'required', cardType: 'required', issueDate: 'required', expiryDate: 'optional', provider: 'hidden' };
   if (wwccState) return { number: 'required', cardType: ['QLD', 'NSW'].includes(wwccState) ? 'required' : 'hidden', issueDate: 'hidden', expiryDate: 'required', provider: 'hidden' };
   return {
     number: 'optional', cardType: 'hidden', issueDate: 'required',
@@ -34,7 +36,9 @@ export function fieldsProblem(fields, expiryType) {
 // How each state's Working with Children Check is described. QLD issues a Blue Card marked P or V;
 // NSW issues no card at all: it's a digital check (Service NSW app), cleared for "paid and unpaid work"
 // (number ends in E) or "unpaid work only" (ends in V). Stored the same way: card_type 'paid' / 'volunteer'.
-export const PAID_WWCC = ['wwcc_paid', 'wwcc_paid_nsw'];
+export const PAID_WWCC = ['wwcc_paid', 'wwcc_paid_nsw', 'wwcc_paid_sa'];
+// The state a WWCC qualification id belongs to (wwcc_paid = QLD)
+export const wwccStateOf = (id) => (String(id || '').match(/_(nsw|vic|wa|sa|tas|act|nt)$/)?.[1] || (/^wwcc_/.test(id || '') ? 'qld' : '')).toUpperCase() || null;
 export function wwccWords(state) {
   if (state === 'NSW') return {
     thing: 'check', number: 'Check number', placeholder: 'e.g. WWC0123456E', type: 'Type of clearance',
@@ -47,6 +51,15 @@ export function wwccWords(state) {
     verifyUrl: 'https://wwccemployer.ocg.nsw.gov.au/Login', verifyLabel: 'Verify on the OCG employer site',
     verifyText: 'NSW employers must verify every check before the person starts.',
     pendingNote: 'Application (APP) number – check not yet cleared.',
+  };
+  if (state === 'SA') return {
+    thing: 'outcome email', number: 'Screening Reference Number (SRN)', placeholder: 'e.g. 1162-5472', type: 'Applicant type',
+    paid: 'Employee', volunteer: 'Volunteer', student: 'Tertiary student', optPaid: 'Employee (paid work)', optVol: 'Volunteer', optStudent: 'Tertiary student (also valid for paid work until it expires)',
+    choose: 'Please choose your applicant type: employee, volunteer or tertiary student',
+    refuse: 'A volunteer check can’t be accepted for paid work in SA. Upgrade it to an employee check in your Screening SA account.',
+    readFlag: 'This looks like a volunteer check. A paid role needs an employee (or tertiary student) check.',
+    pending: '', verifyUrl: 'https://organisation.workerscreening.sa.gov.au', verifyLabel: 'Open the Screening SA organisation portal',
+    verifyText: 'SA organisations must verify every check in the organisation portal before the person starts: sighting the outcome email isn’t enough. Upload the Certificate of Interrogation on the Working with Children page, and register an interest.',
   };
   if (state === 'WA') return {
     thing: 'WWC Card', number: 'Notice number', placeholder: 'e.g. 123456', type: 'Card type',
@@ -86,6 +99,8 @@ export function nswClearanceFromNumber(n) {
 // ACT WWVP registration numbers are digits only (8 on current cards)
 // WA WWC Card and NT Ochre Card notice numbers are digits (e.g. 123 456, 133429)
 export const ntNoticeOk = (n) => /^\d{4,8}$/.test(String(n || '').replace(/\s/g, ''));
+// SA Screening Reference Number: 8 digits, often written SRN 1162-5472
+export const saSrn = (n) => { const d = String(n || '').toUpperCase().replace(/^\s*SRN\s*/, '').replace(/[\s-]/g, ''); return /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4)}` : null; };
 export const actRegistrationOk = (n) => /^\d{6,10}$/.test(String(n || '').replace(/\s/g, ''));
 
 // ACT WWVP registration types (printed at the top of the card, e.g. "General registration")

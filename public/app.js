@@ -3,7 +3,7 @@
 import { qrSVG } from './qr.js';
 import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
-import { wwccWords, nswClearanceFromNumber, PAID_WWCC, ACT_REG_TYPES, actRegWord } from './qualfields.js';
+import { wwccWords, nswClearanceFromNumber, PAID_WWCC, ACT_REG_TYPES, actRegWord, wwccStateOf } from './qualfields.js';
 import { offeredExemptions, ageOn } from './wwccexempt.js';
 import { openDocCamera } from './doccam.js';
 import { mountForm, answersHtml } from './forms.js';
@@ -1977,7 +1977,7 @@ async function viewRecord(id) {
     </ul></section>`}
     <section class="glass card"><h2>Details</h2><ul class="list">
       ${[['Qualification', r.name + (r.unitCode ? ` (${r.unitCode})` : '')], ['Card / certificate number', r.licenceNumber], ['Provider', r.provider],
-        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], [wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD').type, r.cardType ? wwccWords(/_nsw$/.test(r.qualTypeId) ? 'NSW' : 'QLD')[r.cardType] : ''], ['Registration type', actRegWord(r.registrationType) || ''], ['Conditions or restrictions', r.registrationConditions || ''], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
+        [r.source === 'organisation' ? 'Completed' : 'Issued / completed', fmt(r.issueDate)], ['Most recent update', fmt(r.lastUpdateDate)], [wwccWords(wwccStateOf(r.qualTypeId)).type, r.cardType ? wwccWords(wwccStateOf(r.qualTypeId))[r.cardType] || '' : ''], ['Registration type', actRegWord(r.registrationType) || ''], ['Conditions or restrictions', r.registrationConditions || ''], ['Expiry printed', fmt(r.expiryDate)], ['Membership expires', fmt(r.membershipExpiry)]]
         .filter(([, v]) => v).map(([k, v]) => `<li class="row"><div class="grow"><div class="meta">${esc(k)}</div><div class="title">${esc(v)}</div></div></li>`).join('')}
     </ul></section>
     ${r.source === 'organisation' ? '' : `<section class="glass card"><h2>Evidence</h2>
@@ -2055,6 +2055,7 @@ async function viewAdd(typeId, replacesId = null) {
     <div class="glass card"><div class="title" style="font-size:17px;font-weight:800">${esc(t.name)}</div>
       <div class="small muted" style="margin-top:4px">${esc([t.unitCode, expiryText].filter(Boolean).join(' · '))}</div>
       ${old ? `<div class="notice upd"><strong>Updating your certificate.</strong> Your current one${old.expires ? ` (expires ${esc(fmt(old.expires))})` : ''} keeps counting until SportsVIA checks this new one. Then this becomes current, and the old one is kept in its history.</div>` : ''}
+      ${t.wwccState === 'SA' ? '<p class="small muted" style="margin:8px 0 0">South Australia doesn’t issue a card. Attach your outcome email from the DHS Screening Unit and enter your Screening Reference Number (SRN) from it. Your organisation verifies it in the Screening SA organisation portal before you start.</p>' : ''}
       ${t.wwccState === 'WA' ? '<p class="small muted" style="margin:8px 0 0">WA Working with Children Card. Enter the notice number printed on your card. Your receipt from lodging your application lets you start in most cases while it’s assessed.</p>' : ''}
       ${t.wwccState === 'NT' ? '<p class="small muted" style="margin:8px 0 0">NT Working with Children Clearance (Ochre Card) from SAFE NT. Enter the notice number printed on your card. You can’t start just because you’ve applied: you need your card, unless your organisation gets a short-term exemption from SAFE NT.</p>' : ''}
       ${t.wwccState === 'ACT' ? '<p class="small muted" style="margin:8px 0 0">ACT Working with Vulnerable People (WWVP) registration from Access Canberra. Enter the number under “Registration No.” on your card. Your organisation confirms it with Access Canberra before you start.</p>' : ''}
@@ -2072,7 +2073,7 @@ async function viewAdd(typeId, replacesId = null) {
       <div id="readbox"></div><input type="hidden" name="readId">
       <div class="step"><span class="sn">2</span><div><div class="st-t">Check the details</div><div class="st-s">${'Photos are read automatically to fill these in where possible.'}</div></div></div>
       ${ask('number') ? `<label class="field">${wwcc ? ww.number : 'Certificate number'} ${tag('number')}<input name="licenceNumber" maxlength="40" autocomplete="off" ${t.wwccState === 'NSW' ? 'autocapitalize="characters"' : ''} placeholder="${wwcc ? ww.placeholder : ''}"></label>` : ''}
-      ${ask('cardType') ? `<label class="field">${esc(ww.type)} ${tag('cardType')}<select name="cardType"><option value="">Choose…</option><option value="paid">${esc(ww.optPaid)}</option><option value="volunteer">${esc(ww.optVol)}</option></select></label>
+      ${ask('cardType') ? `<label class="field">${esc(ww.type)} ${tag('cardType')}<select name="cardType"><option value="">Choose…</option><option value="paid">${esc(ww.optPaid)}</option><option value="volunteer">${esc(ww.optVol)}</option>${ww.optStudent ? `<option value="student">${esc(ww.optStudent)}</option>` : ''}</select></label>
         <div class="notice warn" id="vcard" hidden>${t.wwccState === 'NSW' ? '<strong>A check for unpaid work only can’t be accepted for paid work.</strong> Upgrade it to paid and unpaid work with Service NSW. <a href="#/add?type=wwcc_volunteer_nsw">Add it as a volunteer check instead</a>.' : '<strong>A Volunteer (V) card can’t be accepted for paid work.</strong> You need a Paid (P) Blue Card for this. <a href="#/add?type=wwcc_volunteer">Add it as a Volunteer Blue Card instead</a>.'}</div>` : ''}
       ${t.wwccState === 'ACT' ? `<label class="field">Registration type <span class="req">required</span><select name="registrationType"><option value="">Choose…</option>${ACT_REG_TYPES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><small class="muted">Printed at the top of your card, under Working with Vulnerable People.</small></label>
         <label class="field" id="regcond" hidden><span id="regcondl">Conditions or restrictions</span> <span class="req">required</span><textarea name="registrationConditions" maxlength="500" rows="3" placeholder="As shown on your card or Access Canberra letter"></textarea></label>` : ''}

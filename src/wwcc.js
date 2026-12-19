@@ -4,6 +4,7 @@
 //  TAS: add the organisation to the person's RWVP within 10 working days of starting; remove it within 10 working days of leaving
 //  NT: check the Ochre Card is valid (Territory Services validity checker) before they start; starting on an
 //      application alone isn't allowed: the organisation applies to SAFE NT for a short-term exemption
+//  SA: verify in the organisation portal (Certificate of Interrogation, uploaded here) before they start; register an interest
 //  NSW: verify the check with the Office of the Children's Guardian before they start
 //  ACT: confirm the registration is current with Access Canberra (wwvp@act.gov.au) before they start, and that its
 //       type and conditions allow the role; email Access Canberra the staff list (name, date of birth, registration number, expiry)
@@ -19,6 +20,8 @@ export const STEPS = {
   tas_added: { state: 'TAS', word: 'Add your organisation to their RWVP', done: 'Added to their RWVP' },
   tas_removed: { state: 'TAS', word: 'Remove your organisation from their RWVP', done: 'Removed from their RWVP' },
   nsw_verified: { state: 'NSW', word: 'Verify their check with the Office of the Children’s Guardian', done: 'Verified with the OCG' },
+  sa_verified: { state: 'SA', word: 'Verify in the Screening SA organisation portal and upload the Certificate of Interrogation', done: 'Verified in the SA portal', needsFile: true },
+  sa_interest: { state: 'SA', word: 'Register an interest in them in the Screening SA organisation portal', done: 'Interest registered in the SA portal' },
   nt_checked: { state: 'NT', word: 'Check their Ochre Card is valid on Territory Services', done: 'Checked on Territory Services' },
   act_verified: { state: 'ACT', word: 'Confirm their WWVP registration with Access Canberra', done: 'Confirmed with Access Canberra' },
 };
@@ -77,12 +80,13 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     const need = (step, dueBy, extra = {}) => {
       const s = stepOf(mid, step);
       if (!s && step !== 'tas_removed' && exemptIn(mid, STEPS[step].state)) return;
-      if (s) done.push({ step, word: STEPS[step].done, on: s.done_on, note: s.note });
+      if (s) done.push({ step, word: STEPS[step].done, on: s.done_on, note: s.note, hasFile: !!s.file_key, fileName: s.file_name });
       else due.push({ step, word: STEPS[step].word, dueBy, overdue: today > dueBy, ...extra });
     };
     if (states.includes('VIC')) { const st = startIn('VIC'); const paid = paidIn('VIC'); need('vic_connect', addDays(st, paid ? 7 : 21), { why: `Within ${paid ? 7 : 21} days of starting (${paid ? 'worker' : 'volunteer'})` }); }
     if (states.includes('TAS')) need('tas_added', addWorkingDays(startIn('TAS'), 10), { why: 'Within 10 working days of starting' });
     if (states.includes('NSW')) need('nsw_verified', startIn('NSW'), { why: 'Before they start' });
+    if (states.includes('SA')) { need('sa_verified', startIn('SA'), { why: 'Before they start: sighting their outcome email isn’t enough' }); need('sa_interest', addDays(startIn('SA'), 7), { why: 'So the Screening Unit tells you if their check changes or expires' }); }
     if (states.includes('NT')) need('nt_checked', startIn('NT'), { why: 'Before they start, unless SAFE NT has given you a short-term exemption for them' });
     if (states.includes('ACT')) need('act_verified', startIn('ACT'), { why: 'Before they start: email wwvp@act.gov.au, and check its type and conditions suit the role' });
     // Left Tasmania (or SportsVIA altogether) recently, after being added to their registration
@@ -135,6 +139,7 @@ export async function orgWwccApi(ctx) {
   if (!/^\/wwcc(\/|$)/.test(p)) return null;
   const db = env.DB, m = request.method, today = todayBrisbane();
   const needManage = () => { if (!canManage) throw new HttpError(403, 'Only admins can change this'); };
+  let match0;
   const memInOrg = async (mid) => {
     const mem = await first(db, 'SELECT * FROM memberships WHERE id = ? AND org_id = ?', mid, orgId);
     if (!mem) throw new HttpError(404, 'Person not found');
@@ -148,9 +153,25 @@ export async function orgWwccApi(ctx) {
   if (p === '/wwcc' && m === 'GET') return json(await wwccOverview(db, { orgId, scope, today }));
 
   // Record (or undo) a state step for a person
+  // A step's file (SA: the Certificate of Interrogation)
+  if ((match0 = p.match(/^\/wwcc\/steps\/([^/]+)\/([a-z_]+)\/file$/)) && m === 'GET') {
+    await memInOrg(match0[1]);
+    const st = await first(db, 'SELECT * FROM wwcc_steps WHERE membership_id = ? AND step = ?', match0[1], match0[2]);
+    const obj = st?.file_key && await env.DOCS.get(st.file_key);
+    if (!obj) throw new HttpError(404, 'No file');
+    return new Response(obj.body, { headers: { 'content-type': st.file_type || 'application/pdf', 'cache-control': 'private, no-store', 'content-disposition': 'inline' } });
+  }
   if (p === '/wwcc/steps' && m === 'POST') {
     needManage();
-    const b = await request.json();
+    const multipart = (request.headers.get('content-type') || '').includes('multipart/form-data');
+    const form = multipart ? await request.formData() : null;
+    const b = form ? Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string')) : await request.json();
+    if (b.clear === 'true') b.clear = true;
+    const f = form?.get('file');
+    const file = f && typeof f !== 'string' && f.size ? f : null;
+    if (STEPS[b.step]?.needsFile && !b.clear && !file) throw new HttpError(400, 'Upload the Certificate of Interrogation from the Screening SA organisation portal');
+    if (file && !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) throw new HttpError(400, 'Upload a PDF or a photo (JPG or PNG)');
+    if (file && file.size > 10 * 1024 * 1024) throw new HttpError(400, 'That file is over 10 MB');
     if (!STEPS[b.step]) throw new HttpError(400, 'Unknown step');
     await memInOrg(b.membershipId);
     if (b.clear) {
@@ -161,8 +182,12 @@ export async function orgWwccApi(ctx) {
     const on = isDate(b.doneOn) ? b.doneOn : today;
     if (on > today) throw new HttpError(400, 'The date can’t be in the future');
     const note = String(b.note || '').trim().slice(0, 300) || null;
-    await run(db, `INSERT INTO wwcc_steps (membership_id, step, done_on, done_by, note) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (membership_id, step) DO UPDATE SET done_on = excluded.done_on, done_by = excluded.done_by, note = excluded.note`, b.membershipId, b.step, on, person.id, note);
+    let key = null;
+    if (file) { key = `wwcc-steps/${orgId}/${b.membershipId}/${b.step}-${newId()}.${{ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[file.type]}`; await env.DOCS.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } }); }
+    await run(db, `INSERT INTO wwcc_steps (membership_id, step, done_on, done_by, note, file_key, file_type, file_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (membership_id, step) DO UPDATE SET done_on = excluded.done_on, done_by = excluded.done_by, note = excluded.note,
+        file_key = COALESCE(excluded.file_key, wwcc_steps.file_key), file_type = COALESCE(excluded.file_type, wwcc_steps.file_type), file_name = COALESCE(excluded.file_name, wwcc_steps.file_name)`,
+      b.membershipId, b.step, on, person.id, note, key, file ? file.type : null, file ? String(file.name || 'certificate').slice(0, 120) : null);
     await audit(db, person.id, 'wwcc_step_done', 'membership', b.membershipId, { orgId, step: b.step, on });
     return json({ ok: true });
   }

@@ -18,6 +18,8 @@ Reply with JSON only, no other text, using exactly these keys:
 - card_type: for a Queensland Blue Card (Working with Children card), the large letter printed on it: P = "paid", V = "volunteer"; null if there is no such letter
 - card_type also for a NSW Working with Children Check (a digital check, no card): "Valid for paid and unpaid work" = "paid"; "unpaid work only" or volunteer = "volunteer". If unclear, the check number's last letter: E = "paid", V = "volunteer"
 - registration_type: only for an ACT Working with Vulnerable People card, from its heading: "General registration" = "general", "Role-based" = "role_based", "Conditional" = "conditional"; otherwise null
+- card_type also for a South Australian Working with Children Check outcome email or certificate: Applicant type "Employee" = "paid", "Volunteer" = "volunteer"; a tertiary or secondary student = null
+- number for a South Australian check: the Screening Reference Number, written like "SRN 1162-5472" (Unique Id)
 - readable: false if the photo is too blurry or isn't a qualification
 Use null for anything you can't see. Never guess.`;
 

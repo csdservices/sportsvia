@@ -1,5 +1,5 @@
 import { openViewer } from '../viewer.js';
-import { FIELDS, defaultFields, fieldsProblem, wwccWords, actRegWord } from '../qualfields.js';
+import { FIELDS, defaultFields, fieldsProblem, wwccWords, actRegWord, wwccStateOf } from '../qualfields.js';
 // SportsVIA admin portal: the verification queue, Blue Card notices, qualification requests,
 // organisations and system settings, for SportsVIA staff.
 const root = document.getElementById('org');
@@ -428,7 +428,7 @@ function openRecord(id) {
 function reviewHtml(r) {
   const a = r.autoRead?.fields || {};
   const name = `${r.given_name} ${r.family_name}`.trim();
-  const wwW = wwccWords(r.wwcc_state || (/_nsw$/.test(r.qual_type_id || '') ? 'NSW' : 'QLD'));
+  const wwW = wwccWords(r.wwcc_state || wwccStateOf(r.qual_type_id));
   const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const cmp = (entered, read) => (!read ? '' : !entered ? 'warn' : norm(entered) === norm(read) || norm(read).includes(norm(entered)) || norm(entered).includes(norm(read)) ? 'ok' : 'bad');
   const rows = [

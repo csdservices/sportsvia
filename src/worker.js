@@ -22,7 +22,7 @@ import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runIn
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
 import { cleanOrgDetails, detailsOut, detailLists } from './orgdetails.js';
-import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem, PAID_WWCC, wwccWords, nswClearanceFromNumber, actRegistrationOk, actRegWord, ntNoticeOk } from '../public/qualfields.js';
+import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem, PAID_WWCC, wwccWords, nswClearanceFromNumber, actRegistrationOk, actRegWord, ntNoticeOk, saSrn, wwccStateOf } from '../public/qualfields.js';
 import { publicContractorApi, orgContractorsApi, runContractorJobs } from './contractors.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
@@ -395,7 +395,7 @@ async function api(request, env, url) {
     }
     const flags = flagsFor(fields, { person, today: todayBrisbane() });
     if (/_nsw$/.test(qualTypeId) && !fields.cardType) fields.cardType = nswClearanceFromNumber(fields.number);
-    if (PAID_WWCC.includes(qualTypeId) && fields.cardType === 'volunteer') flags.push({ code: 'card_type', text: wwccWords(qualTypeId === 'wwcc_paid' ? 'QLD' : 'NSW').readFlag });
+    if (PAID_WWCC.includes(qualTypeId) && fields.cardType === 'volunteer') flags.push({ code: 'card_type', text: wwccWords(wwccStateOf(qualTypeId)).readFlag });
     const id = newId();
     await run(db, 'INSERT INTO ai_reads (id, person_id, qual_type_id, result) VALUES (?, ?, ?, ?)', id, person.id, qualTypeId, JSON.stringify({ fields, flags, model: got.model }));
     return json({ available: true, readId: id, fields, flags });
@@ -1061,11 +1061,12 @@ async function createRecord(request, env, person) {
   // NSW: digital check only. Numbers start WWC (cleared) or APP (applied); a cleared number ends in E (paid and unpaid) or V (unpaid only)
   const nswFromNumber = type.wwcc_state === 'NSW' ? nswClearanceFromNumber(licence) : null;
   if (type.wwcc_state === 'NSW' && licence && !/^(WWC|APP)\d{5,}[EV]?$/i.test(licence.replace(/\s/g, ''))) throw new HttpError(400, 'NSW check numbers start with WWC (or APP while your application is being processed), like WWC0123456E');
+  if (type.wwcc_state === 'SA' && licence && !saSrn(licence)) throw new HttpError(400, 'An SA Screening Reference Number (SRN) has 8 digits, like SRN 1162-5472. It’s on your outcome email.');
   if (type.wwcc_state === 'WA' && licence && !ntNoticeOk(licence)) throw new HttpError(400, 'A WA WWC Card notice number is the number after “Notice number” on your card: digits only, like 123456');
   if (type.wwcc_state === 'NT' && licence && !ntNoticeOk(licence)) throw new HttpError(400, 'An NT Ochre Card notice number is the number printed after “Notice number” on your card: digits only, like 133429');
   if (type.wwcc_state === 'ACT' && licence && !actRegistrationOk(licence)) throw new HttpError(400, 'An ACT WWVP registration number is the number on your card under “Registration No.”: digits only, like 75776552');
   // QLD Blue Cards say P (paid) or V (volunteer); NSW checks are cleared for paid and unpaid work, or unpaid only. Unpaid-only can't count for paid work.
-  let cardType = F.cardType !== 'hidden' && ['paid', 'volunteer'].includes(get('cardType')) ? get('cardType') : null;
+  let cardType = F.cardType !== 'hidden' && (['paid', 'volunteer'].includes(get('cardType')) || (type.wwcc_state === 'SA' && get('cardType') === 'student')) ? get('cardType') : null;
   if (!cardType && nswFromNumber && F.cardType !== 'hidden') cardType = nswFromNumber;
   if (F.cardType === 'required' && !cardType && !(type.wwcc_state === 'NSW' && /^APP/i.test(licence || ''))) throw new HttpError(400, ww.choose);
   if (nswFromNumber && cardType && nswFromNumber !== cardType) throw new HttpError(400, `Your check number ends in ${nswFromNumber === 'paid' ? 'E, which means paid and unpaid work' : 'V, which means unpaid work only'}. Please choose that type of clearance, or check the number.`);
@@ -1094,7 +1095,7 @@ async function createRecord(request, env, person) {
     }
   }
   // Licence and card numbers are stored encrypted (the same number always encrypts the same way, so this check still works)
-  const encLicence = licence ? await encField(env, licence.slice(0, 40)) : null;
+  const encLicence = licence ? await encField(env, (type.wwcc_state === 'SA' ? `SRN ${saSrn(licence)}` : licence).slice(0, 40)) : null;
   // The same certificate added twice (a double tap, or added again by mistake)
   const twin = await first(db, `SELECT id FROM qualification_records WHERE person_id = ? AND qual_type_id = ? AND status NOT IN ('rejected','withdrawn')
     AND issue_date IS ? AND expiry_date IS ? AND licence_number IS ?`, person.id, type.id, fields.issue_date ?? null, fields.expiry_date ?? null, encLicence);
