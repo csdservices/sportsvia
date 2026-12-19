@@ -733,7 +733,7 @@ async function drawSystem() {
   main().innerHTML += `<div class="page-head"><h1>System</h1></div>
     <div class="cols">
       <section class="glass panel"><h2>Demo organisation</h2>
-        <p class="small muted">Sunny Days Swim School: 15 made-up people in every situation. Never emailed; they can’t sign in.</p>
+        <p class="small muted">Sunny Days Swim School: 22 made-up people in every situation, across Queensland and South Australia, plus a form and a checklist. Never emailed; they can’t sign in.</p>
         <div class="row-btns" style="justify-content:flex-start"><button class="btn ghost" id="demoreset">Reset demo</button><a class="btn" href="/org/?org=demo#/overview">Open demo</a></div></section>
       <section class="glass panel"><h2>Pilot testers</h2>
         <p class="small muted">While sign-in links are shown on screen, only these email addresses can sign in.</p>
@@ -782,7 +782,7 @@ async function drawSystem() {
   pa.onsubmit = async (ev) => { ev.preventDefault(); try { await api('/admin/pilot', { method: 'POST', body: JSON.stringify({ email: pa.email.value }) }); pa.reset(); flash('Added to the pilot'); drawPilot(); } catch (e) { flash(e.message, 'bad'); } };
   document.getElementById('demoreset').onclick = async (e) => {
     const b = e.currentTarget;
-    if (!(await confirmBox('Reset the demo?', 'This wipes Sunny Days Swim School and rebuilds it with the same 15 made-up people. You become its owner. Real organisations aren’t touched.', 'Reset demo'))) return;
+    if (!(await confirmBox('Reset the demo?', 'This wipes Sunny Days Swim School and rebuilds it with the same 22 made-up people. You become its owner. Real organisations aren’t touched.', 'Reset demo'))) return;
     b.disabled = true; b.textContent = 'Resetting…';
     try { const r = await api('/admin/demo/reset', { method: 'POST', body: '{}' }); flash(`Demo reset: ${r.people} people, ${r.invited} invited`); } catch (x) { flash(x.message, 'bad'); }
     b.disabled = false; b.textContent = 'Reset demo';
