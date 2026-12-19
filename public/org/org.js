@@ -1840,7 +1840,7 @@ function showIdResult(path) {
 // ------------------------------------------------------------ QLD Blue Cards
 // ------------------------------------------------------------ Working with Children (every state)
 const STEP_LINKS = { vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_added: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'],
-  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'] };
+  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'], nt_checked: ['Check validity', 'https://service.nt.gov.au/services/work-employment/working-with-children-clearance/check-validity'] };
 function drawWwcc(w) {
   const main = document.querySelector('main');
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
@@ -1892,7 +1892,7 @@ function exRow(e, past = false) {
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>${!past && canManage() ? `<button class="link small" data-exrm="${esc(e.id)}">End</button>` : ''}</div></li>`;
 }
 function stepForm(mid, step, name) {
-  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra' };
+  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra', nt_checked: 'Checked on Territory Services' };
   const d = modal(`<div class="meta">${esc(name)}</div><h2>${esc(words[step])}</h2>
     <label class="field">Date it was done<input type="date" id="st-on" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}" max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
     <label class="field">Note (optional)<input id="st-note" maxlength="300" placeholder="e.g. reference number, or who did it"></label>
@@ -2695,7 +2695,7 @@ function approvalCard(a) {
       <div class="stack">${pill(sv[0], sv[1])}${expired ? pill('bad', 'Expired') : ''}${a.decision ? pill(a.decision.decision === 'approved' ? 'ok' : 'bad', `You ${a.decision.decision === 'approved' ? 'approved' : 'did not approve'} · ${dmy(a.decision.at)}`) : ''}</div></div>
     <div class="abody">
       <dl class="afields">${fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-      ${ww?.verifyUrl ? `<p class="small" style="margin:4px 0 10px">NSW employers must verify every check before the person starts. <a class="btn ghost sm" href="${ww.verifyUrl}" target="_blank" rel="noopener">Verify on the OCG employer site</a></p>` : ''}
+      ${ww?.verifyUrl ? `<p class="small" style="margin:4px 0 10px">${esc(ww.verifyText)} <a class="btn ghost sm" href="${ww.verifyUrl}" target="_blank" rel="noopener">${esc(ww.verifyLabel)}</a></p>` : ''}
       ${a.registrationType && a.registrationType !== 'general' ? `<div class="notice warn" style="margin:4px 0 10px"><strong>${esc(actRegWord(a.registrationType))} registration.</strong> ${a.registrationType === 'role_based' ? 'It only covers the activities and employer stated on it.' : 'It has conditions.'} Check they allow this role before approving.</div>` : ''}
       ${ww?.verifyEmail ? (() => { const body = [`Please confirm this Working with Vulnerable People registration is current.`, '', `Name: ${a.person.name}`, `Date of birth: ${a.person.dateOfBirth ? dmy(a.person.dateOfBirth) : ''}`, `Registration number: ${a.licenceNumber || ''}`, `Expiry: ${a.expiryDate ? dmy(a.expiryDate) : ''}`, ...(a.registrationType ? [`Registration type: ${actRegWord(a.registrationType)}${a.registrationConditions ? ` (${a.registrationConditions})` : ''}`] : []), '', `Organisation: ${currentOrg().name}`].join('\n');
         return `<p class="small" style="margin:4px 0 10px">ACT organisations must confirm the registration is current, and that its type and any conditions allow this role, before the person starts. <a class="btn ghost sm" href="mailto:${ww.verifyEmail}?subject=${encodeURIComponent(`WWVP registration check: ${a.person.name}`)}&body=${encodeURIComponent(body)}">Email Access Canberra to check it</a></p>`; })() : ''}

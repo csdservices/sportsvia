@@ -1263,6 +1263,14 @@ test('ACT WWVP: registration number required, digits only', async () => {
   assert.equal(r.status, 201);
 });
 
+test('NT Ochre Card: notice number, digits only', async () => {
+  const p = await signIn('nt@example.com', 'Nell', 'Darwin');
+  let r = await submit(p, { qualTypeId: 'wwcc_paid_nt', licenceNumber: 'NT-ABC', expiryDate: '2028-10-18' });
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /notice number/);
+  r = await submit(p, { qualTypeId: 'wwcc_paid_nt', licenceNumber: '133429', expiryDate: '2028-10-18' });
+  assert.equal(r.status, 201);
+});
+
 test('nobody can lock themselves out by changing their own organisation access', async () => {
   const units = await get('/api/org/gsa/units', owner);
   const club = units.units.find((u) => u.kind === 'club') || units.units[0];

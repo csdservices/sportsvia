@@ -44,13 +44,23 @@ export function wwccWords(state) {
     refuse: 'A check cleared for unpaid work only can’t be accepted for paid work. Upgrade it to paid and unpaid work with Service NSW, or add it as a volunteer check instead.',
     readFlag: 'This check looks like it’s for unpaid work only. A paid role needs a check valid for paid and unpaid work.',
     pending: 'I’ve applied and have an application (APP) number, but my check hasn’t cleared yet. I’ve attached the application email.',
-    verifyUrl: 'https://wwccemployer.ocg.nsw.gov.au/Login',
+    verifyUrl: 'https://wwccemployer.ocg.nsw.gov.au/Login', verifyLabel: 'Verify on the OCG employer site',
+    verifyText: 'NSW employers must verify every check before the person starts.',
+    pendingNote: 'Application (APP) number – check not yet cleared.',
+  };
+  if (state === 'NT') return {
+    thing: 'Ochre Card', number: 'Notice number', placeholder: 'e.g. 133429', type: 'Card type',
+    paid: 'Paid', volunteer: 'Volunteer', optPaid: 'Paid', optVol: 'Volunteer', choose: '', refuse: '', readFlag: '',
+    pending: 'I’ve applied, and my organisation has a short-term exemption from SAFE NT so I can start before my card arrives. I’ve attached my SAFE NT receipt.',
+    pendingNote: 'Applied – SAFE NT short-term exemption, card not yet received.',
+    verifyUrl: 'https://service.nt.gov.au/services/work-employment/working-with-children-clearance/check-validity', verifyLabel: 'Check validity on Territory Services',
+    verifyText: 'NT organisations must make sure the clearance is valid before the person starts. The checker needs their name and notice number (or date of birth).',
   };
   if (state === 'ACT') return {
     thing: 'WWVP card', number: 'Registration number', placeholder: 'e.g. 75776552', type: 'Card type',
     paid: 'Paid (P)', volunteer: 'Volunteer (V)', optPaid: 'Paid', optVol: 'Volunteer', choose: '', refuse: '', readFlag: '',
     pending: 'I’ve applied but my registration hasn’t been issued yet, and my organisation has agreed I can start. I’ve attached my application receipt.',
-    verifyEmail: 'wwvp@act.gov.au',
+    verifyEmail: 'wwvp@act.gov.au', pendingNote: 'Applied – registration not yet issued; organisation agreed they can start.',
   };
   return {
     thing: 'card', number: 'Card number', placeholder: state === 'QLD' ? 'e.g. 1234567/1' : '', type: 'Card type',
@@ -68,6 +78,8 @@ export function nswClearanceFromNumber(n) {
 }
 
 // ACT WWVP registration numbers are digits only (8 on current cards)
+// NT Ochre Card notice numbers are digits (e.g. 133429)
+export const ntNoticeOk = (n) => /^\d{4,8}$/.test(String(n || '').replace(/\s/g, ''));
 export const actRegistrationOk = (n) => /^\d{6,10}$/.test(String(n || '').replace(/\s/g, ''));
 
 // ACT WWVP registration types (printed at the top of the card, e.g. "General registration")

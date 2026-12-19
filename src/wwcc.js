@@ -2,6 +2,8 @@
 // See the WWCC national rules register (project doc) for the rules these follow.
 //  VIC: record each person in WWC Connect within 7 days (workers) or 21 days (volunteers) of starting
 //  TAS: add the organisation to the person's RWVP within 10 working days of starting; remove it within 10 working days of leaving
+//  NT: check the Ochre Card is valid (Territory Services validity checker) before they start; starting on an
+//      application alone isn't allowed: the organisation applies to SAFE NT for a short-term exemption
 //  NSW: verify the check with the Office of the Children's Guardian before they start
 //  ACT: confirm the registration is current with Access Canberra (wwvp@act.gov.au) before they start, and that its
 //       type and conditions allow the role; email Access Canberra the staff list (name, date of birth, registration number, expiry)
@@ -14,12 +16,14 @@ export const STEPS = {
   tas_added: { state: 'TAS', word: 'Add your organisation to their RWVP', done: 'Added to their RWVP' },
   tas_removed: { state: 'TAS', word: 'Remove your organisation from their RWVP', done: 'Removed from their RWVP' },
   nsw_verified: { state: 'NSW', word: 'Verify their check with the Office of the Children’s Guardian', done: 'Verified with the OCG' },
+  nt_checked: { state: 'NT', word: 'Check their Ochre Card is valid on Territory Services', done: 'Checked on Territory Services' },
   act_verified: { state: 'ACT', word: 'Confirm their WWVP registration with Access Canberra', done: 'Confirmed with Access Canberra' },
 };
 export const REASONS = [
   ['parent_volunteer', 'Parent volunteering in their own child’s activity'],
   ['young', 'Under the age that needs a check'],
   ['short_term', 'Short-term work, within the state’s day limit'],
+  ['nt_short_term', 'NT short-term exemption from SAFE NT while their application is processed'],
   ['interstate_visitor', 'Interstate visitor with a check from their home state'],
   ['close_relative', 'Close relative of the children involved'],
   ['teacher_police', 'Registered teacher or police officer'],
@@ -71,6 +75,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     if (states.includes('VIC')) { const st = startIn('VIC'); const paid = paidIn('VIC'); need('vic_connect', addDays(st, paid ? 7 : 21), { why: `Within ${paid ? 7 : 21} days of starting (${paid ? 'worker' : 'volunteer'})` }); }
     if (states.includes('TAS')) need('tas_added', addWorkingDays(startIn('TAS'), 10), { why: 'Within 10 working days of starting' });
     if (states.includes('NSW')) need('nsw_verified', startIn('NSW'), { why: 'Before they start' });
+    if (states.includes('NT')) need('nt_checked', startIn('NT'), { why: 'Before they start, unless SAFE NT has given you a short-term exemption for them' });
     if (states.includes('ACT')) need('act_verified', startIn('ACT'), { why: 'Before they start: email wwvp@act.gov.au, and check its type and conditions suit the role' });
     // Left Tasmania (or SportsVIA altogether) recently, after being added to their registration
     const tasEnded = list.filter((a) => a.state === 'TAS' && (a.end_date && a.end_date <= today));
