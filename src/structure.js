@@ -13,7 +13,13 @@ export async function loadUnits(db, orgId) {
 }
 
 // Australian states and territories
-export const STATES = ['QLD', 'NSW', 'VIC', 'SA', 'WA', 'TAS', 'ACT', 'NT'];
+export const STATES = ['QLD', 'NSW', 'VIC', 'SA', 'WA', 'TAS', 'ACT', 'NT', 'CX', 'CC', 'JBT', 'NF'];
+// External and other territories use another jurisdiction's Working with Children Check:
+// Christmas Island (CX) and the Cocos (Keeling) Islands (CC) use WA's (WA's Act covers them);
+// Jervis Bay Territory (JBT) uses the ACT's (ACT law applies there; Claude's understanding, to confirm).
+// Norfolk Island (NF) has no scheme: WWCC systems don't apply there (Australian Government FAQ, July 2026).
+export const CHECK_STATE = { CX: 'WA', CC: 'WA', JBT: 'ACT' };
+export const NO_CHECK_STATES = ['NF'];
 export function cleanAddress(a) {
   if (!a || typeof a !== 'object') return null;
   const t = (v, n) => String(v ?? '').trim().slice(0, n) || null;

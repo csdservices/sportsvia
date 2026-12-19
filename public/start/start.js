@@ -175,13 +175,14 @@ async function viewCreate() {
 
 function createDetails(p) {
   const d = draft;
+  const TERRITORY_NAMES = { CX: 'Christmas Island', CC: 'Cocos (Keeling) Islands', JBT: 'Jervis Bay Territory', NF: 'Norfolk Island' };
   const opts = (list, v, ph) => `<option value="">${ph}</option>${list.map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
   show(`${top(`<span class="small muted">${esc(p.email)}</span>`)}${steps(3)}
     <div class="st-hero" style="margin-top:20px"><h1>About ${esc(d.name)}</h1><p class="muted">So we can set up the right checks for your state and know who to contact.</p></div>
     <form class="glass card" id="f">
       <label class="field">Industry<select name="industry" required>${opts(info.industries, d.industry, 'Choose the closest match')}</select></label>
       <div class="two">
-        <label class="field">State or territory<select name="state" required>${opts(info.states, d.state, 'Choose')}</select></label>
+        <label class="field">State or territory<select name="state" required><option value="">Choose</option>${info.states.map((x) => `<option value="${esc(x)}" ${x === d.state ? 'selected' : ''}>${esc(TERRITORY_NAMES[x] || x)}</option>`).join('')}</select></label>
         <label class="field">Staff and volunteers<select name="size" required>${opts(info.teamSizes, d.size, 'How many?')}</select></label></div>
       <label class="field">Contact email<input name="cemail" type="email" required maxlength="160" autocomplete="email" value="${esc(d.cemail ?? p.email ?? '')}"></label>
       <label class="field">Contact number<input name="cphone" type="tel" required autocomplete="tel" inputmode="tel" placeholder="e.g. 0412 345 678" value="${esc(d.cphone ?? d.phone ?? p.phone ?? '')}"></label>

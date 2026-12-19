@@ -41,7 +41,7 @@ export async function loadPositions(db, positionIds) {
 // Active roles inside active memberships
 export async function loadAppointments(db, personId, today = todayBrisbane()) {
   const rows = await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id,
-      COALESCE(u.effective_state, o.address_state) AS state,
+      CASE COALESCE(u.effective_state, o.address_state) WHEN 'CX' THEN 'WA' WHEN 'CC' THEN 'WA' WHEN 'JBT' THEN 'ACT' ELSE COALESCE(u.effective_state, o.address_state) END AS state,
       (SELECT json_group_array(json_object('id', e.id, 'reason', e.reason, 'state', e.state, 'endDate', e.end_date)) FROM wwcc_exemptions e
         WHERE e.membership_id = a.membership_id AND e.removed_at IS NULL AND e.start_date <= ? AND (e.end_date IS NULL OR e.end_date >= ?)) AS exemptions_json
     FROM appointments a JOIN memberships m ON m.id = a.membership_id
@@ -70,7 +70,7 @@ export async function loadPeopleBulk(db, personIds, today = todayBrisbane(), { a
     records.push(...await all(db, `SELECT r.*, (SELECT count(*) FROM documents d WHERE d.record_id = r.id) AS document_count
       FROM qualification_records r WHERE r.person_id IN (${inList(c)}) AND r.status != 'withdrawn' ORDER BY r.created_at DESC`, ...c));
     appts.push(...await all(db, `SELECT a.id, a.person_id, a.org_id, a.position_id, a.unit_id, a.start_date, a.end_date, a.membership_id,
-        COALESCE(u.effective_state, o.address_state) AS state,
+        CASE COALESCE(u.effective_state, o.address_state) WHEN 'CX' THEN 'WA' WHEN 'CC' THEN 'WA' WHEN 'JBT' THEN 'ACT' ELSE COALESCE(u.effective_state, o.address_state) END AS state,
         (SELECT json_group_array(json_object('id', e.id, 'reason', e.reason, 'state', e.state, 'endDate', e.end_date)) FROM wwcc_exemptions e
           WHERE e.membership_id = a.membership_id AND e.removed_at IS NULL AND e.start_date <= ? AND (e.end_date IS NULL OR e.end_date >= ?)) AS exemptions_json
       FROM appointments a JOIN memberships m ON m.id = a.membership_id

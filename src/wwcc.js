@@ -42,7 +42,7 @@ const csvCell = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) || /
 export async function wwccOverview(db, { orgId, scope = null, today = todayBrisbane() }) {
   const since = addDays(today, -60);
   const appts = await all(db, `SELECT a.id, a.membership_id, a.person_id, a.unit_id, a.start_date, a.end_date, m.status AS mstatus,
-      COALESCE(u.effective_state, o.address_state) AS state,
+      CASE COALESCE(u.effective_state, o.address_state) WHEN 'CX' THEN 'WA' WHEN 'CC' THEN 'WA' WHEN 'JBT' THEN 'ACT' ELSE COALESCE(u.effective_state, o.address_state) END AS state,
       (SELECT group_concat(pr.rule, ' ') FROM position_requirements pr WHERE pr.position_id = a.position_id AND pr.level = 'mandatory') AS reqs,
       p.given_name, p.family_name, p.email, p.date_of_birth
     FROM appointments a JOIN memberships m ON m.id = a.membership_id JOIN people p ON p.id = a.person_id

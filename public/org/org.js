@@ -3601,9 +3601,12 @@ function drawOrganisation(tree) {
   drawSecurity();
 }
 // ---- addresses (the state decides which state's checks apply)
-const AU_STATES = [['QLD', 'Queensland'], ['NSW', 'New South Wales'], ['VIC', 'Victoria'], ['SA', 'South Australia'], ['WA', 'Western Australia'], ['TAS', 'Tasmania'], ['ACT', 'Australian Capital Territory'], ['NT', 'Northern Territory']];
+const AU_STATES = [['QLD', 'Queensland'], ['NSW', 'New South Wales'], ['VIC', 'Victoria'], ['SA', 'South Australia'], ['WA', 'Western Australia'], ['TAS', 'Tasmania'], ['ACT', 'Australian Capital Territory'], ['NT', 'Northern Territory'], ['CX', 'Christmas Island (uses WA’s check)'], ['CC', 'Cocos (Keeling) Islands (uses WA’s check)'], ['JBT', 'Jervis Bay Territory (uses the ACT’s check)'], ['NF', 'Norfolk Island (no check scheme)']];
 function stateFromPostcode(pc) {
   const n = Number(pc); if (!/^\d{4}$/.test(pc)) return null;
+  if (n === 6798) return 'CX';
+  if (n === 6799) return 'CC';
+  if (n === 2899) return 'NF';
   if ((n >= 200 && n <= 299) || (n >= 2600 && n <= 2618) || (n >= 2900 && n <= 2920)) return 'ACT';
   if (n >= 800 && n <= 999) return 'NT';
   if (n >= 1000 && n <= 2999) return 'NSW';

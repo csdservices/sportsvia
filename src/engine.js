@@ -172,6 +172,8 @@ function exemptionFor(appt) {
 }
 function evaluateRule(rule, best, catalogue, appt, today) {
   const r = evaluateRuleRaw(rule, best, catalogue, appt, today);
+  // Norfolk Island: no Working with Children Check scheme applies there
+  if (r.blocks && isWwccRule(rule) && appt?.state === 'NF') return { ...r, result: 'exempt', blocks: false, exemption: { reason: 'no_scheme', until: null }, note: 'No Working with Children Check applies on Norfolk Island' };
   if (r.blocks && isWwccRule(rule)) {
     const ex = exemptionFor(appt);
     if (ex) return { ...r, result: 'exempt', blocks: false, exemption: { reason: ex.reason, until: ex.endDate || null } };

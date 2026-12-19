@@ -153,3 +153,13 @@ test('Every GSA position evaluates without errors', () => {
     assert.ok(['not_cleared', 'cleared', 'cleared_due_soon'].includes(r.overall), p.name);
   }
 });
+
+test('Norfolk Island: no Working with Children Check needed; other requirements still apply', () => {
+  const a = { ...appt('LTS Instructor'), state: 'NF' };
+  const r = evaluatePerson({ catalogue, today: TODAY, appointments: [a], records: [] });
+  const reqs = r.roles[0].requirements.filter((q) => q.level === 'mandatory');
+  const wwcc = reqs.filter((q) => String(q.qualTypeId || q.family || '').includes('wwcc') || /working with children|blue card/i.test(q.label || ''));
+  assert.ok(wwcc.length, 'role has a WWCC requirement');
+  assert.ok(wwcc.every((q) => q.result === 'exempt'));
+  assert.ok(reqs.some((q) => q.result === 'missing'), 'CPR etc. still needed');
+});

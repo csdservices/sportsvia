@@ -9,7 +9,7 @@ export const INDUSTRIES = [
 ];
 export const TEAM_SIZES = ['Under 20', '20–100', '100–500', 'Over 500'];
 export const HEARD_FROM = ['A staff member or volunteer', 'Another organisation', 'Search engine', 'Social media', 'Event or conference', 'A sporting body or council', 'Other'];
-export const STATES = ['QLD', 'NSW', 'VIC', 'ACT', 'SA', 'WA', 'TAS', 'NT'];
+export const STATES = ['QLD', 'NSW', 'VIC', 'ACT', 'SA', 'WA', 'TAS', 'NT', 'CX', 'CC', 'JBT', 'NF'];
 export const detailLists = () => ({ industries: INDUSTRIES, teamSizes: TEAM_SIZES, heardFrom: HEARD_FROM, states: STATES });
 
 // Australian phone numbers: landlines and mobiles, with or without +61
