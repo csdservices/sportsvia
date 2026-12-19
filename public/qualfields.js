@@ -14,7 +14,7 @@ export const MODES = ['required', 'optional', 'hidden'];
 export function defaultFields({ wwccState = null, expiryType = 'none', approvedProviders = null } = {}) {
   // SA: the outcome email gives the date it was issued; the check lasts 5 years from then
   if (wwccState === 'SA') return { number: 'required', cardType: 'required', issueDate: 'required', expiryDate: 'optional', provider: 'hidden' };
-  if (wwccState) return { number: 'required', cardType: ['QLD', 'NSW', 'TAS'].includes(wwccState) ? 'required' : 'hidden', issueDate: 'hidden', expiryDate: 'required', provider: 'hidden' };
+  if (wwccState) return { number: 'required', cardType: ['QLD', 'NSW', 'TAS', 'VIC'].includes(wwccState) ? 'required' : 'hidden', issueDate: 'hidden', expiryDate: 'required', provider: 'hidden' };
   return {
     number: 'optional', cardType: 'hidden', issueDate: 'required',
     expiryDate: ['years_from_issue', 'annual_update', 'org_managed_annual'].includes(expiryType) ? 'optional' : 'hidden',
@@ -36,7 +36,7 @@ export function fieldsProblem(fields, expiryType) {
 // How each state's Working with Children Check is described. QLD issues a Blue Card marked P or V;
 // NSW issues no card at all: it's a digital check (Service NSW app), cleared for "paid and unpaid work"
 // (number ends in E) or "unpaid work only" (ends in V). Stored the same way: card_type 'paid' / 'volunteer'.
-export const PAID_WWCC = ['wwcc_paid', 'wwcc_paid_nsw', 'wwcc_paid_sa', 'wwcc_paid_tas'];
+export const PAID_WWCC = ['wwcc_paid', 'wwcc_paid_nsw', 'wwcc_paid_sa', 'wwcc_paid_tas', 'wwcc_paid_vic'];
 // The state a WWCC qualification id belongs to (wwcc_paid = QLD)
 export const wwccStateOf = (id) => (String(id || '').match(/_(nsw|vic|wa|sa|tas|act|nt)$/)?.[1] || (/^wwcc_/.test(id || '') ? 'qld' : '')).toUpperCase() || null;
 export function wwccWords(state) {
@@ -51,6 +51,17 @@ export function wwccWords(state) {
     verifyUrl: 'https://wwccemployer.ocg.nsw.gov.au/Login', verifyLabel: 'Verify on the OCG employer site',
     verifyText: 'NSW employers must verify every check before the person starts.',
     pendingNote: 'Application (APP) number – check not yet cleared.',
+  };
+  if (state === 'VIC') return {
+    thing: 'WWC card', number: 'Card no.', placeholder: 'e.g. 234567A-01', type: 'Type (on the card)',
+    paid: 'Employee (E)', volunteer: 'Volunteer (V)', optPaid: 'EMPLOYEE (paid and volunteer work)', optVol: 'VOLUNTEER (volunteer work only)',
+    choose: 'Please choose the type printed on your card: Employee or Volunteer',
+    refuse: 'A Volunteer card can’t be accepted for paid work. Change to an Employee Check with Service Victoria.',
+    readFlag: 'This looks like a Volunteer card. A paid role needs an Employee card.',
+    pending: 'I’ve lodged my application and it’s being assessed. I’ve attached my application receipt.',
+    pendingNote: 'Applied – Victorian application lodged and being assessed.',
+    verifyUrl: 'https://service.vic.gov.au/services/working-with-children-check-status-checker/home', verifyLabel: 'Open the status checker',
+    verifyText: 'Victorian organisations must check the status before the person starts (seeing the card isn’t enough), and confirm they’ve added your organisation in Service Victoria. Enter the first 8 characters of the card or application number and their surname.',
   };
   if (state === 'TAS') return {
     thing: 'RWVP card', number: 'Registration No.', placeholder: 'e.g. 060623279', type: 'Registration class (along the bottom of the card)',
@@ -114,6 +125,8 @@ export const ntNoticeOk = (n) => /^\d{4,8}$/.test(String(n || '').replace(/\s/g,
 export const saSrn = (n) => { const d = String(n || '').toUpperCase().replace(/^\s*SRN\s*/, '').replace(/[\s-]/g, ''); return /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4)}` : null; };
 // Tasmanian RWVP registration numbers are digits (e.g. 060623279; keep the leading zero)
 export const tasRegOk = (n) => /^\d{6,10}$/.test(String(n || '').replace(/\s/g, ''));
+// Victorian card numbers: digits, a letter, then a two-digit issue number (e.g. 234567A-01)
+export const vicCardOk = (n) => /^\d{6,8}[A-Z](-?\d{2})?$/i.test(String(n || '').replace(/\s/g, ''));
 export const actRegistrationOk = (n) => /^\d{6,10}$/.test(String(n || '').replace(/\s/g, ''));
 
 // ACT WWVP registration types (printed at the top of the card, e.g. "General registration")

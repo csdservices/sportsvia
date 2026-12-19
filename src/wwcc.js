@@ -16,6 +16,7 @@ import { loadUnits, subtree } from './structure.js';
 import { EXEMPTIONS, exemptionByKey, ageOn, offeredExemptions } from '../public/wwccexempt.js';
 
 export const STEPS = {
+  vic_checked: { state: 'VIC', word: 'Check their status on the status checker, and that they’ve added your organisation in Service Victoria', done: 'Status checked' },
   vic_connect: { state: 'VIC', word: 'Record in WWC Connect', done: 'Recorded in WWC Connect' },
   tas_checked: { state: 'TAS', word: 'Check their registration with the RWVP checking tool or Employer Portal', done: 'Checked with RWVP' },
   tas_added: { state: 'TAS', word: 'Add your organisation to their RWVP', done: 'Added to their RWVP' },
@@ -84,6 +85,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
       if (s) done.push({ step, word: STEPS[step].done, on: s.done_on, note: s.note, hasFile: !!s.file_key, fileName: s.file_name });
       else due.push({ step, word: STEPS[step].word, dueBy, overdue: today > dueBy, ...extra });
     };
+    if (states.includes('VIC')) need('vic_checked', startIn('VIC'), { why: 'Before they start: seeing the card isn’t enough' });
     if (states.includes('VIC')) { const st = startIn('VIC'); const paid = paidIn('VIC'); need('vic_connect', addDays(st, paid ? 7 : 21), { why: `Within ${paid ? 7 : 21} days of starting (${paid ? 'worker' : 'volunteer'})` }); }
     if (states.includes('TAS')) { need('tas_checked', startIn('TAS'), { why: 'Before they start: the card itself isn’t proof' }); need('tas_added', addWorkingDays(startIn('TAS'), 10), { why: 'Within 10 working days of starting' }); }
     if (states.includes('NSW')) need('nsw_verified', startIn('NSW'), { why: 'Before they start' });

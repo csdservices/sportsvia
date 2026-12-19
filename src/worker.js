@@ -22,7 +22,7 @@ import { checksFor, personChecksApi, orgInspectionsApi, runInspectionJobs, runIn
 import { documentsFor, personDocumentsApi, orgDocumentsApi, runDocumentReviews } from './library.js';
 import { formsSummary, personFormsApi, publicFormsApi, orgFormsApi } from './forms.js';
 import { cleanOrgDetails, detailsOut, detailLists } from './orgdetails.js';
-import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem, PAID_WWCC, wwccWords, nswClearanceFromNumber, actRegistrationOk, actRegWord, ntNoticeOk, saSrn, wwccStateOf, tasRegOk } from '../public/qualfields.js';
+import { FIELDS, MODES, defaultFields, effectiveFields, fieldsProblem, PAID_WWCC, wwccWords, nswClearanceFromNumber, actRegistrationOk, actRegWord, ntNoticeOk, saSrn, wwccStateOf, tasRegOk, vicCardOk } from '../public/qualfields.js';
 import { publicContractorApi, orgContractorsApi, runContractorJobs } from './contractors.js';
 import { startApi, runAccountJobs, plansInfo, trialHeadcount, billableMembers } from './accounts.js';
 import { accountState, publicAccount, TRIAL_MEMBER_CAP, featuresOf, featurePlan, featureNeeds, FEATURES, planById } from './plans.js';
@@ -1061,6 +1061,8 @@ async function createRecord(request, env, person) {
   // NSW: digital check only. Numbers start WWC (cleared) or APP (applied); a cleared number ends in E (paid and unpaid) or V (unpaid only)
   const nswFromNumber = type.wwcc_state === 'NSW' ? nswClearanceFromNumber(licence) : null;
   if (type.wwcc_state === 'NSW' && licence && !/^(WWC|APP)\d{5,}[EV]?$/i.test(licence.replace(/\s/g, ''))) throw new HttpError(400, 'NSW check numbers start with WWC (or APP while your application is being processed), like WWC0123456E');
+  // VIC: a card number like 234567A-01; while applying, an application number is accepted
+  if (type.wwcc_state === 'VIC' && licence && !vicCardOk(licence) && !/^Applied/.test(note || '')) throw new HttpError(400, 'A Victorian card number looks like 234567A-01 (top right of your card). Still waiting for your card? Tick that you’ve applied and use your application number.');
   if (type.wwcc_state === 'TAS' && licence && !tasRegOk(licence)) throw new HttpError(400, 'A Tasmanian RWVP registration number is the number after “Registration No.” on your card: digits only, like 060623279');
   if (type.wwcc_state === 'SA' && licence && !saSrn(licence)) throw new HttpError(400, 'An SA Screening Reference Number (SRN) has 8 digits, like SRN 1162-5472. It’s on your outcome email.');
   if (type.wwcc_state === 'WA' && licence && !ntNoticeOk(licence)) throw new HttpError(400, 'A WA WWC Card notice number is the number after “Notice number” on your card: digits only, like 123456');

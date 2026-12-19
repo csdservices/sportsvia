@@ -1302,6 +1302,19 @@ test('TAS RWVP: registration number keeps its leading zero, class required, Volu
   assert.equal(r.status, 201);
 });
 
+test('VIC: card no. like 234567A-01, type required, Volunteer refused for paid work, application number while applying', async () => {
+  const p = await signIn('vic@example.com', 'Vi', 'Melbourne');
+  const e = (x) => ({ qualTypeId: 'wwcc_paid_vic', expiryDate: '2030-06-01', ...x });
+  let r = await submit(p, e({ licenceNumber: 'ABC', cardType: 'paid' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /234567A-01/);
+  r = await submit(p, e({ licenceNumber: '234567A-01', cardType: 'volunteer' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /Volunteer card/);
+  r = await submit(p, e({ licenceNumber: '234567A-01', cardType: 'paid' }));
+  assert.equal(r.status, 201);
+  r = await submit(p, e({ licenceNumber: 'APP-998877', cardType: 'paid', note: 'Applied – Victorian application lodged and being assessed.' }));
+  assert.equal(r.status, 201);
+});
+
 test('WA WWC Card: notice number, digits only', async () => {
   const p = await signIn('wa@example.com', 'Wil', 'Perth');
   let r = await submit(p, { qualTypeId: 'wwcc_paid_wa', licenceNumber: 'WA-1', expiryDate: '2028-12-11' });
@@ -1727,13 +1740,15 @@ test('state WWCC steps, the exemptions register and the ACT staff list', async (
   // Victoria: record in WWC Connect within 7 days of a worker starting
   let w = await get(`/api/org/${O}/wwcc`, ow);
   const row = w.people.find((x) => x.email === 'vic.coach@example.com');
-  assert.equal(row.due[0].step, 'vic_connect');
-  assert.match(row.due[0].why, /7 days/);
-  assert.equal(w.dueCount, 1);
+  // Victoria: check status before they start, then record in WWC Connect within 7 days of a worker starting
+  assert.deepEqual(row.due.map((d) => d.step).sort(), ['vic_checked', 'vic_connect']);
+  assert.match(row.due.find((d) => d.step === 'vic_connect').why, /7 days/);
+  assert.equal(w.dueCount, 2);
+  assert.equal((await post(`/api/org/${O}/wwcc/steps`, ow, { membershipId: row.membershipId, step: 'vic_checked' })).status, 200);
   assert.equal((await post(`/api/org/${O}/wwcc/steps`, ow, { membershipId: row.membershipId, step: 'vic_connect' })).status, 200);
   w = await get(`/api/org/${O}/wwcc`, ow);
   assert.equal(w.dueCount, 0);
-  assert.equal(w.people[0].done[0].word, 'Recorded in WWC Connect');
+  assert.ok(w.people[0].done.some((d) => d.word === 'Recorded in WWC Connect'));
   // An exemption makes the check requirement "Exempt" (not held), and is kept as history when removed
   assert.equal((await post(`/api/org/${O}/wwcc/exemptions`, ow, { membershipId: row.membershipId, reason: 'other' })).status, 400, 'other needs a note');
   const ex = await (await post(`/api/org/${O}/wwcc/exemptions`, ow, { membershipId: row.membershipId, reason: 'parent_volunteer', state: 'VIC' })).json();

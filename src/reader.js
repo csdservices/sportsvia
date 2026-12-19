@@ -21,6 +21,7 @@ Reply with JSON only, no other text, using exactly these keys:
 - card_type also for a South Australian Working with Children Check outcome email or certificate: Applicant type "Employee" = "paid", "Volunteer" = "volunteer"; a tertiary or secondary student = null
 - number for a South Australian check: the Screening Reference Number, written like "SRN 1162-5472" (Unique Id)
 - card_type also for a Tasmanian Working with Vulnerable People card: the class along the bottom: "EMPLOYEE/VOLUNTEER" = "paid", "VOLUNTEERING" = "volunteer"
+- card_type also for a Victorian Working with Children Check card: TYPE "EMPLOYEE" = "paid", "VOLUNTEER" = "volunteer"
 - readable: false if the photo is too blurry or isn't a qualification
 Use null for anything you can't see. Never guess.`;
 
