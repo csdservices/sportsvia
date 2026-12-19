@@ -1840,8 +1840,8 @@ function showIdResult(path) {
 
 // ------------------------------------------------------------ QLD Blue Cards
 // ------------------------------------------------------------ Working with Children (every state)
-const STEP_LINKS = { vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_added: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'],
-  tas_removed: ['Open RWVP', 'https://www.justice.tas.gov.au/rwvp'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'], nt_checked: ['Check validity', 'https://service.nt.gov.au/services/work-employment/working-with-children-clearance/check-validity'], sa_verified: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'], sa_interest: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'] };
+const STEP_LINKS = { vic_connect: ['Open WWC Connect', 'https://service.vic.gov.au/'], tas_checked: ['RWVP checking tool', 'https://www.justice.tas.gov.au/rwvp/check-a-registration'], tas_added: ['Open the Employer Portal', 'https://www.justice.tas.gov.au/rwvp/my-rwvp/employer-portal'],
+  tas_removed: ['Open the Employer Portal', 'https://www.justice.tas.gov.au/rwvp/my-rwvp/employer-portal'], nsw_verified: ['Verify on the OCG employer site', 'https://wwccemployer.ocg.nsw.gov.au/Login'], act_verified: ['Email Access Canberra', 'mailto:wwvp@act.gov.au?subject=WWVP%20registration%20check'], nt_checked: ['Check validity', 'https://service.nt.gov.au/services/work-employment/working-with-children-clearance/check-validity'], sa_verified: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'], sa_interest: ['Open the SA portal', 'https://organisation.workerscreening.sa.gov.au'] };
 function drawWwcc(w) {
   const main = document.querySelector('main');
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
@@ -1915,7 +1915,7 @@ function exRow(e, past = false) {
     ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div>${!past && canManage() ? `<button class="link small" data-exrm="${esc(e.id)}">End</button>` : ''}</div></li>`;
 }
 function stepForm(mid, step, name) {
-  const words = { vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra', nt_checked: 'Checked on Territory Services', sa_verified: 'Verified in the SA portal', sa_interest: 'Interest registered in the SA portal' };
+  const words = { tas_checked: 'Checked with RWVP', vic_connect: 'Recorded in WWC Connect', tas_added: 'Added to their RWVP', tas_removed: 'Removed from their RWVP', nsw_verified: 'Verified with the OCG', act_verified: 'Confirmed with Access Canberra', nt_checked: 'Checked on Territory Services', sa_verified: 'Verified in the SA portal', sa_interest: 'Interest registered in the SA portal' };
   const d = modal(`<div class="meta">${esc(name)}</div><h2>${esc(words[step])}</h2>
     <label class="field">Date it was done<input type="date" id="st-on" value="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}" max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
     ${step === 'sa_verified' ? '<label class="field">Certificate of Interrogation <span class="meta">(required)</span><input type="file" id="st-file" accept="application/pdf,image/*"><small class="muted">Generate it in the Screening SA organisation portal and upload the PDF. Sighting their outcome email isn’t enough.</small></label>' : ''}

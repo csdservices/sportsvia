@@ -1289,6 +1289,19 @@ test('SA: SRN, applicant type (tertiary student counts for paid work), and the C
   assert.equal((await call(`/api/org/gsa/wwcc/steps/${person.membershipId}/sa_verified/file`, { cookie: owner })).status, 200);
 });
 
+test('TAS RWVP: registration number keeps its leading zero, class required, Volunteering refused for paid work', async () => {
+  const p = await signIn('tas@example.com', 'Tia', 'Hobart');
+  const e = (x) => ({ qualTypeId: 'wwcc_paid_tas', expiryDate: '2028-11-22', ...x });
+  let r = await submit(p, e({ licenceNumber: 'RWVP-1', cardType: 'paid' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /Registration No/);
+  r = await submit(p, e({ licenceNumber: '060623279' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /class/);
+  r = await submit(p, e({ licenceNumber: '060623279', cardType: 'volunteer' }));
+  assert.equal(r.status, 400); assert.match((await r.json()).error, /Volunteering/);
+  r = await submit(p, e({ licenceNumber: '060623279', cardType: 'paid' }));
+  assert.equal(r.status, 201);
+});
+
 test('WA WWC Card: notice number, digits only', async () => {
   const p = await signIn('wa@example.com', 'Wil', 'Perth');
   let r = await submit(p, { qualTypeId: 'wwcc_paid_wa', licenceNumber: 'WA-1', expiryDate: '2028-12-11' });

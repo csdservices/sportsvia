@@ -17,6 +17,7 @@ import { EXEMPTIONS, exemptionByKey, ageOn, offeredExemptions } from '../public/
 
 export const STEPS = {
   vic_connect: { state: 'VIC', word: 'Record in WWC Connect', done: 'Recorded in WWC Connect' },
+  tas_checked: { state: 'TAS', word: 'Check their registration with the RWVP checking tool or Employer Portal', done: 'Checked with RWVP' },
   tas_added: { state: 'TAS', word: 'Add your organisation to their RWVP', done: 'Added to their RWVP' },
   tas_removed: { state: 'TAS', word: 'Remove your organisation from their RWVP', done: 'Removed from their RWVP' },
   nsw_verified: { state: 'NSW', word: 'Verify their check with the Office of the Children’s Guardian', done: 'Verified with the OCG' },
@@ -84,7 +85,7 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
       else due.push({ step, word: STEPS[step].word, dueBy, overdue: today > dueBy, ...extra });
     };
     if (states.includes('VIC')) { const st = startIn('VIC'); const paid = paidIn('VIC'); need('vic_connect', addDays(st, paid ? 7 : 21), { why: `Within ${paid ? 7 : 21} days of starting (${paid ? 'worker' : 'volunteer'})` }); }
-    if (states.includes('TAS')) need('tas_added', addWorkingDays(startIn('TAS'), 10), { why: 'Within 10 working days of starting' });
+    if (states.includes('TAS')) { need('tas_checked', startIn('TAS'), { why: 'Before they start: the card itself isn’t proof' }); need('tas_added', addWorkingDays(startIn('TAS'), 10), { why: 'Within 10 working days of starting' }); }
     if (states.includes('NSW')) need('nsw_verified', startIn('NSW'), { why: 'Before they start' });
     if (states.includes('SA')) { need('sa_verified', startIn('SA'), { why: 'Before they start: sighting their outcome email isn’t enough' }); need('sa_interest', addDays(startIn('SA'), 7), { why: 'So the Screening Unit tells you if their check changes or expires' }); }
     if (states.includes('NT')) need('nt_checked', startIn('NT'), { why: 'Before they start, unless SAFE NT has given you a short-term exemption for them' });
