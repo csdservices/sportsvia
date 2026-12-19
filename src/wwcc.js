@@ -10,6 +10,9 @@
 //  Everywhere: a separate register of people relying on an exemption (Queensland law requires one)
 import { json, HttpError, newId, todayBrisbane } from './util.js';
 import { all, first, run, audit } from './data.js';
+import { notify } from './notify.js';
+import { loadUnits, subtree } from './structure.js';
+import { EXEMPTIONS, exemptionByKey, ageOn, offeredExemptions } from '../public/wwccexempt.js';
 
 export const STEPS = {
   vic_connect: { state: 'VIC', word: 'Record in WWC Connect', done: 'Recorded in WWC Connect' },
@@ -23,6 +26,8 @@ export const REASONS = [
   ['parent_volunteer', 'Parent volunteering in their own child’s activity'],
   ['young', 'Under the age that needs a check'],
   ['short_term', 'Short-term work, within the state’s day limit'],
+  ['exemption_card', 'Holds a state exemption card (e.g. Queensland, for registered teachers and police)'],
+  ['same_team', 'Adult playing in the same team as children'],
   ['nt_short_term', 'NT short-term exemption from SAFE NT while their application is processed'],
   ['wa_student', 'WA: unpaid student under 18 on a course placement'],
   ['wa_visitor', 'WA: short-term visitor, first 2 weeks after arriving (2 weeks a year at most)'],
@@ -113,7 +118,16 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
   }).sort((x, y) => x.name.localeCompare(y.name));
 
   const dueCount = people.reduce((n, p) => n + p.due.length, 0), overdue = people.reduce((n, p) => n + p.due.filter((d) => d.overdue).length, 0);
-  return { people, exemptions, act, reasons: REASONS, states: STATES, dueCount, overdue };
+  // Exemptions staff have asked for in their passport, waiting for an admin
+  const reqRows = await all(db, `SELECT r.*, p.given_name, p.family_name, p.email, p.date_of_birth FROM wwcc_exemption_requests r JOIN people p ON p.id = r.person_id
+    WHERE r.org_id = ? AND r.status = 'pending' ORDER BY r.created_at`, orgId);
+  const reqUnits = reqRows.length ? await all(db, `SELECT membership_id, unit_id FROM appointments WHERE membership_id IN (${reqRows.map(() => '?').join(',')})`, ...reqRows.map((r) => r.membership_id)) : [];
+  const requests = reqRows.filter((r) => scope === null || reqUnits.some((u) => u.membership_id === r.membership_id && u.unit_id && scope.has(u.unit_id))).map((r) => ({
+    id: r.id, membershipId: r.membership_id, name: nameOf(r), email: r.email, state: r.state, kind: r.kind, label: exemptionByKey(r.kind)?.label || REASON_WORD[r.reason] || r.reason,
+    reasonWord: REASON_WORD[r.reason] || r.reason, details: r.details, number: r.number, endDate: r.end_date, hasFile: !!r.file_key, fileName: r.file_name, fileType: r.file_type,
+    age: ageOn(r.date_of_birth, today), createdAt: r.created_at,
+  }));
+  return { people, exemptions, act, requests, reasons: REASONS, states: STATES, dueCount, overdue };
 }
 
 export async function orgWwccApi(ctx) {
@@ -183,6 +197,42 @@ export async function orgWwccApi(ctx) {
     return json({ ok: true });
   }
 
+  // Exemption requests from staff: view the proof, approve into the register, or decline
+  if ((match = p.match(/^\/wwcc\/exemption-requests\/([^/]+)(\/file|\/approve|\/decline)$/))) {
+    const r = await first(db, 'SELECT * FROM wwcc_exemption_requests WHERE id = ? AND org_id = ?', match[1], orgId);
+    if (!r) throw new HttpError(404, 'Not found');
+    await memInOrg(r.membership_id);
+    if (match[2] === '/file' && m === 'GET') {
+      const obj = r.file_key && await env.DOCS.get(r.file_key);
+      if (!obj) throw new HttpError(404, 'No file');
+      return new Response(obj.body, { headers: { 'content-type': r.file_type || 'application/octet-stream', 'cache-control': 'private, no-store', 'content-disposition': 'inline' } });
+    }
+    if (m !== 'POST') return null;
+    needManage();
+    if (r.status !== 'pending') throw new HttpError(409, 'This request has already been decided');
+    const b = await request.json().catch(() => ({}));
+    const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
+    const x = exemptionByKey(r.kind);
+    if (match[2] === '/approve') {
+      const end = b.endDate ? String(b.endDate) : r.end_date;
+      if (end && (!isDate(end) || end < today)) throw new HttpError(400, 'The end date must be today or later');
+      const id = newId();
+      const note = [x?.label || null, r.number ? `${x?.number || 'Number'}: ${r.number}` : null, r.details || null, 'Requested in their passport'].filter(Boolean).join(' · ').slice(0, 500);
+      await run(db, 'INSERT INTO wwcc_exemptions (id, org_id, membership_id, reason, state, start_date, end_date, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id, orgId, r.membership_id, r.reason, r.state, today, end || null, note, person.id);
+      await run(db, "UPDATE wwcc_exemption_requests SET status = 'approved', decided_by = ?, decided_at = datetime('now'), exemption_id = ?, end_date = ? WHERE id = ?", person.id, id, end || null, r.id);
+      await audit(db, person.id, 'wwcc_exemption_request_approved', 'membership', r.membership_id, { orgId, id: r.id, exemptionId: id, reason: r.reason, state: r.state });
+      await notify(db, [{ personId: r.person_id, kind: 'wwcc_exemption', tone: 'ok', title: `${org?.name || 'Your organisation'} approved your exemption`, body: `${x?.label || 'Working with Children Check exemption'} (${r.state}).`, link: '/#/' }]);
+      return json({ ok: true, exemptionId: id });
+    }
+    const why = String(b.reason || '').trim().slice(0, 300);
+    if (!why) throw new HttpError(400, 'Say why, so they know what to do instead');
+    await run(db, "UPDATE wwcc_exemption_requests SET status = 'declined', decided_by = ?, decided_at = datetime('now'), decline_reason = ? WHERE id = ?", person.id, why, r.id);
+    await audit(db, person.id, 'wwcc_exemption_request_declined', 'membership', r.membership_id, { orgId, id: r.id });
+    await notify(db, [{ personId: r.person_id, kind: 'wwcc_exemption', tone: 'bad', title: `${org?.name || 'Your organisation'} didn’t accept your exemption`, body: `${why} You’ll need a ${r.state} Working with Children Check.`, link: '/#/' }]);
+    return json({ ok: true });
+  }
+
   // ACT: staff list for Access Canberra, as a spreadsheet file
   if (p === '/wwcc/act.csv' && m === 'GET') {
     const { act } = await wwccOverview(db, { orgId, scope, today });
@@ -193,6 +243,81 @@ export async function orgWwccApi(ctx) {
     return new Response('﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), { headers: {
       'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store',
       'content-disposition': `attachment; filename="${(org?.name || 'Staff').replace(/[^\w\s-]/g, '')} ACT WWVP staff list ${today}.csv"` } });
+  }
+  return null;
+}
+
+
+// ---------------------------------------------------------------- staff side
+// The passport asks for an exemption in a state; it goes to every organisation where they hold a role
+// there that needs a Working with Children Check.
+const FILE_TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+export async function myExemptionRequests(db, personId) {
+  const rows = await all(db, `SELECT r.*, o.name AS org_name FROM wwcc_exemption_requests r JOIN organisations o ON o.id = r.org_id
+    WHERE r.person_id = ? AND (r.status = 'pending' OR r.decided_at >= datetime('now', '-60 days')) ORDER BY r.created_at DESC LIMIT 50`, personId);
+  return rows.map((r) => ({ id: r.id, orgName: r.org_name, state: r.state, kind: r.kind, label: exemptionByKey(r.kind)?.label || r.reason, status: r.status,
+    declineReason: r.decline_reason, createdAt: r.created_at, decidedAt: r.decided_at }));
+}
+export async function personExemptionApi(request, env, person, p) {
+  const db = env.DB, m = request.method, today = todayBrisbane();
+  if (p === '/me/exemptions' && m === 'POST') {
+    const form = await request.formData();
+    const kind = String(form.get('kind') || '');
+    const x = exemptionByKey(kind);
+    const state = Object.keys(EXEMPTIONS).find((st) => EXEMPTIONS[st].some((e) => e.key === kind));
+    if (!x || !state) throw new HttpError(400, 'Choose which exemption applies to you');
+    // Their roles in that state that need a Working with Children Check
+    const appts = await all(db, `SELECT a.membership_id, a.org_id, a.unit_id,
+        (SELECT group_concat(pr.rule, ' ') FROM position_requirements pr WHERE pr.position_id = a.position_id AND pr.level = 'mandatory') AS reqs,
+        CASE COALESCE(u.effective_state, o.address_state) WHEN 'CX' THEN 'WA' WHEN 'CC' THEN 'WA' WHEN 'JBT' THEN 'ACT' ELSE COALESCE(u.effective_state, o.address_state) END AS state
+      FROM appointments a JOIN memberships ms ON ms.id = a.membership_id JOIN organisations o ON o.id = a.org_id LEFT JOIN org_units u ON u.id = a.unit_id
+      WHERE a.person_id = ? AND ms.status = 'active' AND (a.end_date IS NULL OR a.end_date > ?)`, person.id, today);
+    const here = appts.filter((a) => a.state === state && /wwcc/.test(a.reqs || ''));
+    if (!here.length) throw new HttpError(400, `None of your roles in ${state} need a Working with Children Check`);
+    const paid = here.some((a) => /wwcc_paid/.test(a.reqs || '') && !/wwcc_volunteer/.test(a.reqs || ''));
+    const age = ageOn(person.date_of_birth, today);
+    if (!offeredExemptions(state, { age, paid }).some((e) => e.key === kind)) throw new HttpError(400, x.under && age !== null && age >= x.under ? `This exemption is only for people under ${x.under}` : 'This exemption doesn’t cover paid roles');
+    const details = String(form.get('details') || '').trim().slice(0, 500) || null;
+    const number = String(form.get('number') || '').trim().slice(0, 60) || null;
+    if (x.number && x.proof === 'required' && !number) throw new HttpError(400, `Please enter your ${x.number.toLowerCase()}`);
+    const end = form.get('endDate') ? String(form.get('endDate')) : null;
+    if (end && (!isDate(end) || end < today)) throw new HttpError(400, 'The end date must be today or later');
+    const f = form.get('file');
+    const file = f && typeof f !== 'string' && f.size ? f : null;
+    if (file && !FILE_TYPES[file.type]) throw new HttpError(400, 'Upload a PDF or a photo (JPG or PNG)');
+    if (file && file.size > 10 * 1024 * 1024) throw new HttpError(400, 'That file is over 10 MB');
+    if (x.proof === 'required' && !file) throw new HttpError(400, 'Please attach a photo or PDF of it');
+    const mems = [...new Set(here.map((a) => a.membership_id))];
+    const bytes = file ? await file.arrayBuffer() : null;
+    const ids = [];
+    for (const mid of mems) {
+      const orgId = here.find((a) => a.membership_id === mid).org_id;
+      // One open request per state and organisation: a new one replaces it
+      await run(db, "UPDATE wwcc_exemption_requests SET status = 'withdrawn' WHERE membership_id = ? AND state = ? AND status = 'pending'", mid, state);
+      const id = newId();
+      let key = null;
+      if (bytes) { key = `exemptions/${orgId}/${id}.${FILE_TYPES[file.type]}`; await env.DOCS.put(key, bytes, { httpMetadata: { contentType: file.type } }); }
+      await run(db, `INSERT INTO wwcc_exemption_requests (id, org_id, membership_id, person_id, state, kind, reason, details, number, end_date, file_key, file_type, file_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, orgId, mid, person.id, state, kind, x.reason, details, number, end, key, file ? file.type : null, file ? String(file.name || '').slice(0, 120) : null);
+      await audit(db, person.id, 'wwcc_exemption_requested', 'membership', mid, { orgId, id, kind, state });
+      // Tell the admins who look after them
+      const units = await loadUnits(db, orgId);
+      const theirUnits = here.filter((a) => a.membership_id === mid).map((a) => a.unit_id).filter(Boolean);
+      const admins = (await all(db, "SELECT person_id, unit_id FROM org_users WHERE org_id = ? AND role IN ('owner','admin')", orgId))
+        .filter((u) => !u.unit_id || theirUnits.some((t) => subtree(units, u.unit_id).has(t)));
+      const name = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;
+      await notify(db, admins.map((u) => ({ personId: u.person_id, audience: 'org', orgId, kind: 'wwcc_exemption', tone: 'warn',
+        title: `${name} asked for a Working with Children exemption`, body: `${x.label} (${state}). Approve or decline it on the Working with Children page.`, link: `/org/?org=${encodeURIComponent(orgId)}#/wwcc` })));
+      ids.push(id);
+    }
+    return json({ ok: true, ids, organisations: mems.length }, 201);
+  }
+  let match;
+  if ((match = p.match(/^\/me\/exemptions\/([^/]+)\/withdraw$/)) && m === 'POST') {
+    const r = await first(db, "SELECT * FROM wwcc_exemption_requests WHERE id = ? AND person_id = ? AND status = 'pending'", match[1], person.id);
+    if (!r) throw new HttpError(404, 'Not found');
+    await run(db, "UPDATE wwcc_exemption_requests SET status = 'withdrawn' WHERE id = ?", r.id);
+    return json({ ok: true });
   }
   return null;
 }

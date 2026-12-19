@@ -4,6 +4,7 @@ import { qrSVG } from './qr.js';
 import { decodeQR } from './qrscan.js';
 import { openViewer } from './viewer.js';
 import { wwccWords, nswClearanceFromNumber, PAID_WWCC, ACT_REG_TYPES, actRegWord } from './qualfields.js';
+import { offeredExemptions, ageOn } from './wwccexempt.js';
 import { openDocCamera } from './doccam.js';
 import { mountForm, answersHtml } from './forms.js';
 
@@ -322,6 +323,7 @@ async function render() {
       case 'quals': return viewQuals();
       case 'qual': return viewRecord(parts[1]);
       case 'add': return params.get('wwcc') ? viewWwcc() : viewAdd(params.get('type'), params.get('replaces'));
+      case 'exempt': return viewExempt(params.get('state'));
       case 'orgs': return viewOrgs();
       case 'me': return viewProfile();
       case 'support': return parts[1] ? viewSupportRequest(parts[1]) : viewSupport(params);
@@ -992,6 +994,17 @@ function attentionRow(q) {
     <div class="meta">Provisional · add your actual ${/blue card/i.test(q.label) ? 'blue card' : 'card'} once it arrives</div></div><a class="act none" href="#/add?type=${encodeURIComponent(q.qualTypeId)}&replaces=${encodeURIComponent(q.recordId)}">Add</a></li>`;
   const needsAction = ['missing', 'expired', 'incomplete', 'expiring', 'grace', 'due_after_start', 'wrong_state'].includes(q.result);
   const target = addLink(q);
+  // Working with Children: an exemption they've asked for, or the way to ask
+  if (needsAction && isWwccReq(q) && q.placeState) {
+    const req = (me.exemptionRequests || []).find((x) => x.state === q.placeState && ['pending', 'declined'].includes(x.status));
+    const exLink = `<a class="small" href="#/exempt?state=${encodeURIComponent(q.placeState)}">Exempt?</a>`;
+    if (req?.status === 'pending') return `<li class="row">${dot('info')}<div class="grow"><div class="title">${esc(q.label)}</div>
+      <div class="meta">Exemption requested · waiting for ${esc(req.orgName)} to approve${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div></div><a class="act none" href="${target}">Add</a></li>`;
+    return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
+      <div class="meta">${esc(label)}${q.roles.length ? ' · needed for ' + esc(q.roles.join(', ')) : ''}</div>
+      ${req?.status === 'declined' ? `<div class="meta bad-text">${esc(req.orgName)} didn’t accept your exemption: ${esc(req.declineReason || '')}</div>` : ''}<div class="meta">${exLink}</div></div>
+      <a class="act ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a></li>`;
+  }
   const action = needsAction ? `<a class="act ${tone === 'bad' ? 'bad' : 'none'}" href="${target}">${q.result === 'expiring' || q.result === 'grace' ? 'Renew' : q.notApproved ? 'Fix' : 'Add'}</a>`
     : q.recordId ? `<a class="act none" href="#/qual/${q.recordId}">View</a>` : '';
   return `<li class="row">${dot(tone)}<div class="grow"><div class="title">${esc(q.label)}</div>
@@ -2311,6 +2324,56 @@ async function viewWwcc() {
           ${code === 'QLD' ? '<p class="small muted" style="margin:8px 0 0">Your organisation links your Blue Card in the Blue Card Services portal, so they’re told if anything changes.</p>' : ''}`
           : '<div class="meta" style="margin-top:4px">Coming soon. Ask your organisation, or contact SportsVIA, if you need it now.</div>'}</div>`;
     }).join('')}`);
+}
+
+// ------------------------------------------------------------ exemptions
+// Claim a Working with Children Check exemption for a state; it goes to their organisation to approve
+function viewExempt(state) {
+  const st = wwccStates(me).find((x) => x.state === state);
+  const sname = (STATES.find((x) => x[0] === state) || [state, state])[1];
+  // A paid role there rules out the volunteer-only exemptions
+  const paid = allRoles(me).some((r) => r.requirements.some((q) => q.level === 'mandatory' && isWwccReq(q) && q.placeState === state && [].concat(q.family || []).includes('wwcc_paid') && ![].concat(q.family || []).includes('wwcc_volunteer')));
+  const age = ageOn(me.person.dateOfBirth, me.today);
+  const list = offeredExemptions(state, { age, paid });
+  const pending = (me.exemptionRequests || []).filter((x) => x.state === state && x.status === 'pending');
+  show(`
+    ${topbar('Exempt from the check?', '#/')}
+    <div class="glass card"><div class="title" style="font-weight:800">${esc(sname)}</div>
+      <p class="small muted" style="margin:6px 0 0">Some people don’t need a Working with Children Check in ${esc(sname)}. If one of these applies to you, tell your organisation: they’ll check it and add it to their exemptions register.${st?.roles?.length ? ` For ${esc(st.roles.join(', '))}.` : ''}</p></div>
+    ${pending.map((x) => `<div class="notice info">You’ve asked ${esc(x.orgName)}: “${esc(x.label)}”. Waiting for them to approve. <button class="link" data-withdraw="${esc(x.id)}">Withdraw</button></div>`).join('')}
+    ${list.length ? `<form class="glass card addform" id="exf" novalidate>
+      <fieldset class="field"><legend>Which applies to you?</legend>
+        ${list.map((x) => `<label class="check exopt"><input type="radio" name="kind" value="${esc(x.key)}"> <span><b>${esc(x.label)}</b>${x.likely ? ` ${pill('ok', 'Likely, from your date of birth')}` : ''}${x.help ? `<br><span class="small muted">${esc(x.help)}</span>` : ''}</span></label>`).join('')}
+      </fieldset>
+      <label class="field" id="exnum" hidden><span id="exnuml">Number</span><input name="number" maxlength="60" autocomplete="off"></label>
+      <label class="field" id="exfile" hidden><span id="exfilel">Attach a photo or PDF</span><input type="file" name="file" accept="application/pdf,image/*"></label>
+      <label class="field">Anything your organisation should know <span class="hint">optional</span><textarea name="details" rows="3" maxlength="500" placeholder="e.g. which activity, or the dates you’ll be here"></textarea></label>
+      <label class="field">Ends on <span class="hint">optional, e.g. when a visit finishes</span><input type="date" name="endDate" min="${me.today}"></label>
+      <div id="exout"></div>
+      <button class="btn block" id="exgo" disabled>Send to my organisation</button>
+      <p class="small muted" style="margin:10px 0 0">Until they approve it, you still show as needing a check for this role.</p>
+    </form>` : '<div class="glass card"><p class="muted" style="margin:0">No exemptions apply to your role here, so you’ll need the check.</p></div>'}`);
+  for (const b of document.querySelectorAll('[data-withdraw]')) b.onclick = async () => { await api(`/me/exemptions/${b.dataset.withdraw}/withdraw`, { method: 'POST' }); await refresh(); viewExempt(state); };
+  const f = document.getElementById('exf'); if (!f) return;
+  const pick = () => list.find((x) => x.key === f.kind.value);
+  f.onchange = () => {
+    const x = pick(); document.getElementById('exgo').disabled = !x;
+    const n = document.getElementById('exnum'), fl = document.getElementById('exfile');
+    n.hidden = !x?.number; if (x?.number) document.getElementById('exnuml').textContent = x.number + (x.proof === 'required' ? '' : ' (optional)');
+    fl.hidden = !x || x.proof === 'none'; if (x) document.getElementById('exfilel').textContent = x.proof === 'required' ? 'Attach a photo or PDF of it (required)' : 'Attach a photo or PDF (optional)';
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const out = document.getElementById('exout'), btn = document.getElementById('exgo');
+    btn.disabled = true; btn.textContent = 'Sending…';
+    const fd = new FormData(f);
+    const file = f.file.files[0];
+    if (file && file.type.startsWith('image/')) fd.set('file', await toJpeg(file), 'photo.jpg');
+    try {
+      const r = await api('/me/exemptions', { method: 'POST', body: fd });
+      await refresh(); toast(r.organisations > 1 ? `Sent to your ${r.organisations} organisations` : 'Sent to your organisation', 'ok'); go('#/');
+    } catch (err) { out.innerHTML = `<div class="error">${esc(err.message)}</div>`; btn.disabled = false; btn.textContent = 'Send to my organisation'; }
+  };
 }
 
 // ------------------------------------------------------------ organisations

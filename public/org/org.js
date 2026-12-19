@@ -1357,6 +1357,7 @@ function todoItems(members, approvals) {
   for (const e of eqAll.filter((e) => e.status === 'out' && !(cache.equipment?.problems || []).some((x) => x.equipmentId === e.id))) items.push({ rank: 0.6, tone: 'bad', title: `${e.name} is out of service`, sub: e.outOfService?.note || 'Put it back in service once it’s fixed', go: pg(e)[0], goLabel: pg(e)[1] });
   for (const e of eqAll.filter((e) => e.status === 'overdue')) items.push({ rank: 1.5, tone: 'bad', title: `${e.name} ${e.kind === 'checklist' ? '' : 'check '}is overdue`, sub: `It was due by ${timeWord(e.dueTime)} today`, go: pg(e)[0], goLabel: pg(e)[1] });
   for (const e of eqAll.filter((e) => e.status === 'missed')) items.push({ rank: 4.5, tone: 'warn', title: `${e.name} wasn’t ${e.kind === 'checklist' ? 'done' : 'checked'} last ${({ daily: 'day', weekly: 'week', monthly: 'month' })[e.frequency]}`, sub: [e.place, e.frequencyWord + (e.kind === 'checklist' ? '' : ' check')].filter(Boolean).join(' · '), go: pg(e)[0], goLabel: pg(e)[1] });
+  for (const r of cache.wwcc?.requests || []) items.push({ rank: 0.8, tone: 'warn', title: `${r.name} asked for a Working with Children exemption`, sub: `${r.label} (${r.state})`, go: '#/wwcc', goLabel: 'Review' });
   // People who unlinked themselves: stays here until an admin acknowledges it
   for (const x of cache.leavers || []) items.push({ rank: 0.1, tone: 'bad', title: `${x.name} unlinked themselves`, sub: `${x.roles.length ? `Was ${x.roles.join(', ')}. ` : ''}Make sure they’re not rostered, then acknowledge it.`, go: `#/person?left=${encodeURIComponent(x.membershipId)}`, goLabel: 'Review' });
   const active = members.filter((m) => m.status === 'active');
@@ -1853,6 +1854,14 @@ function drawWwcc(w) {
       <div class="glass tile"><div class="n">${active.length}</div><div class="l">Exemptions in use</div></div>
       ${w.act.length ? `<div class="glass tile"><div class="n">${w.act.length}</div><div class="l">On your ACT staff list</div></div>` : ''}
     </div>
+    ${(w.requests || []).length ? `<section class="glass panel exreq-panel"><h2>Exemption requests <span class="badge-n">${w.requests.length}</span></h2>
+      <p class="muted small" style="margin-top:0">Staff asked in their passport. Approving adds it to your exemptions register, and the check stops being required for them in that state.</p>
+      <ul class="olist">${w.requests.map((r) => `<li><div class="orow" style="align-items:flex-start"><div class="grow"><div class="title">${esc(r.name)} · ${esc(r.state)}</div>
+        <div class="meta"><b>${esc(r.label)}</b></div>
+        <div class="meta">${esc([r.number ? `Number: ${r.number}` : '', r.age !== null && r.age !== undefined ? `Age ${r.age}` : '', r.endDate ? `until ${dmy(r.endDate)}` : '', `asked ${dmy(r.createdAt.slice(0, 10))}`].filter(Boolean).join(' · '))}</div>
+        ${r.details ? `<div class="meta">“${esc(r.details)}”</div>` : ''}
+        ${r.hasFile ? `<button class="link small" data-exfile="${esc(r.id)}">${svg('doc', 14, 2)} ${esc(r.fileName || 'View proof')}</button>` : ''}</div>
+        ${canManage() ? `<span class="rbtns" style="flex-direction:column;gap:6px"><button class="btn sm" data-exok="${esc(r.id)}">Approve</button><button class="btn ghost sm" data-exno="${esc(r.id)}">Decline</button></span>` : ''}</div></li>`).join('')}</ul></section>` : ''}
     <section class="glass panel"><h2>To do</h2>
       ${w.dueCount ? `<ul class="olist">${w.people.filter((p2) => p2.due.length).map((p2) => p2.due.map((d2) => `<li><div class="orow">${orb(d2.overdue ? 'bad' : 'warn', 30)}
         <div class="grow"><div class="title">${esc(p2.name)}${p2.left ? ' <span class="meta">(left)</span>' : ''}: ${esc(d2.word)}</div>
@@ -1875,6 +1884,19 @@ function drawWwcc(w) {
   for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => stepForm(b.dataset.mid, b.dataset.step, b.dataset.name);
   for (const b of main.querySelectorAll('[data-undo]')) b.onclick = async () => {
     try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/steps`, { method: 'POST', body: JSON.stringify({ membershipId: b.dataset.mid, step: b.dataset.undo, clear: true }) }); fresh(); render(); } catch (e) { flash(e.message, 'bad'); }
+  };
+  const exBase = `/org/${encodeURIComponent(orgId)}/wwcc/exemption-requests`;
+  for (const b of main.querySelectorAll('[data-exfile]')) b.onclick = () => { const r = w.requests.find((x) => x.id === b.dataset.exfile); openViewer({ src: `/api${exBase}/${r.id}/file`, filename: r.fileName || 'proof', contentType: r.fileType || 'application/pdf' }); };
+  for (const b of main.querySelectorAll('[data-exok]')) b.onclick = async () => {
+    const r = w.requests.find((x) => x.id === b.dataset.exok);
+    if (!confirm(`Approve ${r.name}’s exemption in ${r.state}? It goes into your exemptions register and the check stops being required for them there.`)) return;
+    try { await api(`${exBase}/${r.id}/approve`, { method: 'POST', body: '{}' }); fresh(); flash('Approved and added to the register'); render(); } catch (e) { flash(e.message, 'bad'); }
+  };
+  for (const b of main.querySelectorAll('[data-exno]')) b.onclick = async () => {
+    const r = w.requests.find((x) => x.id === b.dataset.exno);
+    const why = prompt(`Why doesn’t this exemption apply to ${r.name}? They’ll see this.`);
+    if (!why || !why.trim()) return;
+    try { await api(`${exBase}/${r.id}/decline`, { method: 'POST', body: JSON.stringify({ reason: why.trim() }) }); fresh(); flash('Declined. They’ve been told.'); render(); } catch (e) { flash(e.message, 'bad'); }
   };
   for (const b of main.querySelectorAll('[data-exrm]')) b.onclick = async () => {
     if (!confirm('End this exemption? It stays on the register as history.')) return;

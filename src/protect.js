@@ -159,6 +159,7 @@ export async function runRetention(env, today = todayBrisbane()) {
       db.prepare('DELETE FROM appointments WHERE membership_id = ?').bind(m.id),
       db.prepare('DELETE FROM wwcc_steps WHERE membership_id = ?').bind(m.id),
       db.prepare('DELETE FROM wwcc_exemptions WHERE membership_id = ?').bind(m.id),
+      db.prepare('DELETE FROM wwcc_exemption_requests WHERE membership_id = ?').bind(m.id),
       // Anonymise the link itself (kept only so counts and history stay consistent)
       db.prepare("UPDATE memberships SET email = '', person_id = NULL, invited_name = NULL, proposed_positions = NULL, invite_token = NULL WHERE id = ?").bind(m.id),
     ];

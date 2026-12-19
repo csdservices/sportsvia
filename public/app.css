@@ -1112,3 +1112,7 @@ body.doccam-open { overflow: hidden; }
 .notice.warn { border-color: rgba(255,140,90,.6); background: rgba(255,140,90,.1); margin-top: 8px; }
 .notice.warn a { color: inherit; font-weight: 700; text-decoration: underline; }
 .wwcc-need { border: 2px solid var(--ok, #c8f55a); }
+.bad-text { color: var(--bad-text); }
+.exopt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.exopt:last-child { border-bottom: 0; }
+.exopt input { margin-top: 3px; flex: none; }

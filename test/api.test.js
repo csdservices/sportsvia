@@ -1279,6 +1279,35 @@ test('NT Ochre Card: notice number, digits only', async () => {
   assert.equal(r.status, 201);
 });
 
+test('WWCC exemptions: staff ask in the passport, the organisation approves, the requirement is met', async () => {
+  const site = (await (await post('/api/org/gsa/units', owner, { kind: 'site', name: 'Melbourne pool (exempt test)', address: { street: '1 Pool Rd', suburb: 'Richmond', state: 'VIC', postcode: '3121' } })).json()).id;
+  const role = await (await post('/api/org/gsa/roles', owner, { name: 'Parent helper (exempt test)', requirements: [{ level: 'mandatory', rule: { family: 'wwcc_volunteer' } }] })).json();
+  const p = await signIn('exempt@example.com', 'Ella', 'Exempt');
+  await post('/api/org/gsa/invitations', owner, { email: 'exempt@example.com', positionIds: [role.id], unitId: site });
+  await post(`/api/memberships/${(await get('/api/me', p)).invitations[0].id}/accept`, p, {});
+  const ask = (fields) => { const fd = new FormData(); for (const [k, v] of Object.entries(fields)) fd.append(k, v); return call('/api/me/exemptions', { cookie: p, method: 'POST', form: fd }); };
+  // Adults can't claim the under-18 one; another state's exemption is refused
+  assert.equal((await ask({ kind: 'vic_young' })).status, 400);
+  assert.equal((await ask({ kind: 'qld_parent' })).status, 400);
+  const r = await ask({ kind: 'vic_parent', details: 'Helping at my son’s Saturday squad' });
+  assert.equal(r.status, 201);
+  const me = await get('/api/me', p);
+  assert.ok(me.exemptionRequests.some((x) => x.state === 'VIC' && x.status === 'pending'));
+  const w = await get('/api/org/gsa/wwcc', owner);
+  const req = w.requests.find((x) => x.name === 'Ella Exempt');
+  assert.ok(req && req.state === 'VIC');
+  assert.ok((await get('/api/org/gsa/inbox', owner)).items.some((x) => /Ella Exempt asked for a Working with Children exemption/.test(x.title)));
+  // Decline needs a reason; approve puts it on the register and the requirement stops blocking
+  assert.equal((await post(`/api/org/gsa/wwcc/exemption-requests/${req.id}/decline`, owner, {})).status, 400);
+  assert.equal((await post(`/api/org/gsa/wwcc/exemption-requests/${req.id}/approve`, owner, {})).status, 200);
+  const w2 = await get('/api/org/gsa/wwcc', owner);
+  assert.ok(w2.exemptions.some((e) => e.name === 'Ella Exempt' && e.reason === 'parent_volunteer' && e.state === 'VIC'));
+  const m = (await get('/api/org/gsa/members', owner)).find((x) => x.email === 'exempt@example.com');
+  const q = m.roles.find((x) => x.positionName === 'Parent helper (exempt test)').requirements[0];
+  assert.equal(q.result, 'exempt');
+  assert.equal((await post(`/api/org/gsa/wwcc/exemption-requests/${req.id}/approve`, owner, {})).status, 409);
+});
+
 test('nobody can lock themselves out by changing their own organisation access', async () => {
   const units = await get('/api/org/gsa/units', owner);
   const club = units.units.find((u) => u.kind === 'club') || units.units[0];
