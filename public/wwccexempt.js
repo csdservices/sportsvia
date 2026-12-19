@@ -9,7 +9,6 @@
 //   unpaid  = only for volunteer (unpaid) roles
 export const EXEMPTIONS = {
   QLD: [
-    { key: 'qld_exemption_card', reason: 'exemption_card', label: 'I hold a Queensland exemption card', help: 'Issued by Blue Card Services to registered teachers and police officers.', proof: 'required', number: 'Exemption card number' },
     { key: 'qld_young_volunteer', reason: 'young', label: 'I’m a volunteer under 18', help: 'Volunteers under 18 don’t need a blue card.', under: 18, unpaid: true, proof: 'none' },
     { key: 'qld_parent', reason: 'parent_volunteer', label: 'I’m a parent volunteering in an activity my child takes part in', help: 'Doesn’t cover overnight camps or close personal care.', unpaid: true, proof: 'none' },
     { key: 'qld_7days', reason: 'short_term', label: 'My work here is no more than 7 days a year', help: 'Doesn’t cover overnight camps or close personal care.', proof: 'none' },

@@ -9,13 +9,13 @@ export const READS_PER_DAY = 25;
 
 const PROMPT = `You are reading a photo of an Australian sport, first aid or working-with-children qualification (a certificate, licence or card).
 Reply with JSON only, no other text, using exactly these keys:
-{"holder_name": string|null, "qualification": string|null, "number": string|null, "issued": "YYYY-MM-DD"|null, "expires": "YYYY-MM-DD"|null, "provider": string|null, "card_type": "paid"|"volunteer"|null, "registration_type": "general"|"role_based"|"conditional"|null, "readable": true|false}
+{"holder_name": string|null, "qualification": string|null, "number": string|null, "issued": "YYYY-MM-DD"|null, "expires": "YYYY-MM-DD"|null, "provider": string|null, "card_type": "paid"|"volunteer"|"exemption"|null, "registration_type": "general"|"role_based"|"conditional"|null, "readable": true|false}
 - holder_name: the person the qualification belongs to
 - qualification: the qualification or card title as printed
 - number: the card, licence, certificate or statement number
 - issued / expires: dates as YYYY-MM-DD (Australian dates are day/month/year)
 - provider: the organisation that issued it
-- card_type: for a Queensland Blue Card (Working with Children card), the large letter printed on it: P = "paid", V = "volunteer"; null if there is no such letter
+- card_type: for a Queensland Blue Card (Working with Children card), the large letter printed on it: P = "paid", V = "volunteer"; a Queensland "Positive Exemption card" with a large E = "exemption"; null if there is no such letter
 - card_type also for a NSW Working with Children Check (a digital check, no card): "Valid for paid and unpaid work" = "paid"; "unpaid work only" or volunteer = "volunteer". If unclear, the check number's last letter: E = "paid", V = "volunteer"
 - registration_type: only for an ACT Working with Vulnerable People card, from its heading: "General registration" = "general", "Role-based" = "role_based", "Conditional" = "conditional"; otherwise null
 - card_type also for a South Australian Working with Children Check outcome email or certificate: Applicant type "Employee" = "paid", "Volunteer" = "volunteer"; a tertiary or secondary student = null
@@ -62,7 +62,7 @@ export function parseReply(text) {
     return {
       holderName: clean(j.holder_name, 100), qualification: clean(j.qualification), number: clean(j.number, 60),
       issued: toIsoDate(j.issued), expires: toIsoDate(j.expires),
-      provider: clean(j.provider), cardType: ['paid', 'volunteer'].includes(String(j.card_type || '').toLowerCase()) ? String(j.card_type).toLowerCase() : null,
+      provider: clean(j.provider), cardType: ['paid', 'volunteer', 'exemption'].includes(String(j.card_type || '').toLowerCase()) ? String(j.card_type).toLowerCase() : null,
       registrationType: ['general', 'role_based', 'conditional'].includes(String(j.registration_type || '').toLowerCase()) ? String(j.registration_type).toLowerCase() : null, readable: j.readable !== false,
     };
   } catch { return null; }

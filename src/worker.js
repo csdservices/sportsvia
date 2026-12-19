@@ -1070,7 +1070,7 @@ async function createRecord(request, env, person) {
   if (type.wwcc_state === 'NT' && licence && !ntNoticeOk(licence)) throw new HttpError(400, 'An NT Ochre Card notice number is the number printed after “Notice number” on your card: digits only, like 133429');
   if (type.wwcc_state === 'ACT' && licence && !actRegistrationOk(licence)) throw new HttpError(400, 'An ACT WWVP registration number is the number on your card under “Registration No.”: digits only, like 75776552');
   // QLD Blue Cards say P (paid) or V (volunteer); NSW checks are cleared for paid and unpaid work, or unpaid only. Unpaid-only can't count for paid work.
-  let cardType = F.cardType !== 'hidden' && (['paid', 'volunteer'].includes(get('cardType')) || (type.wwcc_state === 'SA' && get('cardType') === 'student')) ? get('cardType') : null;
+  let cardType = F.cardType !== 'hidden' && (['paid', 'volunteer'].includes(get('cardType')) || (type.wwcc_state === 'SA' && get('cardType') === 'student') || (type.wwcc_state === 'QLD' && get('cardType') === 'exemption')) ? get('cardType') : null;
   if (!cardType && nswFromNumber && F.cardType !== 'hidden') cardType = nswFromNumber;
   if (F.cardType === 'required' && !cardType && !(type.wwcc_state === 'NSW' && /^APP/i.test(licence || ''))) throw new HttpError(400, ww.choose);
   if (nswFromNumber && cardType && nswFromNumber !== cardType) throw new HttpError(400, `Your check number ends in ${nswFromNumber === 'paid' ? 'E, which means paid and unpaid work' : 'V, which means unpaid work only'}. Please choose that type of clearance, or check the number.`);
@@ -2715,16 +2715,19 @@ async function orgApi(request, env, person, orgId, p) {
         membershipId: mem.id, name: `${mem.given_name} ${mem.family_name}`.trim(), email: mem.email, publicId: mem.public_id, neededBy: [...new Set(needs)],
         card: card ? { recordId: card.id, number: card.licence_number, expiryDate: card.expiry_date, sportsviaStatus: card.status, approved: ev.latest[card.id]?.decision || null, type: catalogue[card.qual_type_id]?.name, validityCheckedAt: card.validity_checked_at || null } : null,
         result: q?.result || null, linkedOn: links[mem.person_id]?.unlinked_on ? null : links[mem.person_id]?.linked_on || null, linkedBy: links[mem.person_id]?.unlinked_on ? null : links[mem.person_id]?.linked_by || null,
-        notice: notices.find((n) => n.person_id === mem.person_id && !n.cleared_at) ? (({ id, kind, notice_date }) => ({ id, kind, noticeDate: notice_date }))(notices.find((n) => n.person_id === mem.person_id && !n.cleared_at)) : null,
+        notice: notices.find((n) => n.person_id === mem.person_id && !n.cleared_at && !n.state) ? (({ id, kind, notice_date }) => ({ id, kind, noticeDate: notice_date }))(notices.find((n) => n.person_id === mem.person_id && !n.cleared_at && !n.state)) : null,
       });
     }
     // Former members still linked: remind to de-link
     const former = mems.filter((x) => x.status === 'ended' && links[x.person_id] && !links[x.person_id].unlinked_on)
       .map((x) => ({ membershipId: x.id, name: `${x.given_name} ${x.family_name}`.trim(), email: x.email, linkedOn: links[x.person_id].linked_on }));
     const names = Object.fromEntries(mems.map((x) => [x.person_id, `${x.given_name} ${x.family_name}`.trim()]));
+    const memOf = Object.fromEntries(mems.filter((x) => x.status === 'active').map((x) => [x.person_id, x.id]));
+    const openNotices = notices.filter((n) => !n.cleared_at && memOf[n.person_id]).map((n) => ({ id: n.id, membershipId: memOf[n.person_id], name: names[n.person_id], state: n.state || 'QLD', kind: n.kind, noticeDate: n.notice_date }));
     return json({
+      openNotices,
       people: people.sort((a, b) => a.name.localeCompare(b.name)), former,
-      history: notices.filter((n) => names[n.person_id]).map((n) => ({ id: n.id, name: names[n.person_id], kind: n.kind, noticeDate: n.notice_date, note: n.note, reportedBy: n.reported_name, at: n.created_at, clearedAt: n.cleared_at, clearNote: n.clear_note })),
+      history: notices.filter((n) => names[n.person_id]).map((n) => ({ id: n.id, name: names[n.person_id], state: n.state || 'QLD', kind: n.kind, noticeDate: n.notice_date, note: n.note, reportedBy: n.reported_name, at: n.created_at, clearedAt: n.cleared_at, clearNote: n.clear_note })),
     });
   }
   if ((match = p.match(/^\/bluecard\/([^/]+)\/link$/))) {
@@ -2749,15 +2752,19 @@ async function orgApi(request, env, person, orgId, p) {
     const body = await request.json();
     if (!['suspended', 'cancelled'].includes(body.kind)) throw new HttpError(400, 'Choose suspended or cancelled');
     if (!isDate(body.noticeDate) || body.noticeDate > today) throw new HttpError(400, 'Enter the date on the notice');
-    const open = await first(db, 'SELECT id, kind FROM bluecard_notices WHERE org_id = ? AND person_id = ? AND cleared_at IS NULL', orgId, mem.person_id);
+    // Which state's check the notice is about (Queensland unless another is given)
+    const nState = ['NSW', 'VIC', 'WA', 'SA', 'TAS', 'ACT', 'NT'].includes(body.state) ? body.state : 'QLD';
+    const isQld = nState === 'QLD';
+    const open = await first(db, "SELECT id, kind FROM bluecard_notices WHERE org_id = ? AND person_id = ? AND COALESCE(state, 'QLD') = ? AND cleared_at IS NULL", orgId, mem.person_id, nState);
     if (open && !(open.kind === 'suspended' && body.kind === 'cancelled')) throw new HttpError(409, 'There’s already an open notice for them');
     const id = newId();
     const stmts = [];
     if (open) stmts.push(db.prepare("UPDATE bluecard_notices SET cleared_at = datetime('now'), cleared_by = ?, clear_note = 'Replaced by a cancellation' WHERE id = ?").bind(person.id, open.id));
-    stmts.push(db.prepare('INSERT INTO bluecard_notices (id, org_id, person_id, kind, notice_date, note, reported_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, orgId, mem.person_id, body.kind, body.noticeDate, String(body.note || '').trim().slice(0, 500) || null, person.id));
+    stmts.push(db.prepare('INSERT INTO bluecard_notices (id, org_id, person_id, kind, notice_date, note, reported_by, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, orgId, mem.person_id, body.kind, body.noticeDate, String(body.note || '').trim().slice(0, 500) || null, person.id, isQld ? null : nState));
     await db.batch(stmts);
-    await audit(db, person.id, 'bluecard_notice', 'membership', mem.id, { orgId, kind: body.kind, noticeDate: body.noticeDate });
+    await audit(db, person.id, 'bluecard_notice', 'membership', mem.id, { orgId, kind: body.kind, noticeDate: body.noticeDate, state: nState });
+    const card = isQld ? 'Blue Card' : `${nState} Working with Children Check`;
     // Alert now: this organisation's admins who look after them, and SportsVIA
     const memUnits = (await all(db, 'SELECT unit_id FROM appointments WHERE membership_id = ? AND (end_date IS NULL OR end_date > ?)', mem.id, today)).map((x) => x.unit_id);
     const team = await all(db, `SELECT u.unit_id, pe.id, pe.email, pe.given_name FROM org_users u JOIN people pe ON pe.id = u.person_id WHERE u.org_id = ? AND u.role IN ('owner','admin') AND pe.email != ''`, orgId);
@@ -2771,20 +2778,20 @@ async function orgApi(request, env, person, orgId, p) {
       if (seen.has(r.email)) continue;
       seen.add(r.email);
       const { html, text } = emailLayout(env, {
-        heading: `Blue Card ${word}: ${name}`,
+        heading: `${card} ${word}: ${name}`,
         intro: forSportsVIA
-          ? `${org.name} has recorded a Blue Card Services notice: ${name}’s Blue Card was ${word} on ${body.noticeDate.split('-').reverse().join('/')}. Please review their Blue Card record in SportsVIA.`
-          : `${name}’s Blue Card was ${word} (notice dated ${body.noticeDate.split('-').reverse().join('/')}), as recorded in SportsVIA by ${person.given_name || 'an admin'}. They must not do child-related work${body.kind === 'suspended' ? ' while the suspension is in place' : ''}. They now show as non-compliant for roles that need a Blue Card.`,
-        items: [], button: { label: forSportsVIA ? 'Open SportsVIA' : 'Open the organisation portal', path: forSportsVIA ? '/#/admin' : '/org/#/bluecard' },
+          ? `${org.name} has recorded a notice: ${name}’s ${card} was ${word} on ${body.noticeDate.split('-').reverse().join('/')}. Please review their Blue Card record in SportsVIA.`
+          : `${name}’s ${card} was ${word} (notice dated ${body.noticeDate.split('-').reverse().join('/')}), as recorded in SportsVIA by ${person.given_name || 'an admin'}. They must not do child-related work${body.kind === 'suspended' ? ' while the suspension is in place' : ''}. They now show as non-compliant for roles that need it.`,
+        items: [], button: { label: forSportsVIA ? 'Open SportsVIA' : 'Open the organisation portal', path: forSportsVIA ? '/#/admin' : '/org/#/wwcc' },
         footer: 'This is confidential. Please don’t forward it.',
       });
-      msgs.push({ to: r.email, personId: r.id || null, orgId, kind: 'bluecard', subject: `Blue Card ${word}: ${name} (${org.name})`, html, text, items: [{ name: `Blue Card ${word}` }], sentBy: person.id,
-        notify: { audience: forSportsVIA ? 'sportsvia' : 'org', link: forSportsVIA ? '/#/admin' : '/org/#/bluecard', tone: 'bad', title: `Blue Card ${word}: ${name}`,
+      msgs.push({ to: r.email, personId: r.id || null, orgId, kind: 'bluecard', subject: `${card} ${word}: ${name} (${org.name})`, html, text, items: [{ name: `${card} ${word}` }], sentBy: person.id,
+        notify: { audience: forSportsVIA ? 'sportsvia' : 'org', link: forSportsVIA ? '/#/admin' : '/org/#/wwcc', tone: 'bad', title: `${card} ${word}: ${name}`,
           body: forSportsVIA ? `Recorded by ${org.name}. Notice dated ${body.noticeDate.split('-').reverse().join('/')}.` : `Notice dated ${body.noticeDate.split('-').reverse().join('/')}. They must not do child-related work.` } });
     }
     await sendEmails(env, msgs);
     await notify(db, [{ personId: mem.person_id, orgId, kind: 'bluecard_holder', tone: 'bad', link: '/#/',
-      title: `${org.name} recorded that your Blue Card was ${word}`, body: `Notice dated ${body.noticeDate.split('-').reverse().join('/')}. You’ll show as non-compliant at ${org.name} for roles that need a Blue Card. Contact them if this is wrong.` }]);
+      title: `${org.name} recorded that your ${card} was ${word}`, body: `Notice dated ${body.noticeDate.split('-').reverse().join('/')}. You’ll show as non-compliant at ${org.name} for roles that need it. Contact them if this is wrong.` }]);
     return json({ id, alerted: msgs.length, emailReady: emailReady(env) }, 201);
   }
   if ((match = p.match(/^\/bluecard\/notices\/([^/]+)\/clear$/)) && m === 'POST') {

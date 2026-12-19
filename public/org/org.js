@@ -378,7 +378,11 @@ const needsAction = (m) => m.status === 'active' && ['not_cleared', 'partly_clea
 const memberPill = (m) => (m.status === 'invited' ? ['info', 'Invited'] : withSportsVIA(m) ? ['info', 'SportsVIA checking'] : COMPLIANCE[m.overall] || ['none', m.overall]);
 function reqText(q) {
   if (q.blueCard?.notice) return `Blue Card ${q.blueCard.notice.kind} · notice ${dmy(q.blueCard.notice.noticeDate)}`;
+  if (q.wwccNotice) return `${q.wwccNotice.state} check ${q.wwccNotice.kind} · notice ${dmy(q.wwccNotice.noticeDate)}`;
   if (q.pendingWith === 'link') return 'approved · not linked in the Blue Card portal yet';
+  if (q.pendingWith === 'sa_certificate') return 'not verified yet: upload their Certificate of Interrogation';
+  if (q.pendingWith === 'sa_checking') return 'certificate uploaded · SportsVIA is checking it';
+  if (q.pendingWith === 'sa_rejected') return 'SportsVIA couldn’t accept the certificate: upload it again';
   if (q.result === 'wrong_state') return `only valid in ${(q.validIn || []).join(', ')}; this role is in ${q.placeState}`;
   if (q.result === 'unavailable') return `no ${q.placeState || ''} version on SportsVIA yet: ask SportsVIA to add it`;
   const w = q.pendingWith === 'organisation' ? 'waiting for your approval' : q.pendingWith === 'sportsvia' ? 'you approved · SportsVIA is double-checking' : q.pendingWith === 'both' ? 'waiting for you and SportsVIA' : 'being checked';
@@ -1382,14 +1386,14 @@ function todoItems(members, approvals) {
   }
   // People who aren't compliant because of something they need to do
   for (const m of active.filter(needsAction)) {
-    const theirs = blocking(m).filter((q) => !q.blueCard?.notice && !['organisation', 'link', 'sportsvia', 'both'].includes(q.pendingWith));
+    const theirs = blocking(m).filter((q) => !q.blueCard?.notice && !['organisation', 'link', 'sportsvia', 'both', 'sa_certificate', 'sa_checking', 'sa_rejected'].includes(q.pendingWith));
     if (!theirs.length) continue;
     items.push({ rank: 3, tone: 'bad', m, remind: true, title: `${m.name} isn’t compliant`, sub: [...new Set(theirs.map((q) => `${q.label} ${reqText(q)}`))].join(' · ') });
   }
   // Roles starting soon that aren't ready yet
   for (const m of active) for (const r of m.roles.filter((x) => !x.ended && x.upcoming && !x.ready)) {
     const days = Math.round((Date.parse(r.startDate) - Date.parse(today)) / 86400e3);
-    const theirs = r.blocking.filter((q) => !['organisation', 'link', 'sportsvia', 'both'].includes(q.pendingWith));
+    const theirs = r.blocking.filter((q) => !['organisation', 'link', 'sportsvia', 'both', 'sa_certificate', 'sa_checking', 'sa_rejected'].includes(q.pendingWith));
     items.push({ rank: days <= 14 ? 2.5 : 5.5, tone: days <= 14 ? 'warn' : 'none', m, remind: theirs.length > 0,
       title: `${m.name} starts as ${r.positionName} ${days <= 1 ? (days === 1 ? 'tomorrow' : 'today') : `in ${days} days`} and isn’t ready`,
       sub: `${dmy(r.startDate)} · needs ${[...new Set(r.blocking.map((q) => q.label))].join(', ')}` });
@@ -1885,12 +1889,12 @@ function boardHtml(rows) {
   return `<section class="glass panel"><div class="panel-head"><h2 style="margin:0">National dashboard</h2><span class="muted small">Tap a number to see who</span></div>
     <div class="bd-wrap"><table class="bd"><thead><tr><th>State and place</th>${BOARD_COLS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead><tbody>
     ${states.map((st) => { const sl = rows.filter((x) => x.state === st); const places = [...new Set(sl.map((x) => x.place))].sort();
-      return `<tr class="bd-state"><th>${esc(STATE_NAME[st] || st)}${st === 'QLD' ? `<button class="link small bc-about" data-bcinfo="1">${svg('i', 13, 2.4)} What’s the Blue Card portal?</button>` : ''}</th>${cells(sl, st, '')}<td><button class="btn ghost sm" data-reg="${esc(st)}" title="Download the ${esc(st)} register">${svg('down', 13, 2.6)} Register</button></td></tr>
+      return `<tr class="bd-state"><th>${esc(STATE_NAME[st] || st)}${st === 'QLD' ? `<button class="link small bc-about" data-bcinfo="1">${svg('i', 13, 2.4)} What’s the Blue Card portal?</button>` : st === 'SA' ? `<button class="link small bc-about" data-sainfo="1">${svg('i', 13, 2.4)} What’s the Screening SA portal?</button>` : ''}</th>${cells(sl, st, '')}<td><button class="btn ghost sm" data-reg="${esc(st)}" title="Download the ${esc(st)} register">${svg('down', 13, 2.6)} Register</button></td></tr>
         ${places.length > 1 || places[0] !== 'Organisation-wide' ? places.map((pl) => `<tr class="bd-place"><th>${esc(pl)}</th>${cells(sl.filter((x) => x.place === pl), st, pl)}<td></td></tr>`).join('') : ''}`; }).join('')}
     </tbody></table></div>
     <div class="bd-phone">${states.map((st) => { const sl = rows.filter((x) => x.state === st); const places = [...new Set(sl.map((x) => x.place))].sort();
       const chips = (list, place) => BOARD_COLS.slice(1).map(([k, l, f]) => [k, l, list.filter(f).length]).filter(([, , n]) => n).map(([k, l, n]) => `<button class="bd-chip ${k === 'missing' || k === 'd30' ? 't-bad' : k === 'pending' || k === 'd60' ? 't-warn' : k === 'ok' ? 't-ok' : ''}" data-bd="${esc(`${st}|${place || ''}|${k}`)}"><b>${n}</b> ${esc(l === '≤30 days' ? 'expire ≤30 days' : l === '31–60' ? 'expire 31–60 days' : l === '61–90' ? 'expire 61–90 days' : l.toLowerCase())}</button>`).join('');
-      return `<div class="bd-card"><div class="bd-card-head"><button class="link bd-card-name" data-bd="${esc(`${st}||all`)}">${esc(STATE_NAME[st] || st)} <span class="muted">· ${sl.length} ${sl.length === 1 ? 'person' : 'people'}</span></button>${st === 'QLD' ? `<button class="link small bc-about" data-bcinfo="1">${svg('i', 13, 2.4)} What’s the Blue Card portal?</button>` : ''}<button class="btn ghost sm" data-reg="${esc(st)}">${svg('down', 13, 2.6)} Register</button></div>
+      return `<div class="bd-card"><div class="bd-card-head"><button class="link bd-card-name" data-bd="${esc(`${st}||all`)}">${esc(STATE_NAME[st] || st)} <span class="muted">· ${sl.length} ${sl.length === 1 ? 'person' : 'people'}</span></button>${st === 'QLD' ? `<button class="link small bc-about" data-bcinfo="1">${svg('i', 13, 2.4)} What’s the Blue Card portal?</button>` : st === 'SA' ? `<button class="link small bc-about" data-sainfo="1">${svg('i', 13, 2.4)} What’s the Screening SA portal?</button>` : ''}<button class="btn ghost sm" data-reg="${esc(st)}">${svg('down', 13, 2.6)} Register</button></div>
         <div class="bd-chips">${chips(sl, '')}</div>
         ${places.length > 1 ? `<details class="bd-places"><summary>By place</summary>${places.map((pl) => `<div class="bd-place-row"><div class="meta">${esc(pl)}</div><div class="bd-chips">${chips(sl.filter((x) => x.place === pl), pl)}</div></div>`).join('')}</details>` : ''}</div>`; }).join('')}</div>
     <p class="small muted desk-text" style="margin:8px 0 0">Each register lists everyone who needs that state’s check: their number, type, expiry, your decision and who made it, the state steps you’ve done, and any exemption. Victoria’s starts with the first 8 characters of the card number and the surname, ready to copy into the status checker’s bulk check.</p></section>`;
@@ -1933,7 +1937,7 @@ function drawWwcc(w) {
   const qldLink = bc.people.filter((x) => !x.linkedOn && !x.notice && x.card);
   const qldDelinkDue = new Set(w.people.filter((p2) => p2.due.some((d2) => d2.step === 'qld_delinked')).map((p2) => p2.membershipId));
   const qldFormer = bc.former.filter((x) => !qldDelinkDue.has(x.membershipId));
-  const notices = bc.people.filter((x) => x.notice);
+  const notices = bc.openNotices || [];
   const qldLinked = bc.people.filter((x) => x.linkedOn && !x.notice);
   const extraDue = qldLink.length + qldFormer.length;
   const todoN = w.dueCount + extraDue;
@@ -1941,7 +1945,7 @@ function drawWwcc(w) {
   const active = w.exemptions.filter((e) => e.active), past = w.exemptions.filter((e) => !e.active);
   const doneList = w.people.filter((p2) => p2.done.length);
   main.innerHTML = `
-    <div class="page-head"><h1>Working with Children</h1>${bc.people.length || bc.former.length ? `<div class="head-btns">${canManage() && bc.people.length ? '<button class="btn ghost danger-text" id="bcpick"><span class="desk-text">Record a blue card notice</span><span class="phone-text">Record a notice</span></button>' : ''}</div>` : '<span class="muted small">Every state’s checks, steps and exemptions in one place</span>'}</div>
+    <div class="page-head"><h1>Working with Children</h1>${canManage() && board.length ? '<div class="head-btns"><button class="btn ghost danger-text" id="bcpick">Record a notice or WWCC cancellation</button></div>' : '<span class="muted small">Every state’s checks, steps and exemptions in one place</span>'}</div>
     <div class="wwcc-page">
     <div class="tiles">
       <div class="glass tile ${w.overdue || notices.length ? 'bad' : todoN ? 'warn' : 'ok'}"><div class="n">${todoN}</div><div class="l">State steps to do${w.overdue ? ` · ${w.overdue} overdue` : ''}</div></div>
@@ -1949,11 +1953,11 @@ function drawWwcc(w) {
       ${w.act.length ? `<div class="glass tile"><div class="n">${w.act.length}</div><div class="l">On your ACT staff list</div></div>` : ''}
       ${board.some((x) => x.gate) ? `<div class="glass tile bad"><div class="n">${board.filter((x) => x.gate).length}</div><div class="l">Starting without a check</div></div>` : ''}
     </div>
-    ${notices.length ? `<section class="glass panel gate-panel"><h2>Blue card suspended or cancelled <span class="badge-n bad">${notices.length}</span></h2>
-      <p class="muted small" style="margin-top:0">They must not do child-related work while their Queensland blue card is suspended or cancelled.</p>
-      <ul class="olist">${notices.map((x) => `<li><div class="orow">${orb('bad', 30)}<div class="grow"><div class="title">${esc(x.name)}: ${x.notice.kind === 'suspended' ? 'suspended' : 'cancelled'}</div>
-        <div class="meta">Notice dated ${dmy(x.notice.noticeDate)} · ${esc(x.neededBy.join(', ') || 'No role needs it')}</div></div>
-        ${canManage() ? `<button class="btn ghost sm" data-clear="${esc(x.notice.id)}" data-kind="${x.notice.kind}" data-name="${esc(x.name)}">${x.notice.kind === 'suspended' ? 'Suspension ended' : 'Correct this'}</button>` : ''}</div></li>`).join('')}</ul></section>` : ''}
+    ${notices.length ? `<section class="glass panel gate-panel"><h2>Suspended or cancelled <span class="badge-n bad">${notices.length}</span></h2>
+      <p class="muted small" style="margin-top:0">They must not do child-related work in that state while their check is suspended or cancelled.</p>
+      <ul class="olist">${notices.map((x) => `<li><div class="orow">${orb('bad', 30)}<div class="grow"><div class="title">${esc(x.name)}: ${x.state === 'QLD' ? 'blue card' : `${esc(x.state)} check`} ${x.kind === 'suspended' ? 'suspended' : 'cancelled'}</div>
+        <div class="meta">${esc(STATE_NAME[x.state] || x.state)} · notice dated ${dmy(x.noticeDate)}</div></div>
+        ${canManage() ? `<button class="btn ghost sm" data-clear="${esc(x.id)}" data-kind="${x.kind}" data-name="${esc(x.name)}">${x.kind === 'suspended' ? 'Suspension ended' : 'Correct this'}</button>` : ''}</div></li>`).join('')}</ul></section>` : ''}
     ${gateHtml(board)}
     ${boardHtml(board)}
     ${(w.requests || []).length ? `<section class="glass panel exreq-panel"><h2>Exemption requests <span class="badge-n">${w.requests.length}</span></h2>
@@ -1965,7 +1969,9 @@ function drawWwcc(w) {
         ${r.hasFile ? `<button class="link small" data-exfile="${esc(r.id)}">${svg('doc', 14, 2)} ${esc(r.fileName || 'View proof')}</button>` : ''}</div>
         ${canManage() ? `<span class="rbtns" style="flex-direction:column;gap:6px"><button class="btn sm" data-exok="${esc(r.id)}">Approve</button><button class="btn ghost sm" data-exno="${esc(r.id)}">Decline</button></span>` : ''}</div></li>`).join('')}</ul></section>` : ''}
     <section class="glass panel"><h2>To do</h2>
-      ${todoN ? `<ul class="olist" data-fold>${qldLink.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)}: Link them in the Blue Card Organisation Portal</div>
+      ${todoN ? `<ul class="olist" data-fold>${w.saPortalNeeded ? `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">Set up your organisation in the Screening SA portal</div>
+        <div class="meta">South Australia · once, before you can verify anyone: register with the Screening Unit and nominate who’ll use the portal</div></div>
+        <div class="row-btns"><a class="btn ghost sm" href="${SA_REGISTER}" target="_blank" rel="noopener"><span class="desk-text">Register your organisation</span><span class="phone-text">Register</span></a>${isOrgAdmin() ? '<button class="btn sm" id="saportal">Mark done</button>' : ''}</div></div></li>` : ''}${qldLink.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)}: Link them in the Blue Card Organisation Portal</div>
         <div class="meta">Queensland · their blue card only counts once you’ve linked them · ${esc(x.card.number || '')}${x.card.expiryDate ? ` · expires ${dmy(x.card.expiryDate)}` : ''}</div></div>
         <div class="row-btns"><a class="btn ghost sm" href="${BC_PORTAL}" target="_blank" rel="noopener"><span class="desk-text">Open the Organisation Portal</span><span class="phone-text">Open portal</span></a>${canManage() ? `<button class="btn sm" data-link="${esc(x.membershipId)}" data-name="${esc(x.name)}">Mark done</button>` : ''}</div></div></li>`).join('')}
         ${qldFormer.map((x) => `<li><div class="orow">${orb('warn', 30)}<div class="grow"><div class="title">${esc(x.name)} <span class="meta">(left)</span>: Delink them in the Blue Card Organisation Portal</div>
@@ -1989,23 +1995,37 @@ function drawWwcc(w) {
       <p class="muted small" style="margin-top:0">Access Canberra asks organisations to email their staff list (names, dates of birth, WWVP registration numbers and expiry dates) to <a href="mailto:wwvp@act.gov.au">wwvp@act.gov.au</a>. Download it here and attach it to your email. Dates of birth come from each person’s passport.</p>
       <ul class="olist">${w.act.map((a) => `<li><div class="orow"><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${a.registration ? `WWVP ${esc(a.registration)}${a.expiry ? ` · expires ${dmy(a.expiry)}` : ''}${a.checked ? '' : ' · being checked'}` : 'No WWVP registration added yet'}</div></div></div></li>`).join('')}</ul></section>` : ''}
     ${dutiesHtml(board)}
-    ${doneList.length || qldLinked.length ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0) + qldLinked.length})</summary><ul class="olist">${qldLinked.map((x) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(x.name)}: Linked in the Blue Card Organisation Portal</div><div class="meta">${dmy(x.linkedOn)}${x.linkedBy ? ` · ${esc(x.linkedBy)}` : ''}</div></div>${canManage() ? `<button class="btn ghost sm danger-text" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}">Record a notice</button>` : ''}</div></li>`).join('')}${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}${d2.svCheckedAt ? ` · checked by SportsVIA ${dmy(d2.svCheckedAt.slice(0, 10))}` : ''}</div>${d2.hasFile ? `<button class="link small" data-stfile="${esc(p2.membershipId)}|${esc(d2.step)}">${svg('doc', 14, 2)} ${esc(d2.fileName || 'Certificate')}</button>` : ''}</div>
+    ${doneList.length || qldLinked.length || w.saPortal ? `<section class="glass panel"><details class="sub-details"><summary>Steps already done (${doneList.reduce((n, p2) => n + p2.done.length, 0) + qldLinked.length + (w.saPortal ? 1 : 0)})</summary><ul class="olist">${w.saPortal ? `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">Your organisation is set up in the Screening SA portal</div><div class="meta">${dmy(w.saPortal.on)}${w.saPortal.by ? ` · ${esc(w.saPortal.by)}` : ''}${w.saPortal.ref ? ` · ${esc(w.saPortal.ref)}` : ''}</div></div>${isOrgAdmin() ? '<button class="btn ghost sm" id="saportalundo">Undo</button>' : ''}</div></li>` : ''}${qldLinked.map((x) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(x.name)}: Linked in the Blue Card Organisation Portal</div><div class="meta">${dmy(x.linkedOn)}${x.linkedBy ? ` · ${esc(x.linkedBy)}` : ''}</div></div>${canManage() ? `<button class="btn ghost sm danger-text" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}">Record a notice</button>` : ''}</div></li>`).join('')}${doneList.map((p2) => p2.done.map((d2) => `<li><div class="orow">${orb('ok', 26)}<div class="grow"><div class="title">${esc(p2.name)}: ${esc(d2.word)}</div><div class="meta">${dmy(d2.on)}${d2.note ? ` · ${esc(d2.note)}` : ''}${d2.svCheckedAt ? ` · checked by SportsVIA ${dmy(d2.svCheckedAt.slice(0, 10))}` : ''}</div>${d2.hasFile ? `<button class="link small" data-stfile="${esc(p2.membershipId)}|${esc(d2.step)}">${svg('doc', 14, 2)} ${esc(d2.fileName || 'Certificate')}</button>` : ''}</div>
       ${canManage() ? `<button class="link small" data-undo="${esc(d2.step)}" data-mid="${esc(p2.membershipId)}">Undo</button>` : ''}</div></li>`).join('')).join('')}</ul></details></section>` : ''}
-    ${bc.history.length ? `<section class="glass panel"><details class="sub-details"><summary>Blue card notice history (${bc.history.length})</summary><ul class="olist">${bc.history.map((h) => `<li><div class="orow"><div class="grow">
-      <div class="title">${esc(h.name)}: ${h.kind === 'suspended' ? 'suspended' : 'cancelled'} (notice ${dmy(h.noticeDate)})</div>
+    ${bc.history.length ? `<section class="glass panel"><details class="sub-details"><summary>Notice history (${bc.history.length})</summary><ul class="olist">${bc.history.map((h) => `<li><div class="orow"><div class="grow">
+      <div class="title">${esc(h.name)}: ${h.state && h.state !== 'QLD' ? `${esc(h.state)} check` : 'blue card'} ${h.kind === 'suspended' ? 'suspended' : 'cancelled'} (notice ${dmy(h.noticeDate)})</div>
       <div class="meta">Recorded by ${esc(h.reportedBy || 'an admin')} on ${dmy(h.at)}${h.note ? ` · ${esc(h.note)}` : ''}${h.clearedAt ? ` · Closed ${dmy(h.clearedAt)}: ${esc(h.clearNote || '')}` : ''}</div></div>
       ${pill(h.clearedAt ? 'none' : 'bad', h.clearedAt ? 'Closed' : 'Open')}</div></li>`).join('')}</ul></details></section>` : ''}
     </div>`;
   bindBlueCardActions();
   document.getElementById('bcpick')?.addEventListener('click', () => {
-    modal(`<h2>Record a blue card notice</h2><p class="muted small">Who did Blue Card Services send a suspension or cancellation notice about?</p>
-      <ul class="olist">${bc.people.filter((x) => !x.notice).map((x) => `<li><button class="orow link-row" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}" style="width:100%;text-align:left;background:none;border:0;color:inherit;cursor:pointer"><div class="grow"><div class="title">${esc(x.name)}</div><div class="meta">${esc(x.neededBy.join(', ') || '')}</div></div>›</button></li>`).join('')}</ul>`);
+    // Everyone in a role that needs a Working with Children Check, once per state, without an open notice for that state
+    const open = new Set(notices.map((n) => `${n.membershipId}|${n.state}`));
+    const seen = new Set(), list = board.filter((x) => { const k = `${x.membershipId}|${x.state}`; if (seen.has(k) || open.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.name.localeCompare(b.name));
+    const d = modal(`<h2>Record a notice or WWCC cancellation</h2><p class="muted small">When a state tells you someone’s Working with Children Check has been suspended or cancelled (for example, a Blue Card Services notice in Queensland). Choose the person and the state.</p>
+      <input type="search" class="search-in" id="npsearch" placeholder="Search name or role" aria-label="Search name or role" autocomplete="off" style="width:100%;margin-bottom:10px">
+      <ul class="olist" id="nplist">${list.map((x) => `<li data-q="${esc(`${x.name} ${x.roles.join(' ')} ${STATE_NAME[x.state] || ''} ${x.state}`.toLowerCase())}"><button class="orow link-row" data-notice="${esc(x.membershipId)}" data-name="${esc(x.name)}" data-state="${esc(x.state)}" style="width:100%;text-align:left;background:none;border:0;color:inherit;cursor:pointer"><div class="grow"><div class="title">${esc(x.name)}</div><div class="meta">${esc(STATE_NAME[x.state] || x.state)} · ${esc(x.roles.join(', '))}</div></div>›</button></li>`).join('') || '<li class="muted small">No one is in a role that needs a Working with Children Check.</li>'}</ul>
+      <p class="muted small" id="npnone" hidden>No one matches.</p>`);
+    const inp = d.querySelector('#npsearch');
+    inp.oninput = () => { const t = inp.value.trim().toLowerCase(); let n = 0; for (const li of d.querySelectorAll('#nplist [data-q]')) { const hit = !t || li.dataset.q.includes(t); li.hidden = !hit; if (hit) n++; } d.querySelector('#npnone').hidden = n > 0; };
+    setTimeout(() => inp.focus(), 50);
     bindBlueCardActions();
   });
   for (const b of main.querySelectorAll('[data-step]')) b.onclick = () => stepForm(b.dataset.mid, b.dataset.step, b.dataset.name);
   for (const b of main.querySelectorAll('[data-bd]')) b.onclick = () => boardList(board, b.dataset.bd);
   for (const b of main.querySelectorAll('[data-reg]')) b.onclick = () => downloadRegister(b.dataset.reg);
   for (const b of main.querySelectorAll('[data-bcinfo]')) b.onclick = blueCardInfo;
+  for (const b of main.querySelectorAll('[data-sainfo]')) b.onclick = saPortalInfo;
+  document.getElementById('saportal')?.addEventListener('click', saPortalForm);
+  document.getElementById('saportalundo')?.addEventListener('click', async () => {
+    if (!(await confirmBox('Undo the Screening SA portal set-up?', 'It goes back on your To do list.', 'Undo'))) return;
+    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/sa-portal`, { method: 'POST', body: JSON.stringify({ clear: true }) }); fresh(); render(); } catch (x) { flash(x.message, 'bad'); }
+  });
   // Phones: long lists show the first four, with a button for the rest
   for (const ul of main.querySelectorAll('ul[data-fold]')) {
     const n = ul.children.length; if (n <= 4) continue;
@@ -2087,6 +2107,51 @@ function exemptionForm(w) {
 const BC_PORTAL = 'https://orgportal.bluecard.qld.gov.au/';
 const BC_LINKING = 'https://www.qld.gov.au/jobs/blue-card/organisations/linking-requirements-for-organisations';
 const BC_CHECKER = 'https://www.qld.gov.au/law/laws-regulated-industries-and-accountability/queensland-laws-and-regulations/regulated-industries-and-licensing/blue-card/organisations/valid';
+// South Australia's Screening Unit organisation portal: what it is and how SportsVIA fits in
+const SA_REGISTER = 'https://organisationregistration.workerscreening.sa.gov.au/';
+const SA_PORTAL = 'https://organisation.workerscreening.sa.gov.au';
+const SA_OBLIGATIONS = 'https://www.sa.gov.au/topics/rights-and-law/rights-and-responsibilities/screening-checks/screening-wwcc/for-organisations/your-obligations-and-responsibilities';
+function saPortalInfo() {
+  modal(`<h2>The Screening SA organisation portal</h2>
+    <div class="bc-info">
+      <h3>What it is</h3>
+      <p>South Australia’s Screening Unit (Department of Human Services) runs an online <b>organisation portal</b>. South Australia has no card: each person has a <b>Screening Reference Number (SRN)</b>, and organisations use the portal to verify their check and follow it.</p>
+      <h3>What South Australia asks of you</h3>
+      <ul>
+        <li><b>Register your organisation</b> with the Screening Unit and set up your organisation portal, with nominated users whose details you keep up to date.</li>
+        <li><b>Verify each person before they start</b> in a prescribed position, by generating a <b>Certificate of Interrogation</b> in the portal. Sighting their outcome email isn’t enough.</li>
+        <li><b>Register an interest</b> in each person, so the Screening Unit emails you if their check changes (for example, when it expires).</li>
+        <li>Keep records of your prescribed positions and when you verified each person, make sure checks are renewed every 5 years, and remove anyone who is prohibited or whose check has expired from child-related work straight away.</li>
+      </ul>
+      <h3>How SportsVIA fits in</h3>
+      <ul>
+        <li>Record that your organisation is set up in the portal (once).</li>
+        <li>For each person, <b>upload their Certificate of Interrogation</b>. SportsVIA checks it matches their SRN, name and date of birth. <b>They aren’t compliant until it’s verified</b>, and their page says they can’t work with children yet.</li>
+        <li>Then mark that you’ve <b>registered an interest</b> in them. SportsVIA reminds you to verify again every 5 years.</li>
+      </ul>
+      <div class="bc-links">
+        <a class="btn" href="${SA_PORTAL}" target="_blank" rel="noopener"><span class="desk-text">Open the organisation portal</span><span class="phone-text">Open portal</span></a>
+        <a class="btn ghost" href="${SA_REGISTER}" target="_blank" rel="noopener">Register your organisation</a>
+        <a class="btn ghost" href="${SA_OBLIGATIONS}" target="_blank" rel="noopener">Your obligations (sa.gov.au)</a>
+      </div>
+      <p class="small muted">General information only, not legal advice. Screening Unit enquiries: 1300 321 592.</p>
+    </div>`, { wide: true });
+}
+// Recording that the organisation is registered with the Screening Unit and has its organisation portal
+function saPortalForm() {
+  const today = new Date(Date.now() + 36e6).toISOString().slice(0, 10);
+  const d = modal(`<h2>Your Screening SA organisation portal</h2>
+    <p class="muted small">Do this once: register your organisation with the Screening Unit, and set up your organisation portal with the people who’ll verify checks.</p>
+    <div class="bc-links" style="margin:0 0 12px"><a class="btn ghost sm" href="${SA_REGISTER}" target="_blank" rel="noopener">Register your organisation</a><a class="btn ghost sm" href="${SA_PORTAL}" target="_blank" rel="noopener">Open the portal</a></div>
+    <form class="stack" id="spf"><label class="field">Set up on<input type="date" name="on" value="${today}" max="${today}" required></label>
+      <label class="field">Organisation ID or reference <span class="hint">optional</span><input name="ref" maxlength="60" placeholder="As shown in the portal"></label>
+      <button class="btn">Mark as set up</button></form>`);
+  d.querySelector('#spf').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try { await api(`/org/${encodeURIComponent(orgId)}/wwcc/sa-portal`, { method: 'POST', body: JSON.stringify({ on: f.on.value, ref: f.ref.value }) }); fresh(); flash('Recorded'); closeDrawer(); render(); }
+    catch (x) { flash(x.message, 'bad'); }
+  };
+}
 function blueCardInfo() {
   modal(`<h2>The Blue Card Organisation Portal</h2>
     <div class="bc-info">
@@ -2139,19 +2204,20 @@ function bindBlueCardActions() {
     try { await api(`${base}/${encodeURIComponent(b.dataset.delink)}/link`, { method: 'DELETE' }); after('Marked as de-linked'); } catch (x) { flash(x.message, 'bad'); }
   };
   for (const b of document.querySelectorAll('[data-notice]')) b.onclick = () => {
-    const d = modal(`<h2>Record a Blue Card notice</h2>
-      <p class="muted small">Use this when Blue Card Services tells you ${esc(b.dataset.name)}’s Blue Card has been suspended or cancelled. They’ll show as non-compliant straight away, and your admins and SportsVIA will be emailed. Only your organisation’s admins, SportsVIA and ${esc(b.dataset.name.split(' ')[0])} can see this.</p>
+    const st = b.dataset.state || 'QLD', qld = st === 'QLD', what = qld ? 'Blue Card' : `${STATE_NAME[st] || st} Working with Children Check`;
+    const d = modal(`<h2>Record a ${qld ? 'Blue Card notice' : 'notice or cancellation'}</h2>
+      <p class="muted small">Use this when ${qld ? 'Blue Card Services' : `${esc(STATE_NAME[st] || st)}`} tells you ${esc(b.dataset.name)}’s ${esc(what)} has been suspended or cancelled. They’ll show as non-compliant straight away, and your admins and SportsVIA will be emailed. Only your organisation’s admins, SportsVIA and ${esc(b.dataset.name.split(' ')[0])} can see this.</p>
       <form id="nf2">
         <div class="seg"><label><input type="radio" name="k" value="suspended" required> Suspended</label><label><input type="radio" name="k" value="cancelled"> Cancelled</label></div>
         <label class="field">Date on the notice<input type="date" name="d" required max="${new Date(Date.now() + 36e6).toISOString().slice(0, 10)}"></label>
         <label class="field">Note <span class="hint">optional, e.g. notice reference</span><input name="n" maxlength="300"></label>
-        <p class="small"><b>They must not do child-related work</b> while their card is suspended or cancelled.</p>
+        <p class="small"><b>They must not do child-related work${qld ? '' : ` in ${esc(STATE_NAME[st] || st)}`}</b> while their check is suspended or cancelled.</p>
         <button class="btn danger block">Record notice and alert admins</button><div id="no"></div></form>`);
     d.querySelector('#nf2').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;
       try {
-        const r = await api(`${base}/${encodeURIComponent(b.dataset.notice)}/notice`, { method: 'POST', body: JSON.stringify({ kind: f.k.value, noticeDate: f.d.value, note: f.n.value }) }).then((x) => x.json());
+        const r = await api(`${base}/${encodeURIComponent(b.dataset.notice)}/notice`, { method: 'POST', body: JSON.stringify({ kind: f.k.value, noticeDate: f.d.value, note: f.n.value, state: st }) }).then((x) => x.json());
         closeDrawer(); after(r.emailReady ? `Recorded. ${r.alerted} ${r.alerted === 1 ? 'person' : 'people'} emailed.` : 'Recorded. Alert emails will send once email is switched on.');
       } catch (x) { d.querySelector('#no').innerHTML = `<div class="error">${esc(x.message)}</div>`; }
     };
@@ -2605,6 +2671,19 @@ async function drawFormer(id) {
     drawFormer(id);
   });
 }
+// A red banner when a role needs a Working with Children Check that isn't met for that state: they can't work with children yet
+const wwOk = (q) => ['met', 'expiring', 'grace', 'exempt', 'manual_check'].includes(q.result);
+function cannotWorkBanner(m, first) {
+  if (m.status !== 'active') return '';
+  const gaps = [];
+  for (const r of (m.roles || []).filter((x) => !x.ended)) for (const q of r.requirements.filter((x) => x.level === 'mandatory' && isWwReq(x) && !wwOk(x))) {
+    if (!gaps.some((g) => g.state === q.placeState)) gaps.push({ state: q.placeState, why: reqText(q), role: r.positionName });
+  }
+  if (!gaps.length) return '';
+  return `<div class="cannot-work" role="alert">${svg('x', 20, 2.8)}<div><b>${esc(first)} can’t work with children yet.</b>
+    ${gaps.map((g) => `<div class="meta">${esc(STATE_NAME[g.state] || g.state)} (${esc(g.role)}): ${esc(g.why)}</div>`).join('')}
+    <div class="meta">Don’t roster them for child-related work until their Working with Children Check is done for ${gaps.length > 1 ? 'each state' : 'that state'}.</div></div></div>`;
+}
 function drawPerson(m, ap) {
   const roles = m.roles.filter((r) => !r.ended);
   const waiting = ap.waiting.filter((a) => a.membershipId === m.membershipId);
@@ -2623,6 +2702,7 @@ function drawPerson(m, ap) {
       <button class="btn" id="premind">Send reminder</button>
       <button class="btn ghost" id="paddrole">Add a role</button>
       ${isOrgAdmin() ? `<button class="btn ghost danger-text" id="pend">Remove from organisation</button>` : ''}</div>` : ''}
+    ${cannotWorkBanner(m, first)}
     ${withSportsVIA(m) ? `<div class="sv-note">${svg('clock', 18, 2.4)}<div><b>Nothing for you to do.</b> You’ve approved ${esc(first)}’s qualifications. SportsVIA is double-checking the documents, and they’ll be compliant as soon as that’s done.</div></div>` : ''}
     ${waiting.length ? `<h2 class="sect">Waiting for your approval <span class="badge-n">${waiting.length}</span></h2>${waiting.map(approvalCard).join('')}` : ''}
     <h2 class="sect">Roles</h2>
@@ -2960,7 +3040,6 @@ function drawReports() {
     <h2 class="sect">At a glance</h2>
     <div class="chart-grid" id="charts">${chartCards(cache.members || [])}</div>
     <div class="rep-grid">
-      <a class="glass panel rep-card" href="#pack" id="topack"><span class="rep-ic">${svg('pack', 22, 2)}</span><div><h3>Evidence pack</h3><p>A summary plus copies of the certificates, for chosen people and qualifications. Great for Blue Card audits.</p><span class="rep-go">Build a pack ›</span></div></a>
       <a class="glass panel rep-card" href="#/expiring"><span class="rep-ic">${svg('cal', 22, 2)}</span><div><h3>Expiry outlook</h3><p>What expires in the next 30, 60 or 90 days, and who it affects. Download it as a spreadsheet below.</p><span class="rep-go">Open ›</span></div></a>
       <button class="glass panel rep-card" id="chartpdf"><span class="rep-ic">${svg('tree', 22, 2)}</span><div><h3>Organisation structure</h3><p>A chart of your sites, sports and clubs: who looks after each, the roles held there and how compliant they are. Use it to check your structure is right.</p><span class="rep-go">Download PDF ›</span></div></button>
     </div>
@@ -3040,7 +3119,6 @@ function drawReports() {
   document.getElementById('chartpdf').onclick = (e) => downloadChart(e.currentTarget);
   const setPack = (open) => { packOpen = open; const t = document.getElementById('packtoggle'); t.classList.toggle('on', open); t.setAttribute('aria-expanded', open); document.getElementById('packbody').hidden = !open; };
   document.getElementById('packtoggle').onclick = () => setPack(!packOpen);
-  document.getElementById('topack').onclick = (e) => { e.preventDefault(); setPack(true); document.getElementById('pack').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   document.getElementById('histbtn').onclick = () => {
     modal('<h2>Report history</h2><p class="small muted" style="margin:0 0 12px">The last 10 reports and spreadsheets downloaded, and who downloaded them.</p><ul class="rep-hist" id="rephist"><li class="muted small">Loading…</li></ul>');
     drawReportHistory();

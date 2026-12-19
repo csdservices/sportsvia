@@ -1296,6 +1296,8 @@ test('SA: SRN, applicant type (tertiary student counts for paid work), and the C
   assert.equal(r.status, 400); assert.match((await r.json()).error, /employee check/);
   r = await submit(p, e({ licenceNumber: 'SRN 1162-5472', cardType: 'student' }));
   assert.equal(r.status, 201);
+  const saRecId = (await r.json()).id;
+  await post(`/api/admin/records/${saRecId}/review`, admin, { decision: 'verified', validityChecked: true });
   // Organisation side: verifying needs the certificate uploaded
   const site = (await (await post('/api/org/gsa/units', owner, { kind: 'site', name: 'Adelaide pool (SA test)', address: { street: '1 Pool Rd', suburb: 'Adelaide', state: 'SA', postcode: '5000' } })).json()).id;
   const role = await (await post('/api/org/gsa/roles', owner, { name: 'Coach (SA test)', requirements: [{ level: 'mandatory', rule: { family: 'wwcc_paid' } }] })).json();
@@ -1308,10 +1310,24 @@ test('SA: SRN, applicant type (tertiary student counts for paid work), and the C
   const fd = new FormData(); fd.append('membershipId', person.membershipId); fd.append('step', 'sa_verified');
   fd.append('file', new File([new Uint8Array([37, 80, 68, 70])], 'certificate.pdf', { type: 'application/pdf' }));
   assert.equal((await call('/api/org/gsa/wwcc/steps', { cookie: owner, method: 'POST', form: fd })).status, 200);
+  // Not compliant in SA until the certificate is verified (sighting the outcome email isn't enough)
+  await post(`/api/org/gsa/records/${saRecId}/approval`, owner, { decision: 'approved' });
+  const saReq = async () => (await get('/api/org/gsa/members', owner)).find((x) => x.membershipId === person.membershipId).roles.flatMap((r) => r.requirements).find((q) => q.placeState === 'SA');
+  assert.equal((await saReq()).pendingWith, 'sa_checking', 'approved, certificate with SportsVIA: not compliant yet');
+  // The organisation's own Screening SA portal: on the To do list until recorded
+  let wsa = await get('/api/org/gsa/wwcc', owner);
+  assert.equal(wsa.saPortalNeeded, true);
+  assert.equal((await post('/api/org/gsa/wwcc/sa-portal', owner, { on: '2026-12-01', ref: 'ORG-123' })).status, 200);
+  wsa = await get('/api/org/gsa/wwcc', owner);
+  assert.equal(wsa.saPortalNeeded, false);
+  assert.equal(wsa.saPortal.ref, 'ORG-123');
   // Uploaded: with SportsVIA for checking, not done yet, and not on the organisation's to-do count
   const sam = async () => (await get('/api/org/gsa/wwcc', owner)).people.find((x) => x.name === 'Sam Adelaide');
   let st = (await sam()).due.find((d) => d.step === 'sa_verified');
   assert.ok(st.waiting);
+  const held = await saReq();
+  assert.notEqual(held.result, 'met', 'certificate with SportsVIA: still not compliant');
+  assert.equal(held.pendingWith, 'sa_checking');
   assert.ok(!(await sam()).done.some((d) => d.step === 'sa_verified'));
   assert.equal((await call(`/api/org/gsa/wwcc/steps/${person.membershipId}/sa_verified/file`, { cookie: owner })).status, 200);
   // The Control Centre sees it, with their SRN
@@ -1332,6 +1348,7 @@ test('SA: SRN, applicant type (tertiary student counts for paid work), and the C
   const done = (await sam()).done.find((d) => d.step === 'sa_verified');
   assert.ok(done && done.hasFile && done.svCheckedAt);
   assert.ok(!(await sam()).due.some((d) => d.step === 'sa_verified'));
+  assert.equal((await saReq()).result, 'met', 'verified: compliant in SA');
 });
 
 test('TAS RWVP: registration number keeps its leading zero, class required, Volunteering refused for paid work', async () => {
@@ -1485,7 +1502,7 @@ test('date obtained is required (a WWCC needs its expiry instead), a WWCC needs 
   const neither = await submit(p, { qualTypeId: 'wwcc_volunteer', licenceNumber: '1111111/1' });
   assert.match((await neither.json()).error, /expiry date/);
   // Paid or Volunteer must be chosen, and a V card isn't accepted for paid work
-  assert.match((await (await submit(p, { qualTypeId: 'wwcc_paid', expiryDate: '2029-08-20', licenceNumber: '2222222/1', cardType: null })).json()).error, /Paid \(P\) or Volunteer \(V\)/);
+  assert.match((await (await submit(p, { qualTypeId: 'wwcc_paid', expiryDate: '2029-08-20', licenceNumber: '2222222/1', cardType: null })).json()).error, /Paid \(P\), Volunteer \(V\) or an Exemption card \(E\)/);
   const v = await submit(p, { qualTypeId: 'wwcc_paid', expiryDate: '2029-08-20', licenceNumber: '2222222/1', cardType: 'volunteer' });
   assert.equal(v.status, 400);
   assert.match((await v.json()).error, /can’t be accepted for paid work/);
@@ -1495,6 +1512,12 @@ test('date obtained is required (a WWCC needs its expiry instead), a WWCC needs 
   const pvRow = env.DB._raw.prepare('SELECT card_type, provider FROM qualification_records WHERE id = ?').get((await pv.json()).id);
   assert.equal(pvRow.card_type, 'paid');
   assert.equal(pvRow.provider, 'Queensland Government', 'a Blue Card is always issued by the Queensland Government');
+  // A Queensland exemption card (E, registered teachers and police officers) counts for paid and volunteer work
+  const ex = await submit(p, { qualTypeId: 'wwcc_paid', expiryDate: '2029-10-01', licenceNumber: '4444444/1', cardType: 'exemption' });
+  assert.equal(ex.status, 201);
+  assert.equal(env.DB._raw.prepare('SELECT card_type FROM qualification_records WHERE id = ?').get((await ex.json()).id).card_type, 'exemption');
+  // Other states don't have one
+  assert.equal(env.DB._raw.prepare("SELECT 1 AS x FROM qualification_records WHERE card_type = 'exemption' AND qual_type_id != 'wwcc_paid' AND qual_type_id != 'wwcc_volunteer'").get(), undefined);
 });
 
 test('a new certificate updates the old one, which is kept as history', async () => {
@@ -1876,6 +1899,21 @@ test('WWCC: yearly re-checks come back, and each state has a register to downloa
   assert.equal((await call(`/api/org/${O}/wwcc/register.csv?state=XX`, { cookie: ow })).status, 400);
   const nsw = await (await call(`/api/org/${O}/wwcc/register.csv?state=NSW`, { cookie: ow })).text();
   assert.doesNotMatch(nsw, /Ria Coach/, 'only people who need that state’s check');
+  // A notice for any state: a Victorian cancellation makes her VIC check not count
+  const vr = await submit(rc, { qualTypeId: 'wwcc_paid_vic', licenceNumber: '01234567A-01', cardType: 'paid', expiryDate: '2030-05-01' });
+  assert.equal(vr.status, 201);
+  const vreq = async () => (await get(`/api/org/${O}/members`, ow)).find((x) => x.membershipId === mid).roles.flatMap((r) => r.requirements).find((q) => q.placeState === 'VIC');
+  assert.equal((await post(`/api/org/${O}/bluecard/${mid}/notice`, ow, { kind: 'cancelled', noticeDate: '2026-12-01', state: 'VIC' })).status, 201);
+  const q = await vreq();
+  assert.equal(q.wwccNotice?.state, 'VIC');
+  assert.notEqual(q.result, 'met');
+  const bc = await get(`/api/org/${O}/bluecard`, ow);
+  assert.ok(bc.openNotices.some((n) => n.state === 'VIC' && n.kind === 'cancelled'));
+  // A second open VIC notice isn't allowed, but correcting it closes it
+  assert.equal((await post(`/api/org/${O}/bluecard/${mid}/notice`, ow, { kind: 'suspended', noticeDate: '2026-12-02', state: 'VIC' })).status, 409);
+  const nid = bc.openNotices.find((n) => n.state === 'VIC').id;
+  assert.equal((await post(`/api/org/${O}/bluecard/notices/${nid}/clear`, ow, { reason: 'error' })).status, 200);
+  assert.equal((await vreq()).wwccNotice, undefined);
 });
 
 test('members: not active list (left, declined, no role) and Control Centre reports', async () => {

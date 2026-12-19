@@ -158,7 +158,11 @@ export async function wwccOverview(db, { orgId, scope = null, today = todayBrisb
     reasonWord: REASON_WORD[r.reason] || r.reason, details: r.details, number: r.number, endDate: r.end_date, hasFile: !!r.file_key, fileName: r.file_name, fileType: r.file_type,
     age: ageOn(r.date_of_birth, today), createdAt: r.created_at,
   }));
-  return { people, exemptions, act, requests, reasons: REASONS, states: STATES, dueCount, overdue };
+  // South Australia: the organisation's own registration with the Screening Unit and its organisation portal
+  const o = await first(db, `SELECT o.sa_portal_on, o.sa_portal_ref, pe.given_name, pe.family_name FROM organisations o LEFT JOIN people pe ON pe.id = o.sa_portal_by WHERE o.id = ?`, orgId);
+  const saPortal = o?.sa_portal_on ? { on: o.sa_portal_on, ref: o.sa_portal_ref, by: `${o.given_name || ''} ${o.family_name || ''}`.trim() || null } : null;
+  const hasSa = people.some((p) => [...p.due, ...p.done].some((d) => /^sa_/.test(d.step)));
+  return { people, exemptions, act, requests, reasons: REASONS, states: STATES, dueCount: dueCount + (hasSa && !saPortal ? 1 : 0), overdue, saPortal, saPortalNeeded: hasSa && !saPortal };
 }
 
 export async function orgWwccApi(ctx) {
@@ -223,6 +227,24 @@ export async function orgWwccApi(ctx) {
         file_key = COALESCE(excluded.file_key, wwcc_steps.file_key), file_type = COALESCE(excluded.file_type, wwcc_steps.file_type), file_name = COALESCE(excluded.file_name, wwcc_steps.file_name)`,
       b.membershipId, b.step, on, person.id, note, key, file ? file.type : null, file ? String(file.name || 'certificate').slice(0, 120) : null, sv);
     await audit(db, person.id, 'wwcc_step_done', 'membership', b.membershipId, { orgId, step: b.step, on });
+    return json({ ok: true });
+  }
+
+  // South Australia: record (or undo) that the organisation is registered with the Screening Unit and has its organisation portal
+  if (p === '/wwcc/sa-portal' && m === 'POST') {
+    needManage();
+    if (scope !== null) throw new HttpError(403, 'Only organisation admins can record this');
+    const b = await request.json().catch(() => ({}));
+    if (b.clear) {
+      await run(db, 'UPDATE organisations SET sa_portal_on = NULL, sa_portal_by = NULL, sa_portal_ref = NULL WHERE id = ?', orgId);
+      await audit(db, person.id, 'sa_portal_cleared', 'organisation', orgId, {});
+      return json({ ok: true });
+    }
+    const on = isDate(b.on) ? b.on : today;
+    if (on > today) throw new HttpError(400, 'The date can’t be in the future');
+    const ref = String(b.ref || '').trim().slice(0, 60) || null;
+    await run(db, 'UPDATE organisations SET sa_portal_on = ?, sa_portal_by = ?, sa_portal_ref = ? WHERE id = ?', on, person.id, ref, orgId);
+    await audit(db, person.id, 'sa_portal_set_up', 'organisation', orgId, { on, ref });
     return json({ ok: true });
   }
 

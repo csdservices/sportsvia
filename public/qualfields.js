@@ -106,7 +106,9 @@ export function wwccWords(state) {
   return {
     thing: 'card', number: 'Card number', placeholder: state === 'QLD' ? 'e.g. 1234567/1' : '', type: 'Card type',
     paid: 'Paid (P)', volunteer: 'Volunteer (V)', optPaid: 'Paid: P on the card', optVol: 'Volunteer: V on the card',
-    choose: 'Please choose whether your card is Paid (P) or Volunteer (V)',
+    // Queensland exemption card (E): "a blue card by another name", only for registered teachers and sworn police officers; covers paid and volunteer work
+    ...(state === 'QLD' || !state ? { exemption: 'Exemption card (E)', optExemption: 'Exemption card: E on the card (registered teachers and police officers)' } : {}),
+    choose: 'Please choose whether your card is Paid (P), Volunteer (V) or an Exemption card (E)',
     refuse: 'A Volunteer (V) Blue Card can’t be accepted for paid work. You need a Paid (P) Blue Card. You can add this one as a Volunteer Blue Card instead.',
     readFlag: 'This looks like a Volunteer (V) card. A paid role needs a Paid (P) card.',
     pending: 'I have an approval email, but my card hasn’t arrived yet. I’ve attached the email.',

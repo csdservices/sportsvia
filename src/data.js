@@ -151,16 +151,23 @@ export async function loadBlueCard(db, { orgId = null, orgIds = null, personId =
   const ids = orgIds || (orgId ? [orgId] : null);
   const where = ids ? `org_id IN (${ids.map(() => '?').join(',') || "''"})` : 'person_id = ?';
   const args = ids || [personId];
-  const [links, notices] = await Promise.all([
+  const [links, notices, sa] = await Promise.all([
     all(db, `SELECT org_id, person_id, linked_on FROM bluecard_links WHERE ${where} AND unlinked_on IS NULL`, ...args),
-    all(db, `SELECT id, org_id, person_id, kind, notice_date, created_at FROM bluecard_notices WHERE ${where} AND cleared_at IS NULL ORDER BY created_at`, ...args),
+    all(db, `SELECT id, org_id, person_id, kind, notice_date, created_at, COALESCE(state, 'QLD') AS state FROM bluecard_notices WHERE ${where} AND cleared_at IS NULL ORDER BY created_at`, ...args),
+    // South Australia: the Certificate of Interrogation the organisation uploaded, and whether SportsVIA has verified it
+    all(db, `SELECT mem.org_id, mem.person_id, s.sv_status, s.done_on FROM wwcc_steps s JOIN memberships mem ON mem.id = s.membership_id
+      WHERE s.step = 'sa_verified' AND ${where.replace(/\b(org_id|person_id)\b/g, 'mem.$1')}`, ...args),
   ]);
   return {
+    saCert: new Map(sa.map((x) => [`${x.org_id}|${x.person_id}`, { status: x.sv_status || 'pending', on: x.done_on }])),
     linked: new Map(links.map((l) => [`${l.org_id}|${l.person_id}`, l.linked_on])),
-    notices: new Map(notices.map((n) => [`${n.org_id}|${n.person_id}`, { id: n.id, kind: n.kind, noticeDate: n.notice_date, createdAt: n.created_at }])),
+    // Queensland notices keep the old "org|person" key; every state's notice is also under "org|person|STATE"
+    notices: new Map([...notices.filter((n) => n.state === 'QLD').map((n) => [`${n.org_id}|${n.person_id}`, { id: n.id, kind: n.kind, noticeDate: n.notice_date, createdAt: n.created_at, state: 'QLD' }]),
+      ...notices.map((n) => [`${n.org_id}|${n.person_id}|${n.state}`, { id: n.id, kind: n.kind, noticeDate: n.notice_date, createdAt: n.created_at, state: n.state }])]),
   };
 }
 export const isBlueCard = (t) => t?.wwcc_state === 'QLD';
+export const isSaCheck = (t) => t?.wwcc_state === 'SA';
 
 // Compliance for one organisation, using only what it can see and has approved.
 // For QLD Blue Cards (when blueCard is given): the card only counts once the organisation
@@ -175,7 +182,7 @@ export function evaluateForOrg({ orgId, catalogue, records, approvals, appointme
   const personId = appts[0]?.person_id || records[0]?.person_id;
   const bcKey = `${orgId}|${personId}`;
   const linkedOn = blueCard?.linked.get(bcKey) || null;
-  let notice = null;
+  let notice = null, wwNotices = null;
   const eff = records.filter((r) => visible.has(r.qual_type_id)).map((r) => {
     const e = effectiveForOrg(r, latest[r.id]);
     if (!blueCard || !isBlueCard(catalogue[r.qual_type_id])) return e;
@@ -183,6 +190,20 @@ export function evaluateForOrg({ orgId, catalogue, records, approvals, appointme
     // A notice covers cards uploaded before it was recorded (a new card after it is a new check)
     if (n && r.created_at <= n.createdAt.replace('T', ' ')) { notice = n; return { ...e, status: 'rejected', pendingWith: null }; }
     if (!linkedOn && ['verified', 'provisional'].includes(e.status)) return { ...e, status: 'submitted', pendingWith: 'link' };
+    return e;
+  }).map((e) => {
+    // South Australia: not compliant until the organisation has verified them (uploaded the Certificate of
+    // Interrogation) and SportsVIA has checked that certificate. Sighting the outcome email isn't enough.
+    if (!blueCard?.saCert || !isSaCheck(catalogue[e.qual_type_id]) || !['verified', 'provisional'].includes(e.status)) return e;
+    const c = blueCard.saCert.get(bcKey);
+    if (c?.status === 'verified') return e;
+    return { ...e, status: 'submitted', pendingWith: c?.status === 'pending' ? 'sa_checking' : c?.status === 'rejected' ? 'sa_rejected' : 'sa_certificate' };
+  }).map((e) => {
+    // Any other state: a suspension or cancellation notice the organisation recorded makes that state's check not count
+    const st = catalogue[e.qual_type_id]?.wwcc_state;
+    if (!blueCard || !st || st === 'QLD') return e;
+    const n = blueCard.notices.get(`${bcKey}|${st}`);
+    if (n && e.created_at <= n.createdAt.replace('T', ' ')) { (wwNotices ||= {})[st] = n; return { ...e, status: 'rejected', pendingWith: null }; }
     return e;
   });
   const pendingWith = Object.fromEntries(eff.map((r) => [r.id, r.pendingWith]));
@@ -200,6 +221,8 @@ export function evaluateForOrg({ orgId, catalogue, records, approvals, appointme
       if (blueCard && typeIds.some((id) => isBlueCard(catalogue[id]))) {
         q.blueCard = { linkedOn, notice: notice ? { kind: notice.kind, noticeDate: notice.noticeDate } : null };
       }
+      const nst = typeIds.map((id) => catalogue[id]?.wwcc_state).find((s0) => s0 && s0 !== 'QLD' && wwNotices?.[s0]);
+      if (nst) q.wwccNotice = { state: nst, kind: wwNotices[nst].kind, noticeDate: wwNotices[nst].noticeDate };
       if (q.result === 'missing') {
         const ids = q.qualTypeId ? [q.qualTypeId] : (q.options || []).map((o) => o.qualTypeId);
         const hit = ids.map((id) => notApproved[id]).find(Boolean);

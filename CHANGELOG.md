@@ -4,6 +4,15 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.90.0 — 2026-12-19
+- **South Australia: not compliant until verified.** An SA check only counts once the organisation has uploaded the Certificate of Interrogation and SportsVIA has verified it (SA's rule: verify before they start; sighting the outcome email isn't enough). Until then the requirement shows why: "not verified yet: upload their Certificate of Interrogation", "certificate uploaded · SportsVIA is checking it", or "SportsVIA couldn't accept the certificate". Staff see "Waiting for [organisation] to verify your check. Don't start until they have."
+- **"Can't work with children yet" banner** on a person's page whenever a role needs a Working with Children Check that isn't done for that state, with the reason for each state.
+- **Screening SA organisation portal set-up**: organisations with SA roles get a To do item to register with the Screening Unit and set up their organisation portal (once), with Register and Mark done (date and optional organisation ID); shown under Steps already done with Undo (migration 0068).
+- **"What's the Screening SA portal?"** beside South Australia in the national dashboard: what the portal is, what South Australia asks of organisations, how SportsVIA fits in, and links to the portal, registration and sa.gov.au.
+- **Queensland exemption cards (E)**: a Blue Card type for registered teachers and police officers, accepted for paid and volunteer work, read from the E on the card, and still needing to be linked. Removed "I hold a Queensland exemption card" from staff exemption requests (it's added as a Blue Card instead).
+- Reports & data: the Evidence pack no longer appears twice (the shortcut card is gone; the builder stays).
+- **Record a notice or WWCC cancellation, for any state.** The button is on the Working with Children page whenever you have people in Working with Children roles. Its list of names is searchable (name, role or state) and shows each person once per state. A notice makes only that state's check stop counting; Queensland Blue Card notices work as before. Suspended or cancelled checks from every state show in red at the top, and in Notice history (migration 0069).
+
 ## 0.89.0 — 2026-12-19
 - **Every download of people's data asks for CONFIRM** and warns that downloads are tracked: spreadsheets, Download all data, the compliance report, evidence packs, the inspection and checklist log, the document audit, Working with Children registers, the ACT staff list, form report PDFs, the structure chart and invite links. ("SportsVIA records who downloaded what, and when, for your organisation's privacy records.")
 - **Downloaded spreadsheets start with a note**: who downloaded it (name and email), when (Brisbane time) and for which organisation, and that SportsVIA can't control or protect the data once it's downloaded. On members and expiry spreadsheets, Working with Children registers, the ACT staff list, the spreadsheets in Download all data, and invite links.

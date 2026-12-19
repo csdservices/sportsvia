@@ -107,7 +107,8 @@ function reqLabel(q) {
     case 'grace': return ['warn', 'Renew now'];
     case 'provisional': return ['warn', 'Provisional'];
     case 'pending': return ['info', q.pendingWith === 'organisation' ? `Awaiting ${q.orgName || 'organisation'} approval` : q.pendingWith === 'sportsvia' ? 'Awaiting SportsVIA check'
-      : q.pendingWith === 'link' ? `Waiting for ${q.orgName || 'your organisation'} to link your Blue Card` : 'Awaiting checks'];
+      : q.pendingWith === 'link' ? `Waiting for ${q.orgName || 'your organisation'} to link your Blue Card`
+      : ['sa_certificate', 'sa_checking', 'sa_rejected'].includes(q.pendingWith) ? `Waiting for ${q.orgName || 'your organisation'} to verify your check. Don’t start until they have` : 'Awaiting checks'];
     case 'wrong_state': return ['bad', `Only valid in ${(q.validIn || []).join(', ')}. This role is in ${q.placeState}`];
     case 'unavailable': return ['bad', `${q.placeState || 'This state'}’s version isn’t on SportsVIA yet`];
     case 'missing': if (q.blueCard?.notice) return ['bad', `Blue Card ${q.blueCard.notice.kind} (notice ${fmt(q.blueCard.notice.noticeDate)})`];
@@ -2120,7 +2121,7 @@ async function viewAdd(typeId, replacesId = null) {
       <div id="readbox"></div><input type="hidden" name="readId">
       <div class="step"><span class="sn">2</span><div><div class="st-t">Check the details</div><div class="st-s">${'Photos are read automatically to fill these in where possible.'}</div></div></div>
       ${ask('number') ? `<label class="field">${wwcc ? ww.number : 'Certificate number'} ${tag('number')}<input name="licenceNumber" maxlength="40" autocomplete="off" ${t.wwccState === 'NSW' ? 'autocapitalize="characters"' : ''} placeholder="${wwcc ? ww.placeholder : ''}"></label>` : ''}
-      ${ask('cardType') ? `<label class="field">${esc(ww.type)} ${tag('cardType')}<select name="cardType"><option value="">Choose…</option><option value="paid">${esc(ww.optPaid)}</option><option value="volunteer">${esc(ww.optVol)}</option>${ww.optStudent ? `<option value="student">${esc(ww.optStudent)}</option>` : ''}</select></label>
+      ${ask('cardType') ? `<label class="field">${esc(ww.type)} ${tag('cardType')}<select name="cardType"><option value="">Choose…</option><option value="paid">${esc(ww.optPaid)}</option><option value="volunteer">${esc(ww.optVol)}</option>${ww.optStudent ? `<option value="student">${esc(ww.optStudent)}</option>` : ''}${ww.optExemption ? `<option value="exemption">${esc(ww.optExemption)}</option>` : ''}</select></label>
         <div class="notice warn" id="vcard" hidden>${t.wwccState === 'NSW' ? '<strong>A check for unpaid work only can’t be accepted for paid work.</strong> Upgrade it to paid and unpaid work with Service NSW. <a href="#/add?type=wwcc_volunteer_nsw">Add it as a volunteer check instead</a>.' : '<strong>A Volunteer (V) card can’t be accepted for paid work.</strong> You need a Paid (P) Blue Card for this. <a href="#/add?type=wwcc_volunteer">Add it as a Volunteer Blue Card instead</a>.'}</div>` : ''}
       ${t.wwccState === 'ACT' ? `<label class="field">Registration type <span class="req">required</span><select name="registrationType"><option value="">Choose…</option>${ACT_REG_TYPES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select><small class="muted">Printed at the top of your card, under Working with Vulnerable People.</small></label>
         <label class="field" id="regcond" hidden><span id="regcondl">Conditions or restrictions</span> <span class="req">required</span><textarea name="registrationConditions" maxlength="500" rows="3" placeholder="As shown on your card or Access Canberra letter"></textarea></label>` : ''}
