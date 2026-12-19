@@ -785,6 +785,12 @@ export function memberSpreadsheet(members, { kind = 'members', contact = false, 
   }
   return { people: members.length, rows };
 }
+// The first lines of every spreadsheet an organisation downloads: who downloaded it and when, and that
+// SportsVIA can't control the data once it has left SportsVIA. Then a blank line before the table.
+export function downloadNote({ by, email, org }) {
+  return [[`Downloaded from SportsVIA by ${by || email}${email && by && by !== email ? ` (${email})` : ''} on ${fmtStamp(new Date().toISOString())} (Brisbane time)${org ? ` for ${org}` : ''}.`],
+    ['SportsVIA can’t control or protect this data once it’s downloaded. Keep it secure, share it only with people who need it, and delete it when you no longer need it.'], []];
+}
 // CSV text; cells that a spreadsheet would treat as a formula are made plain text
 export function toCsv(rows) {
   const cell = (v) => { let s = v == null ? '' : String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

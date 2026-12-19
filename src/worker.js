@@ -3,7 +3,7 @@
 // verification page under /v/<code>, and the static app from /public.
 import { json, error, HttpError, randomToken, newId, sha256, hmacHex, getCookie, cookie, isDate, todayBrisbane, escapeHtml, parseJSON } from './util.js';
 import { all, first, run, audit, loadCatalogue, loadPositions, loadAppointments, loadRecords, loadLatestApprovals, evaluateForOrg, visibleQualTypes, personSummary, orgAccessibleRecords, brand, combineOverall, loadPeopleBulk, loadBlueCard, isBlueCard, ruleQualIds, ruleLabel, retained } from './data.js';
-import { reportOptions, buildReport, buildComplianceReport, buildStructureChart, memberSpreadsheet, toCsv } from './report.js';
+import { reportOptions, buildReport, buildComplianceReport, buildStructureChart, memberSpreadsheet, toCsv, downloadNote } from './report.js';
 import { evaluatePerson } from './engine.js';
 import { ROLE_TEMPLATES } from './templates.js';
 import { runReminders, manualReminder, runStartReminders } from './reminders.js';
@@ -1532,6 +1532,14 @@ async function orgApi(request, env, person, orgId, p) {
     return json(inScope ? { ...opts, people: opts.people.filter((x) => inScope.has(x.membershipId)) } : opts);
   }
 
+  // Downloads built in the browser (e.g. the invite links spreadsheet) are recorded here like every other download
+  if (p === '/download-log' && m === 'POST') {
+    const b = await request.json().catch(() => ({}));
+    const what = String(b.what || '').trim().slice(0, 80);
+    if (!what) throw new HttpError(400, 'Say what was downloaded');
+    await audit(db, person.id, 'download', 'organisation', orgId, { what, rows: Number.isFinite(+b.rows) ? +b.rows : undefined });
+    return json({ ok: true, note: downloadNote({ by: `${person.given_name || ''} ${person.family_name || ''}`.trim(), email: person.email, org: org.name }) });
+  }
   if (p === '/reports' && m === 'POST') {
     const body = await request.json();
     const membershipIds = Array.isArray(body.membershipIds) ? body.membershipIds.slice(0, 2000) : [];
@@ -1737,7 +1745,8 @@ async function orgApi(request, env, person, orgId, p) {
     const org = await first(db, 'SELECT name FROM organisations WHERE id = ?', orgId);
     await audit(db, person.id, 'wwcc_register_export', 'organisation', orgId, { state: st, people: rows.length - 1 });
     const cell = (v) => { const t = String(v ?? ''); const safe = /^[=+\-@]/.test(t) ? `'${t}` : t; return /[",\n']/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
-    return new Response('\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store',
+    const note = downloadNote({ by: `${person.given_name || ''} ${person.family_name || ''}`.trim(), email: person.email, org: org?.name });
+    return new Response('\ufeff' + [...note, ...rows].map((r) => r.map(cell).join(',')).join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store',
       'content-disposition': `attachment; filename="${(org?.name || 'Organisation').replace(/[^\w\s-]/g, '')} ${st} Working with Children register ${today}.csv"` } });
   }
   // Swaps person ids for names in place: [{ [key]: personId }] -> [{ [key]: 'Caitlin Weldon' }]
@@ -1777,7 +1786,7 @@ async function orgApi(request, env, person, orgId, p) {
     const sheet = memberSpreadsheet(await buildMembersList(), { kind, contact, days, today });
     await audit(db, person.id, 'spreadsheet_downloaded', 'organisation', orgId, { kind, contact, days: kind === 'expiring' ? days : undefined, people: sheet.people, rows: sheet.rows.length - 1 });
     const file = `${org.name} ${kind === 'expiring' ? `expiring next ${days} days` : 'members'} ${today}.csv`.replace(/[\\/:*?"<>|]+/g, ' ');
-    return new Response(toCsv(sheet.rows), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'private, no-store',
+    return new Response(toCsv([...downloadNote({ by: `${person.given_name || ''} ${person.family_name || ''}`.trim(), email: person.email, org: org.name }), ...sheet.rows]), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'private, no-store',
       'content-disposition': `attachment; filename="${file.replace(/[^\x20-\x7e]/g, '-')}"; filename*=UTF-8''${encodeURIComponent(file)}` } });
   }
 
@@ -1817,7 +1826,8 @@ async function orgApi(request, env, person, orgId, p) {
     await limit(db, `org-export:${orgId}`, 5, 60, 'Your data has been downloaded a few times in the last hour. Please try again later.');
     const members = await buildMembersList();
     const by = `${person.given_name || ''} ${person.family_name || ''}`.trim() || person.email;
-    const csv = (rows) => '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
+    const note = downloadNote({ by, email: person.email, org: org.name });
+    const csv = (rows) => '﻿' + [...note, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n';
     const word = { cleared: 'Compliant', cleared_due_soon: 'Compliant (renew soon)', not_cleared: 'Non-compliant', partly_cleared: 'Partly compliant', no_roles: 'No roles', starting: 'Starting soon' };
     const files = [
       { name: 'Compliance report.pdf', data: await buildComplianceReport({ org, scopeName: null, generatedBy: by, members, today }) },
@@ -2005,6 +2015,7 @@ async function orgApi(request, env, person, orgId, p) {
     const visible = units.filter((u) => orgLevel || scope.has(u.id));
     // The structure chart (PDF): the same tree, with the roles held directly in each part
     if (p === '/units/chart.pdf') {
+      await audit(db, person.id, 'structure_chart', 'organisation', orgId, {});
       const rolesIn = (unitId) => { const c = {}; for (const x of placed) if (x.unitId === unitId) c[x.positionName] = (c[x.positionName] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
       const addr = (x) => { const a = addrOut(x); return a ? [a.street, [a.suburb, a.state, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null; };
       const pdf = await buildStructureChart({ org, generatedBy: `${person.given_name} ${person.family_name}`.trim(), address: addr(org),

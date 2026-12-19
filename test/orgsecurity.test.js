@@ -95,6 +95,16 @@ test('spreadsheets are made in Reports: logged, contact details need CONFIRM and
   const text = await plain.text();
   assert.ok(text.includes('Name,SportsVIA ID,Compliance'), 'no contact columns by default');
   assert.ok(!text.includes('Email'));
+  // Every spreadsheet starts with who downloaded it, and that SportsVIA can't control it once downloaded
+  const lines = text.replace(/^\ufeff/, '').split('\r\n');
+  assert.match(lines[0], /^"?Downloaded from SportsVIA by .*owner@llg\.test.* \(Brisbane time\)/);
+  assert.match(lines[1], /SportsVIA can’t control or protect this data once it’s downloaded/);
+  assert.equal(lines[2], '');
+  // Downloads made in the browser are recorded too, and get the same note
+  const log = await call(`${base}/download-log`, { cookie: me, method: 'POST', json: { what: 'invite links spreadsheet', rows: 3 } });
+  assert.equal(log.status, 200);
+  assert.match((await log.json()).note[1][0], /can’t control/);
+  assert.ok(raw.prepare("SELECT 1 AS x FROM audit_log WHERE action = 'download' AND detail LIKE '%invite links%'").get());
   // Contact details: CONFIRM first
   const noConfirm = await call(`${base}/spreadsheets`, { cookie: me, method: 'POST', json: { kind: 'members', contact: true } });
   assert.equal(noConfirm.status, 409); assert.equal((await noConfirm.json()).needsConfirm, true);

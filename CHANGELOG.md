@@ -4,6 +4,11 @@ The version shows on the sign-in screen, at the bottom of Profile, in the
 organisation app's menu, and on the Digital ID scan page. It is set in
 `src/version.js`.
 
+## 0.89.0 — 2026-12-19
+- **Every download of people's data asks for CONFIRM** and warns that downloads are tracked: spreadsheets, Download all data, the compliance report, evidence packs, the inspection and checklist log, the document audit, Working with Children registers, the ACT staff list, form report PDFs, the structure chart and invite links. ("SportsVIA records who downloaded what, and when, for your organisation's privacy records.")
+- **Downloaded spreadsheets start with a note**: who downloaded it (name and email), when (Brisbane time) and for which organisation, and that SportsVIA can't control or protect the data once it's downloaded. On members and expiry spreadsheets, Working with Children registers, the ACT staff list, the spreadsheets in Download all data, and invite links.
+- The structure chart download and the invite-links spreadsheet are now recorded like every other download (new `/download-log`).
+
 ## 0.88.1 — 2026-12-19
 - **Position descriptions**: the upload is a SportsVIA-style **Upload PDF** / **Replace PDF** button showing the chosen file's name, with a checkbox **Staff must confirm they've read and agree to it** (on by default; can be changed later without re-uploading). Staff are asked to "read and agree" in their passport: *I've read and agree to my position description*.
 - **Document audit PDF**: a **Position descriptions** section lists each role, its position description (file, version, updated), whether agreement is required, and how many people in the role have read and agreed. The main table shows which role a position description is for.

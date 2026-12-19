@@ -13,6 +13,7 @@ import { json, HttpError, newId, todayBrisbane } from './util.js';
 import { all, first, run, audit } from './data.js';
 import { notify } from './notify.js';
 import { loadUnits, subtree } from './structure.js';
+import { downloadNote } from './report.js';
 import { EXEMPTIONS, exemptionByKey, ageOn, offeredExemptions } from '../public/wwccexempt.js';
 
 export const STEPS = {
@@ -298,7 +299,8 @@ export async function orgWwccApi(ctx) {
     const rows = [['Name', 'Date of birth', 'WWVP registration number', 'Expiry', 'Email', 'Checked by SportsVIA'],
       ...act.map((a) => [a.name, a.dateOfBirth ? a.dateOfBirth.split('-').reverse().join('/') : 'Not added yet', a.registration || 'Not added yet', a.expiry || '', a.email, a.checked ? 'Yes' : 'No'])];
     await audit(db, person.id, 'wwcc_act_list', 'organisation', orgId, { people: act.length });
-    return new Response('﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), { headers: {
+    const note = downloadNote({ by: `${person.given_name || ''} ${person.family_name || ''}`.trim(), email: person.email, org: org?.name });
+    return new Response('﻿' + [...note, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n'), { headers: {
       'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store',
       'content-disposition': `attachment; filename="${(org?.name || 'Staff').replace(/[^\w\s-]/g, '')} ACT WWVP staff list ${today}.csv"` } });
   }

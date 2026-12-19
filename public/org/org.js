@@ -1061,6 +1061,7 @@ function logForm(equipmentId = null) {
   for (const b of dr.querySelectorAll('[data-f]')) b.onclick = () => { dr.querySelector('#lfrom').value = b.dataset.f; dr.querySelector('#lto').value = b.dataset.t; for (const x of dr.querySelectorAll('[data-f]')) x.classList.toggle('on', x === b); };
   dr.querySelector('#lgo').onclick = async (ev) => {
     const b = ev.currentTarget, from = dr.querySelector('#lfrom').value, to = dr.querySelector('#lto').value;
+    if (!(await confirmDownload('the inspection and checklist log'))) return;
     b.disabled = true; b.textContent = 'Preparing…';
     try {
       const res = await api(`/org/${encodeURIComponent(orgId)}/inspections/log?from=${from}&to=${to}${equipmentId ? `&equipment=${encodeURIComponent(equipmentId)}` : ''}`);
@@ -1092,7 +1093,7 @@ function documentAudit(docs) {
       <div class="audit-st">${orbLabel(d.audit.state === 'none' ? 'ok' : d.audit.state, d.audit.word)}<div class="meta">${esc(d.audit.why.replace(/(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1'))}</div></div></div></li>`).join('')}</ul>
     <button class="btn block" id="audpdf" style="margin-top:14px">${svg('down', 16, 2.6)} Download as PDF</button><div id="audout"></div>`, { wide: true });
   dr.querySelector('#audpdf').onclick = async (ev) => {
-    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Preparing…';
+    const b = ev.currentTarget; if (!(await confirmDownload('the document audit'))) return; b.disabled = true; b.textContent = 'Preparing…';
     try {
       const res = await api(`/org/${encodeURIComponent(orgId)}/documents/audit.pdf`);
       const url = URL.createObjectURL(await res.blob()), name = `${currentOrg().name} document audit.pdf`;
@@ -1557,6 +1558,10 @@ function typeConfirm(title, html, okLabel) {
 }
 const CONTACT_WARNING = '<p style="margin:0 0 8px">This spreadsheet will include people’s <b>email addresses, phone numbers and dates of birth</b>.</p><p style="margin:0">Store and share it securely. The download is recorded with your name, and your organisation’s owners are told.</p>';
 // Save a file the server sent
+// Every download of people's data: a warning that it's recorded, then type CONFIRM
+const DOWNLOAD_NOTE = (what) => `<p style="margin:0 0 8px">You’re downloading <b>${esc(what)}</b>. It holds people’s personal information, so keep it somewhere safe and delete it when you’re done.</p>
+  <p style="margin:0">${svg('lock', 14, 2.4)} <b>Your downloads are tracked.</b> SportsVIA records who downloaded what, and when, for your organisation’s privacy records.</p>`;
+const confirmDownload = (what, html = '') => typeConfirm(`Download ${what}?`, html + DOWNLOAD_NOTE(what), 'Download');
 async function saveResponse(res, fallback) {
   const name = decodeURIComponent((res.headers.get('content-disposition') || '').match(/filename\*=UTF-8''([^;]+)/)?.[1] || fallback);
   const url = URL.createObjectURL(await res.blob());
@@ -1565,7 +1570,7 @@ async function saveResponse(res, fallback) {
 }
 // A members or expiring spreadsheet. Contact details need CONFIRM, and a fresh two-step code if the organisation requires two-step.
 async function downloadSheet(kind, { contact = false, days = 90, btn, out, confirmed = false } = {}) {
-  if (contact && !confirmed && !(await typeConfirm('Download contact details?', CONTACT_WARNING, 'Download'))) return;
+  if (!confirmed && !(await confirmDownload(contact ? 'a spreadsheet with contact details' : 'a spreadsheet', contact ? CONTACT_WARNING : ''))) return;
   const label = btn?.innerHTML; if (btn) { btn.disabled = true; btn.textContent = 'Preparing…'; }
   if (out) out.innerHTML = '';
   try {
@@ -1583,7 +1588,7 @@ async function downloadSheet(kind, { contact = false, days = 90, btn, out, confi
 // Everything in one .zip (owners only)
 async function exportAll(b, confirmed) {
   const out = document.getElementById('exportout');
-  if (!confirmed && !(await typeConfirm('Download all your data?', '<p style="margin:0 0 8px">One .zip with the compliance report, spreadsheets with people’s <b>contact details</b>, and a copy of every certificate.</p><p style="margin:0">Store it securely. The download is recorded with your name, and the other owners are told.</p>', 'Download'))) return;
+  if (!confirmed && !(await typeConfirm('Download all your data?', '<p style="margin:0 0 8px">One .zip with the compliance report, spreadsheets with people’s <b>contact details</b>, and a copy of every certificate.</p><p style="margin:0">Store it securely. The download is recorded with your name, and the other owners are told.</p>' + DOWNLOAD_NOTE('all your data'), 'Download'))) return;
   b.disabled = true; const label = b.innerHTML; b.textContent = 'Preparing your download…';
   try {
     const res = await api(`/org/${encodeURIComponent(orgId)}/export?confirm=CONFIRM`, { noGate: true });
@@ -1684,6 +1689,7 @@ async function drawReportHistory() {
 // A dated PDF (for councils, insurers, Blue Card audits), built by SportsVIA and recorded with who made it.
 async function auditReport() {
   const btn = document.getElementById('auditgo'), out = document.getElementById('auditout');
+  if (!(await confirmDownload('the compliance report'))) return;
   btn.disabled = true; btn.textContent = 'Building PDF…'; out.innerHTML = '';
   try {
     const res = await api(`/org/${encodeURIComponent(orgId)}/audit-report`, { method: 'POST', body: '{}' });
@@ -1916,6 +1922,7 @@ function dutiesHtml(rows) {
       <a class="link small" href="${i.link}" target="_blank" rel="noopener">${esc(i.name)}’s guidance for organisations ›</a></details>`; }).join('')}</section>`;
 }
 async function downloadRegister(st) {
+  if (!(await confirmDownload(`the ${st} Working with Children register`, '<p style="margin:0 0 8px">It lists names, dates of birth, emails and check numbers.</p>'))) return;
   try { const res = await api(`/org/${encodeURIComponent(orgId)}/wwcc/register.csv?state=${encodeURIComponent(st)}`); const url = URL.createObjectURL(await res.blob());
     const a = document.createElement('a'); a.href = url; a.download = `${currentOrg().name} ${st} Working with Children register.csv`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { flash(e.message, 'bad'); }
 }
@@ -2030,6 +2037,7 @@ function drawWwcc(w) {
   };
   document.getElementById('addex')?.addEventListener('click', () => exemptionForm(w));
   document.getElementById('actcsv')?.addEventListener('click', async () => {
+    if (!(await confirmDownload('the ACT staff list'))) return;
     try { const res = await api(`/org/${encodeURIComponent(orgId)}/wwcc/act.csv`); const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a'); a.href = url; a.download = `${currentOrg().name} ACT WWVP staff list.csv`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { flash(e.message, 'bad'); }
   });
@@ -2456,9 +2464,12 @@ async function bulkInviteForm() {
           ${res.results.filter((x) => x.status === 'error').map((x) => `<div class="meta">${esc(x.email)}: ${esc(x.reason)}</div>`).join('')}
           <button class="btn block" id="bdone" style="margin-top:14px">Back to members</button>`;
         box.querySelector('#bdone').onclick = () => { closeDrawer(); render(); };
-        box.querySelector('#blinks')?.addEventListener('click', () => {
+        box.querySelector('#blinks')?.addEventListener('click', async () => {
+          if (!(await confirmDownload('the invite links'))) return;
+          let note = [];
+          try { note = (await (await api(`/org/${encodeURIComponent(orgId)}/download-log`, { method: 'POST', body: JSON.stringify({ what: 'invite links spreadsheet', rows: links.length }) })).json()).note || []; } catch (e) { return flash(e.message, 'bad'); }
           const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-          const csv = ['Name,Email,Invite link,Message to send', ...links.map((x) => [x.name, x.email, x.inviteUrl, smsText({ name: x.name, url: x.inviteUrl })].map(q).join(','))].join('\r\n');
+          const csv = [...note.map((r) => r.map(q).join(',')), 'Name,Email,Invite link,Message to send', ...links.map((x) => [x.name, x.email, x.inviteUrl, smsText({ name: x.name, url: x.inviteUrl })].map(q).join(','))].join('\r\n');
           const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
           a.download = `${currentOrg().name} - invite links.csv`; a.click();
         });
@@ -3089,6 +3100,7 @@ function bind() {
 }
 async function generate() {
   const btn = document.getElementById('go'), out = document.getElementById('out');
+  if (!(await confirmDownload('an evidence pack', document.getElementById('evidence')?.checked ? '<p style="margin:0 0 8px">It includes copies of people’s certificates and cards.</p>' : ''))) return;
   btn.disabled = true; btn.textContent = 'Building PDF…'; out.innerHTML = '';
   try {
     const res = await api(`/org/${encodeURIComponent(orgId)}/reports`, { method: 'POST', body: JSON.stringify({
@@ -3598,6 +3610,7 @@ function teamList(team, manage) {
 }
 // The organisation structure chart (PDF)
 async function downloadChart(btn) {
+  if (!(await confirmDownload('the structure chart'))) return;
   btn.disabled = true;
   try {
     const res = await api(`/org/${encodeURIComponent(orgId)}/units/chart.pdf`);
@@ -4415,6 +4428,10 @@ async function reportSheet(id) {
   dr.classList.add('fr-sheet');
   let rev = null;
   if (!closed && rv.length) rev = mountForm(dr.querySelector('#frrev'), rv, { values: r.review });
+  dr.querySelector('.fr-pdf')?.addEventListener('click', async (e) => {
+    e.preventDefault(); const href = e.currentTarget.href;
+    if (await confirmDownload(`report ${r.ref}`, '<p style="margin:0 0 8px">Reports can hold sensitive details about people, including children.</p>')) window.location.href = href;
+  });
   const act = async (body, msg, again = true) => {
     try { await api(`${fbase()}/form-reports/${encodeURIComponent(r.id)}`, { method: 'POST', body: JSON.stringify(body) }); if (msg) flash(msg); delete cache.forms; if (again) { await refreshForms(); reportSheet(r.id); } return true; }
     catch (e) { flash(e.message, 'bad'); return false; }
